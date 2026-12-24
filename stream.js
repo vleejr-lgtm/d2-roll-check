@@ -1065,6 +1065,8 @@
       : (anyPerk ? (perkEdit ? 'Click a perk on the right to select it, then Apply. ' : 'Perk changes are off for this account. ') : '') +
         (anyMod ? (modEdit ? 'Click a mod to choose another, then Apply. ' : 'Mod changes are off for this account. ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
     return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
+      // the saved note in words, for a touch screen and the keyboard, where the mark's tooltip can't be read
+      (!x.vendor && noteForShared(x.id) ? '<div class="rp-note">' + noteMark(x.id) + '<span>' + esc(noteForShared(x.id)) + '</span></div>' : '') +
       moveBar(x.id) +
       evalSummary(x) +
       (!x.vendor && window.PerkPanel ? PerkPanel.cardLine(x.id, x.hash) : '') +

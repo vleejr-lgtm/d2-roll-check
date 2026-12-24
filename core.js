@@ -180,6 +180,24 @@ function idb(){
   });
   return idbConn;
 }
+/* A storage call that must have an end. Some mobile browsers never answer one. A call that stays silent ends with an error
+   (e.storage), never with an empty answer, and the connection that went silent is let go, so the next try opens a new one.
+   The limit leaves room for the open's own limit (idb) and for a large record on a slow phone; the short turn after it is for
+   an answer that is already waiting behind the timer. An open that ran out of time is still "no storage" to cacheGet and
+   cacheSet, as before; storageReady() is what tells the two apart. */
+function storageSilent(){ idbConn = null; const e = new Error('This browser\'s storage did not answer. Nothing saved was changed.'); e.timeout = true; e.storage = true; return e; }
+function answered(work, ms){
+  let tm; const late = new Promise((_, rej) => { tm = setTimeout(() => { tm = setTimeout(() => rej(storageSilent()), 100); }, timeoutMs(ms || 20000)); });
+  return Promise.race([work, late]).finally(() => clearTimeout(tm));
+}
+/* Is this browser's storage answering? Asked before a load that waits on it, with one small read. Rejects only when it stays
+   silent (e.answer: the read, in case it comes after all). A browser with no storage, or one that refuses it, is an answer:
+   pages then work without it, as before. */
+async function storageReady(){
+  let db; try { db = await idb(); } catch (e){ if (e && e.timeout) throw storageSilent(); return; }
+  const answer = new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get('storageReady'); q.onsuccess = q.onerror = () => res(); } catch { res(); } });
+  try { await answered(answer, 10000); } catch (e){ e.answer = answer; throw e; }
+}
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
 /* 05J: what the page says about where builds live follows the real mode, never a fixed claim.
@@ -954,7 +972,9 @@ async function mayBuildDefs(){
 function localDefsOff(){ try { return localStorage.getItem('localDefs') === '0'; } catch { return true; } }
 // 05K: public definitions shared by every page and tab (gamedata.js). Only public game data goes through it.
 const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
-  get: k => cacheGet(k), put: (k, v) => cacheSet(k, v),
+  // public game data only. A silent read ends with an error, so the same download or read can be asked for again; a save is
+  // never waited for without end (it may still finish)
+  get: k => answered(cacheGet(k)), put: (k, v) => answered(cacheSet(k, v)).catch(() => {}),
   fetch: (url, what, init) => net(url, what, init),
   locks: (typeof navigator === 'object' && navigator.locks) || null,
   digest: async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''),
@@ -971,7 +991,7 @@ async function ent(type, hash){
   const k = type + ':' + hash;
   if (entMem.has(k)) return entMem.get(k);
   const p = (async () => {
-    const c = await cacheGet('ent:' + k);
+    const c = await answered(cacheGet('ent:' + k));
     if (c && c.v === state.manVer) return c.d;
     if (gameData && gameData.covers(type)){ const t = await gameData.peek(type, hash); if (t !== undefined) return t; }
     let d, lastErr;
@@ -983,7 +1003,7 @@ async function ent(type, hash){
       catch (e){ lastErr = e; if ((e.originBlocked && tries >= 2) || !(e.originBlocked || /origin|throttl|busy|unavailable|try again|Could not download/i.test(e.message))) break; }
     }
     if (lastErr) throw lastErr;
-    await cacheSet('ent:' + k, { v: state.manVer, d });
+    await answered(cacheSet('ent:' + k, { v: state.manVer, d })).catch(() => {});
     return d;
   })();
   entMem.set(k, p);
@@ -1005,7 +1025,7 @@ async function primeDefs(type, list){
   const ask = gameData && gameData.covers(type) ? list.filter(h => !entMem.has(type + ':' + h)) : [];
   if (ask.length){
     const got = await gameData.prime(type, ask, async hs => {
-      const recs = await cacheGetMany(hs.map(h => 'ent:' + type + ':' + h)), saved = [];
+      const recs = await answered(cacheGetMany(hs.map(h => 'ent:' + type + ':' + h))), saved = [];
       hs.forEach((h, i) => { const c = recs[i]; if (c && c.v === state.manVer){ entMem.set(type + ':' + h, c.d); saved.push(h); } });
       return saved;
     });
@@ -1013,7 +1033,7 @@ async function primeDefs(type, list){
     for (const h of Object.keys(got)) entMem.set(type + ':' + h, got[h]);
     // waited for, like a per hash answer's save: a page left right after must not lose them
     const save = Object.keys(got).map(h => ['ent:' + type + ':' + h, { v: state.manVer, d: got[h] }]);
-    for (let i = 0; i < save.length; i += 60) await cacheSetMany(save.slice(i, i + 60));
+    for (let i = 0; i < save.length; i += 60) await answered(cacheSetMany(save.slice(i, i + 60))).catch(() => {});
   }
 }
 const entFailed = out => { const m = entMiss.get(out); return m && m.n ? m : null; };
@@ -1585,14 +1605,27 @@ async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';
   if (was === owner) return false;
+  // Everything that waits on storage comes first. If it stays silent the switch has not begun: both accounts' results are where
+  // they were. After that nothing waits, so a switch is never left half done (a second try would then set aside empty results
+  // over the good ones).
+  // While this one waits, another tab can finish the same switch, or the player can sign out: what is on the page then is no
+  // longer the results of `was`. Looked at after every wait, so one account's results are never set aside as another's.
+  const who = () => (auth.get() || {}).bnetId || '', by = who();
+  const gone = () => (ls.get('acctOwner') || '') !== was || who() !== by;
+  const taken = () => { if (who() === by && ls.get('acctOwner') === owner) return true; throw staleAccount(); };   // done elsewhere: nothing left to do
+  await storageReady();
+  const back = await answered(cacheGet('acctStash:' + owner));
+  if (gone()) return taken();
   if (was){
     const keep = {}; for (const k of ACCOUNT_KEYS){ const v = ls.get(k); if (v != null) keep[k] = v; }
-    try { await cacheSet('acctStash:' + was, { at: Date.now(), keep }); } catch {}
+    await storageReady();   // the save itself can't say that it ran out of time
+    if (gone()) return taken();
+    await answered(cacheSet('acctStash:' + was, { at: Date.now(), keep }));
+    if (gone()) return taken();
     clearAccountData(false);
   }
   latSafe(() => latRestart());   // timing samples never cross an account change
   invSafe(() => InvModel.clear());   // pending changes belong to one account: deleted, never set aside
-  let back = null; try { back = await cacheGet('acctStash:' + owner); } catch {}
   if (back && back.keep) for (const [k, v] of Object.entries(back.keep)) if (ACCOUNT_KEYS.includes(k)) ls.set(k, v);
   ls.set('acctOwner', owner);
   return !!was;
@@ -1848,7 +1881,8 @@ const invPop = (() => {
    "used/cap slots"; items shown in a grid are instanced items, and a stack's quantity is never a slot count.
    state.space = [{h, name, used, cap, holds}], state.vmoney = currencies above 0, state.vslots = the vault bucket. */
 const VAULT_LABEL = { 138197802: 'Vault', 1469714392: 'Consumables', 3313201758: 'Modifications' };
-async function readSpace(p){
+// still(): false when a later read or another account has taken over meanwhile; then this one leaves the page's numbers alone
+async function readSpace(p, still){
   const used = {}, held = {}, stacks = {};
   for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); (stacks[it.bucketHash] = stacks[it.bucketHash] || []).push({ h: it.itemHash, q: it.quantity || 1 }); }
   // Bungie leaves some profile buckets unnamed: name them after what they hold (most common item type) and list the items on hover
@@ -1858,6 +1892,7 @@ async function readSpace(p){
   const hashes = Object.keys(used).map(Number);
   let defs = {};
   try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
+  if (still && !still()) return;
   state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h), stacks: stacks[h] || [],
     // 05L: a category holding only currencies uses every slot by design; that is not "Full"
     currency: !!(held[h] || []).length && held[h].every(ih => ((state.defs || {})[ih] || {}).it === 1) }; })

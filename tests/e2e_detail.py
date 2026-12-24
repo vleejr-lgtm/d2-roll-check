@@ -72,6 +72,10 @@ async def main():
     print('columns:', await pg.eval_on_selector_all('.pcol', "els=>els.map(e=>e.querySelectorAll('.perk-o').length)"))
     # 05K.1: before a preview the header names its score; during one it says it is about your copy, not the preview
     head = await pg.inner_text('.dstatus'); print('header:', head.replace('\n', ' | '))
+    # the lock in this header is a drawn icon: its markup was once shown to the player as text (staging acceptance, Dec 24 2026)
+    lk = await pg.evaluate("(() => { const w = document.querySelector('.dstatus .where'), s = w.querySelector('svg.lockicon.locked'); return { text: w.textContent, icon: !!s && s.getBoundingClientRect().width >= 12, raw: /<|svg|path|viewBox/i.test(w.textContent) }; })()")
+    print('locked header:', lk)
+    if lk['raw'] or not lk['icon'] or not lk['text'].endswith('Locked'): errs.append('locked weapon: the header does not draw the lock icon, or shows its markup as text')
     if 'Your copy, not the preview' in head: errs.append('header claims a preview before any pick')
     await pg.hover(f'.perk-o[data-plug="{ARROW2}"]'); print('tooltip:', (await pg.inner_text('#dtip')).replace('\n',' | '))
     await pg.click(f'.perk-o[data-plug="{ARROW2}"]'); await pg.click(f'.perk-o[data-plug="{FT}"]'); await pg.click(f'.perk-o[data-plug="{RS}"]')

@@ -1026,7 +1026,7 @@ function render(){
       '<label class="pickbox"><input type="checkbox" data-pick="' + esc(i.id) + '"' + (state.picked.has(i.id) ? ' checked' : '') + '></label>' +
       // header: icon, name + subtitle, tier and verdict on one row
       '<div class="chead">' + tierIcon('<img decoding="async" class="icon" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '"' + ornAttrs(i) + ' alt="">', i.tier) +
-        '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span></div>' +
+        '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span>' + noteMark(i.id) + '</div>' +
         '<div class="meta">' + esc(i.clsName) + ' · ' + esc(i.slot) + ' · ' + esc(placeWords(i.loc.replace(' (equipped)', ''))) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
         '<div class="cstats">' + (i.tier ? '<span class="ctier' + (i.tier >= 5 ? ' t5' : '') + '" title="Tier ' + i.tier + '">T' + i.tier + '</span>' : '') +
           '<span class="badge ' + i.v + '">' + LBL[i.v] + '</span></div></div>' +
@@ -1040,7 +1040,7 @@ function render(){
           '<span class="pill">Total ' + i.total + '</span></div>' +
         '<div class="stats-sv">' + StatView.html(i.base, { defs: state.statDefs, src: p => 'https://www.bungie.net' + p, total: false, mark: cardMarks(i), label: 'Armor base stats' }) + '</div>' +
         '<div class="reason' + (i.v === 'trash' && elOf(i).junk ? ' dismantle' : '') + '">' + esc(reasonOf(i)) + '</div>' + elHtml(i) +
-        (note ? '<div class="mynote">📝 ' + esc(note) + '</div>' : '') +
+        (note ? '<div class="mynote">' + esc(note) + '</div>' : '') +
       '</div>' +
       // footer: one tag menu, then compact actions
       '<div class="cfoot">' +
@@ -1049,7 +1049,7 @@ function render(){
           '<button class="needauth" data-act="lock" data-id="' + esc(i.id) + '" title="' + (i.locked ? 'Unlock' : 'Lock') + ' in game">' + lockIcon(i.locked) + '</button>' +
           pullBtn +
           '<button data-copy="id:' + esc(i.id) + '" title="Copy a DIM search for this exact piece">Copy DIM</button>' +
-          '<button data-note="' + esc(i.id) + '" title="' + (note ? 'Edit your note' : 'Add a note (sent to DIM on export)') + '">📝</button>' +
+          '<button data-note="' + esc(i.id) + '" title="' + (note ? 'Edit your note' : 'Add a note (sent to DIM on export)') + '">Note</button>' +
         '</span>' +
       '</div>' +
       '</div>';

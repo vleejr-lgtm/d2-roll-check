@@ -1304,7 +1304,7 @@ function render(){
       '<label class="pickbox" title="Select for bulk actions"><input type="checkbox" data-pick="' + esc(i.id) + '"' + (state.picked.has(i.id) ? ' checked' : '') + '></label>' +
       // header: icon, name + subtitle, then score / tier / verdict on one row
       '<div class="chead">' + tierIcon('<img decoding="async" loading="lazy" src="' + (i.icon ? 'https://www.bungie.net' + esc(ornamentIcon(i)) : '') + '"' + ornAttrs(i) + ' alt="">', i.gearTier) +
-        '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span></div>' +
+        '<div class="ctitle"><div class="top"><span class="name">' + esc(i.name) + '</span>' + noteMark(i.id) + '</div>' +
         '<div class="meta">' + esc(i.type) + ' · ' + esc(i.loc.replace(' (equipped)', '')) + (i.power ? ' · ' + i.power : '') + '</div></div>' +
         '<div class="cstats">' + (i.score != null ? '<span class="score" title="Roll score">' + i.score + '</span>' : '') +
           (i.aegis ? '<span class="aegis t' + i.aegis + '" title="Weapon tier from Aegis Endgame Analysis">' + i.aegis + '</span>' : '') +
@@ -1314,7 +1314,7 @@ function render(){
       '<div class="body">' + (i.rec && window.WeaponView ? WeaponView.badges(i.rec, { noVerdictBadge: true }) : '') +
         (i.postmaster ? '<div class="eqbadge pm" title="In the postmaster. Pull takes it out first.">📬 In the postmaster (' + esc(i.loc.replace('Postmaster (', '').replace(')', '')) + ')</div>' : '') +
         (i.equipped ? '<div class="eqbadge" title="Bungie can\'t move an equipped item. Use Unequip, or swap it in game.">⚔ Equipped on ' + esc(i.loc.replace(' (equipped)', '')) + '</div>' : '') +
-        (noteFor(i.id) ? '<div class="mynote" title="Your note. Click the card to edit.">📝 ' + esc(noteFor(i.id)) + '</div>' : '') +
+        (noteFor(i.id) ? '<div class="mynote" title="Your note. Click the card to edit.">' + esc(noteFor(i.id)) + '</div>' : '') +
         (i.rec && i.rec.rn ? '<div class="wv-rn" title="Verdict, roll score and PvE / PvP grades answer different questions">' + esc(i.rec.rn) + '</div>' : '') +
         '<div class="reason">' + esc(r.reason) + (r.matches > 1 ? ' · ' + r.matches + ' rolls' : '') +
           (i.roles && i.roles.length ? '<span class="roles"> · ' + i.roles.map(esc).join(', ') + '</span>' : '') + '</div>' +
@@ -1676,14 +1676,15 @@ function renderDetail(){
     (D.roll ? '<div class="rollstat">Previewing: ' + esc(D.roll.label) + '</div>' : '') + '</div>';
   // header: Hand Cannon · Adaptive Frame · Kinetic · Primary, plus where this copy is
   const metaBits = [def.itemTypeDisplayName, intrinsic[0] && intrinsic[0].displayProperties.name, dmg, ammo].filter(Boolean);
-  const where = item ? [item.loc, item.power ? 'Power ' + item.power : '', item.gearTier ? 'Tier ' + item.gearTier : '', item.locked ? lockIcon(true) + ' Locked' : ''].filter(Boolean).join(' · ') : 'Theoretical preview · not a copy you own';
+  // text is escaped here, bit by bit: the lock is drawn markup and must not be escaped with it
+  const where = item ? [item.loc, item.power ? 'Power ' + item.power : '', item.gearTier ? 'Tier ' + item.gearTier : ''].filter(Boolean).map(esc).concat(item.locked ? lockIcon(true) + ' Locked' : []).join(' · ') : 'Theoretical preview · not a copy you own';
   $('dbody').innerHTML =
     '<div class="dhead" style="--shot:url(' + (def.screenshot ? 'https://www.bungie.net' + esc(def.screenshot) : '') + ')">' +
       '<img decoding="async" id="dOrnImg" class="dicon" src="https://www.bungie.net' + esc(item && item.ornament ? ornamentIcon(item) : def.displayProperties.icon) + '"' + (item ? ornAttrs(item) : '') + ' alt="">' +
       (item && item.ornament && ornAttrs(item) ? '<button class="ghost ornbtn" id="dOrnToggle" type="button" aria-pressed="false">Show original icon</button>' : '') +
       '<div><div class="dname">' + esc(def.displayProperties.name) + (r ? ' <span class="badge ' + r.verdict + '">' + LABEL[r.verdict] + (r.mlabel ? '<span class="bmode"> · ' + r.mlabel + '</span>' : '') + '</span>' : '') + '</div>' +
       '<div class="meta">' + metaBits.map(esc).join(' · ') + '</div>' +
-      '<div class="dstatus"><span class="where' + (item ? '' : ' none') + '">' + esc(where) + '</span>' +
+      '<div class="dstatus"><span class="where' + (item ? '' : ' none') + '">' + where + '</span>' +
         // 05K.1: this line is about the copy as it is (never the preview), and its score is the best this copy can reach
         (r ? '<span class="dim-lbl">' + (changed.length || extraChanged ? '<b class="dcopy">Your copy, not the preview:</b> ' : '') + esc(r.reason) + (item.score != null ? (r.v2 ? ' · Best score on this copy ' : ' · Score ') + item.score : '') + (item.aegis ? ' · Aegis ' + item.aegis : '') + '</span>' : '') + '</div>' +
       '</div><button class="ghost dclose" id="dClose">✕</button></div>' +

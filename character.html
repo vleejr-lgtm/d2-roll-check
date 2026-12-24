@@ -77,8 +77,8 @@
   :root .ctile.r6{border-color:#c9a227} :root .ctile.r5{border-color:#7b4fd4} :root .ctile.r4{border-color:#4a7fc8} :root .ctile.r3{border-color:#3e8a50}
   :root .ctile .pw{position:absolute; right:0; bottom:0; font-size:10px; font-weight:700; background:rgba(0,0,0,.72); color:#fff; padding:0 3px; border-top-left-radius:3px; font-variant-numeric:tabular-nums}
   :root .ctile .tr{position:absolute; left:0; top:0; font-size:9px; font-weight:800; background:rgba(0,0,0,.72); color:#E2B74B; padding:0 3px; border-bottom-right-radius:3px}
-  :root .ctile .lk{position:absolute; right:1px; top:0; font-size:9px}
-  :root .ctile .nt{position:absolute; right:1px; top:11px; font-size:8px; line-height:1; filter:drop-shadow(0 1px 1px rgba(0,0,0,.8))}
+  /* one row for the marks at the top right: the lock keeps the corner, a note stands beside it, so they can never lie over each other */
+  :root .ctile .tmarks{position:absolute; right:1px; top:0; display:flex; flex-direction:row-reverse; gap:1px; line-height:0; pointer-events:none}
   :root .ctile:hover, :root .ctile:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
   :root .ctile .vt{position:absolute; left:0; bottom:0; font-size:7.5px; font-weight:800; letter-spacing:0; padding:0 2px; border-top-right-radius:3px; line-height:13px; color:#0b0d10}
   :root .ctile.big .vt{font-size:9px; line-height:14px; padding:0 3px}
@@ -549,11 +549,10 @@ const SUB_NOTE = { on: 'Equipped subclass. Characters does not change subclasses
   off: 'Not equipped. Switch to it in game, or apply a saved build that uses it (reviewed first) from ' };
 function tile(i, big){
   const v = verdictOf(i), drag = auth.valid() && i.id && !i.equipped && i.charId && !isSub(i) ? ' draggable="true"' : '';
-  const wait = !!i.id && invWait(i.id);
-  return '<button' + drag + ' class="ctile r' + i.rar + (big ? ' big' : '') + (v && v.cls === 'trash' ? ' vtrash' : '') + (wait ? ' tx-pending' : '') + '" data-item="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.power ? ' · ' + i.power : '') + (i.gearTier ? ' · Tier ' + i.gearTier : '') + (v ? ' · ' + v.label : '') + (wait ? ' · ' + INV_WAIT_TIP : '')) + '">' +
+  const wait = !!i.id && invWait(i.id), note = noteForShared(i.id);
+  return '<button' + drag + ' class="ctile r' + i.rar + (big ? ' big' : '') + (v && v.cls === 'trash' ? ' vtrash' : '') + (wait ? ' tx-pending' : '') + '" data-item="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.power ? ' · ' + i.power : '') + (i.gearTier ? ' · Tier ' + i.gearTier : '') + (v ? ' · ' + v.label : '') + (wait ? ' · ' + INV_WAIT_TIP : '') + (note ? '\nNote: ' + note : '')) + '">' +
     (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') +
-    tierPips(i.gearTier) + (i.locked ? '<span class="lk">' + lockIcon(true) + '</span>' : '') +
-    (i.id && typeof noteMark === 'function' && noteForShared(i.id) ? '<span class="nt">📝</span>' : '') +
+    tierPips(i.gearTier) + tileMarks(i.locked, i.id) +
     (i.power ? '<span class="pw">' + i.power + '</span>' : '') + (v ? '<span class="vt ' + v.cls + '">' + v.tag + '</span>' : '') + '</button>';
 }
 function slotHtml([label, b], c){
@@ -582,7 +581,7 @@ function pmHtml(c){
   const n = c.pm.length, lvl = typeof pmLevel === 'function' ? pmLevel(n) : (n >= 21 ? 'full' : n >= 15 ? 'almost' : '');
   const lbl = (lvl === 'full' ? 'FULL! ' : lvl === 'almost' ? 'ALMOST FULL! ' : '') + '(' + n + '/21)';
   return '<div class="cpm ' + lvl + '"><div class="cslot-lbl">Postmaster <span class="pmlvl">' + lbl + '</span>' + (n ? ' <button class="ghost cpm-all" id="cPmAll">Pull all</button>' : '') + '</div><div class="cpm-row">' +
-    c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.qty > 1 ? ' ×' + i.qty : '')) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : i.power ? '<span class="pw">' + i.power + '</span>' : '') + tierPips(i.gearTier) + vtag(i) + '</button>').join('') +
+    c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.qty > 1 ? ' ×' + i.qty : '')) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : i.power ? '<span class="pw">' + i.power + '</span>' : '') + tierPips(i.gearTier) + tileMarks(false, i.id) + vtag(i) + '</button>').join('') +
     Array.from({ length: Math.max(0, 21 - n) }, () => '<span class="ctile empty none"></span>').join('') + '</div>' + pmEngramsHtml(c) + '</div>';
 }
 function barChar(){ const fs = state.full || []; return fs.find(x => x.id === view) || fs[0]; }
@@ -713,7 +712,7 @@ function renderAll(){
   // postmaster row
   { const pc = cnt(chars.flatMap(c => c.pm)), po = isOpen('sec:Postmaster', pc);
     h += togHead('sec:Postmaster', 'dsec', 'Postmaster', pc, po);
-    if (po) h += chars.map(c => '<div class="dcell"><div class="dpm">' + (c.pm.length ? c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(keyOf(i)) + '" data-pc="' + esc(c.id) + '" title="' + esc(i.name) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : '') + tierPips(i.gearTier) + vtag(i) + '</button>').join('') : '<span class="dim-lbl">Empty (0/21)</span>') + pmEngramsHtml(c) + '</div></div>').join('') + '<div></div>';
+    if (po) h += chars.map(c => '<div class="dcell"><div class="dpm">' + (c.pm.length ? c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(keyOf(i)) + '" data-pc="' + esc(c.id) + '" title="' + esc(i.name) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : '') + tierPips(i.gearTier) + tileMarks(false, i.id) + vtag(i) + '</button>').join('') : '<span class="dim-lbl">Empty (0/21)</span>') + pmEngramsHtml(c) + '</div></div>').join('') + '<div></div>';
   }
   for (const [sec, buckets] of ALL_SECS){
     const sc = cnt(buckets.flatMap(([, b]) => slotItems(b))), so = isOpen('sec:' + sec, sc);
