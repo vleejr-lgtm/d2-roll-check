@@ -198,6 +198,15 @@ async def main():
         await pg.evaluate("Promise.all([equipItem(%s, 'c1'), new Promise(r => setTimeout(r, 150)).then(() => equipItem(%s, 'c1'))]).then(() => 1)" % (I('AW'), I('BD'))); await pg.wait_for_timeout(300)
         check([await st('AW'), await st('BD')] == ['replaced', 'accepted'], 'V6 two equips answered in the other order: the one sent first is Replaced', await cards())
         bungie(20, worn='BD'); await full(); check(await st('BD') == 'verified', 'V6 and the one sent last can be Verified', await cards())
+        # the first equip is refused for too many requests, the second goes through, then the first is sent again: it is the last one
+        await fresh(10, worn='ST'); W['fail'] = 36
+        await pg.evaluate("Promise.all([equipItem(%s, 'c1'), new Promise(r => setTimeout(r, 100)).then(() => equipItem(%s, 'c1'))]).then(() => 1)" % (I('AW'), I('BD'))); await pg.wait_for_timeout(300)
+        check(len(W['writes']) == 3 and [await st('AW'), await st('BD')] == ['accepted', 'replaced'], 'V6 an equip sent again after a throttle counts from then: the other one is Replaced', (W['writes'], await cards()))
+        bungie(20, worn='AW'); await full(); check(await st('AW') == 'verified', 'V6 and it can be Verified', await cards())
+        # the device clock is set back after a verified equip
+        await fresh(10); await equip('AW'); bungie(20, worn='AW'); await full(); await equip('BD'); bungie(30, worn='BD'); await full()
+        await pg.evaluate("(() => { const now = Date.now; Date.now = () => now() - 600000; })()"); await equip('AW')
+        check(await st('AW') == 'accepted', 'V6 a clock set back does not make a new equip Replaced', await cards())
         # somewhere else: the note goes on the card of the move, not of a lock made after it
         await fresh(10); await store('AW'); await lock('AW'); await pg.evaluate("invNote('AW', INV_ELSEWHERE, 'place')")
         c = {x['op']: x.get('note') for x in await cards('AW')}

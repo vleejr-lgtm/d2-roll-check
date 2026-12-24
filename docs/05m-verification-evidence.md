@@ -91,7 +91,9 @@ that used to be verified by the item read now usually needs one or more full rea
 - **Quick repeats stay Accepted.** Equip A, B, A within seconds: the last card is not Verified, also when it worked. Both items
   then stay unprovable in that slot for up to an hour, so alternating two weapons mostly shows Accepted and Replaced.
 - **Stacks** (materials pulled from the Postmaster) are never Verified: a quantity proves nothing.
-- **Two tabs.** A change one tab could not save is unknown to the others until saving works again there. If another tab saw a newer answer, a change made here before the next read cannot be Verified. Two tabs that
+- **Full storage.** If not even the small marker for "nothing is proven" can be saved, other tabs and the next page do not know
+  about the lost change. A card could then be Verified wrongly. It cannot lift a hold.
+- **Two tabs.** If another tab saw a newer answer, a change made here before the next read cannot be Verified. Two tabs that
   save at the same instant could lose one remembered change.
 - **An answer more than an hour old** served by Bungie after the remembered changes are dropped would not be recognized.
 - **Two equips at once.** If Bungie answers them in the other order, the cards are right, but the page can draw the first one as

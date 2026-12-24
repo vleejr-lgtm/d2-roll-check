@@ -70,6 +70,15 @@
     if (!patch.blind){ if (blind) o.blind = blind; else delete o.blind; }
     try { env.store.set(HIGH_KEY, JSON.stringify(o)); return true; } catch { return false; /* the entry's own starting point still holds */ }
   }
+  // The list could not be saved (storage is full): the time alone is much smaller and usually fits in the room it leaves,
+  // so that the next page knows it too.
+  function goBlind(){
+    blindHere = env.now() + FLOOR_MS;
+    const old = env.store.get(HIGH_KEY), h = rawHigh(), same = h.owner === env.owner();
+    env.store.del(HIGH_KEY);
+    try { env.store.set(HIGH_KEY, JSON.stringify({ owner: env.owner(), mint: same && h.mint || 0, at: same && h.at || 0, blind: blindHere })); }
+    catch { if (old) try { env.store.set(HIGH_KEY, old); } catch {} }
+  }
   const floor = () => { const h = stored(); return h ? h.mint : 0; };
   const high = () => { const h = stored(); return h && env.now() - h.at < BASE_MS ? h.mint : 0; };
   function seenAnswer(m){
@@ -196,7 +205,7 @@
     }
     // op and body as sent, so any later answer can be asked about this change
     const c = { n: out.n, i: all ? '*' : id, k, v: all ? '' : leaves(op, b), at: env.now(), ev: out.ev, m: out.mint, op, c: String(b.characterId || ''), t: !!b.transferToVault };
-    if (!saveChanges(list.concat(c))){ out.ev = 'none'; blindHere = env.now() + FLOOR_MS; }   // later changes must not count on this one being known
+    if (!saveChanges(list.concat(c))){ out.ev = 'none'; goBlind(); }   // later changes must not count on this one being known
     return out;
   }
   const dropped = t => { if (t) saveChanges(changes().filter(c => c.n !== t.n)); };   // refused: it changed nothing

@@ -822,8 +822,10 @@ async function bungieAction(path, body, opts){
     catch { throw new Error('Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.'); }
     latSafe(() => latWait('queue', path, body, latNow() - asked.p, asked.w));
     const proof = invSafe(() => InvModel.starting(op, body));   // judged before it is sent, with what is known now
+    // for the order of the cards: when the attempt that counts was sent, and the cards already answered before the first one
+    if (proof) invSafe(() => { proof.sent = proof.n; proof.had = new Set((typeof txnPending === 'function' ? txnPending() : []).filter(e => e.status === 'accepted' || e.status === 'verified').map(e => e.txnId)); });
     try {
-      const res = await writeAttempts(path, body, opts, bind); writeHold.delete(key);
+      const res = await writeAttempts(path, body, opts, bind, () => { if (proof) proof.sent = Date.now(); }); writeHold.delete(key);
       if (proof) proofOf.set(op + '|' + body.itemId, proof); else proofOf.delete(op + '|' + body.itemId);
       return res;
     }
@@ -839,11 +841,11 @@ async function bungieAction(path, body, opts){
     res = await (locks ? locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return guarded(); }) : guarded());
   } catch (e){ if (e.ambiguous) invKick(); throw e; }
   finally { sending.delete(key); }
-  txnReplaced(op, body, itemHash, (proofOf.get(op + '|' + body.itemId) || {}).n);
+  txnReplaced(op, body, itemHash, proofOf.get(op + '|' + body.itemId));
   invAccepted(path, body, bind, itemHash);   // after the wait above, so the caller's own update runs before any redraw
   return res;
 }
-async function writeAttempts(path, body, opts, bind){
+async function writeAttempts(path, body, opts, bind, again){
   const began = latSafe(() => latStamp().w);
   for (let n = 0; ; n++){
     try {
@@ -862,6 +864,7 @@ async function writeAttempts(path, body, opts, bind){
       const ms = throttleWait(e, n);
       if (ms < 0){ if (ITEM_ACTION.test(path) && BUNGIE_WORDS[e.code]){ e.bungie = e.message; e.message = BUNGIE_WORDS[e.code]; } throw e; }
       latSafe(() => opsRetry(opsClass(path))); latSafe(() => latWait('throttle', path, body, ms, began)); await sleep(ms);
+      if (again) again();   // Bungie refused the attempt before: this is a new one
     }
   }
 }
@@ -1062,7 +1065,7 @@ function txnExpect(op, body, hash, proof){
   const v = invSafe(() => InvModel.evidence(proof)) || { ev: 'none', mint: 0 };
   const x = { bungieOp: op, body, sentAt: Date.now(), mint: Math.max(own, v.mint), ev: v.ev };
   if (hash !== undefined) x.hash = hash;
-  if (proof) x.n = proof.n;   // the order the changes were sent in
+  if (proof) x.n = proof.sent;   // the order the changes were sent in
   return x;
 }
 function txnFail(e){ return Object.assign({ status: txnOutcome(e), note: e.message }, e.expect || {}); }
@@ -1152,7 +1155,7 @@ function confirmWrite(txnId, op, body, hash, bind){
   txnCard(txnId, Object.assign({ status: 'accepted' }, txnExpect(op, body, hash, proof)));
   latSafe(() => latAccepted(txnId, op, body));
   // a change sent after this one was answered first
-  if (proof) invSafe(() => { if (txnPending().some(e => e.n > proof.n && (e.status === 'accepted' || e.status === 'verified') && txnSame(e, op, body, hash))) txnCard(txnId, { status: 'replaced', note: '' }); });
+  if (proof) invSafe(() => { if (txnPending().some(e => sentLater(e, proof) && (e.status === 'accepted' || e.status === 'verified') && txnSame(e, op, body, hash))) txnCard(txnId, { status: 'replaced', note: '' }); });
   if ((op === 'SetLockState' || op === 'EquipItem') && invWait(body.itemId)) return;
   bungie('/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/?components=102,201,205', null, false, { timeout: 15000 })
     .catch(() => { /* no answer: the card stays Accepted for a later read */ });
@@ -1166,11 +1169,13 @@ function txnSame(e, op, body, hash){
   if (id && id !== '0' && e.itemId === id && txnKind(e.bungieOp) === txnKind(op)) return true;
   return op === 'EquipItem' && e.bungieOp === 'EquipItem' && String(e.body.characterId) === String(body.characterId) && !!slot(hash) && slot(e.hash) === slot(hash);
 }
-// n: when this change was sent. Answers can come back in another order, so a card sent later is not replaced.
-function txnReplaced(op, body, hash, n){
+// Answers can come back in another order than the changes were sent in: a card sent later is not replaced. One answered
+// before this change was sent is never later, whatever the device clock says.
+const sentLater = (e, proof) => !!proof && !(proof.had && proof.had.has(e.txnId)) && e.n > proof.sent;
+function txnReplaced(op, body, hash, proof){
   invSafe(() => {
     if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
-    for (const e of txnPending()) if (!e.final && e.status === 'accepted' && !(e.n > n) && txnSame(e, op, body, hash)) txnCard(e.txnId, { status: 'replaced', note: '' });
+    for (const e of txnPending()) if (!e.final && e.status === 'accepted' && !sentLater(e, proof) && txnSame(e, op, body, hash)) txnCard(e.txnId, { status: 'replaced', note: '' });
   });
 }
 // The one place a card is ever marked Verified. Both read paths (bungie() here, cloud/cloudmode.js) hand every GET answer
@@ -1286,9 +1291,9 @@ function invNote(item, note, kind){
   if (card) txnCard(card.txnId, { note });
 }
 // an equip a later one replaced in the display (its slot is known there even when this page has no definition for it)
-function invReplaced(item, n){   // n: when the other equip was sent. One sent before this one replaced nothing
+function invReplaced(item, proof){   // proof: the other equip. One sent before this one replaced nothing
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
-  const card = txnPending().filter(e => e.itemId === String(item) && e.bungieOp === 'EquipItem' && e.status === 'accepted' && !e.final && !(e.n > n)).sort((a, b) => b.t - a.t)[0];
+  const card = txnPending().filter(e => e.itemId === String(item) && e.bungieOp === 'EquipItem' && e.status === 'accepted' && !e.final && !sentLater(e, proof)).sort((a, b) => b.t - a.t)[0];
   if (card) txnCard(card.txnId, { status: 'replaced', note: '' });
 }
 const INV_ELSEWHERE = 'Bungie now shows this somewhere else: it was changed in game or in another app.';
@@ -1298,7 +1303,7 @@ invSafe(() => {
     if (type === 'accept'){ invTell({ type }); invKick(); }
     else if (type === 'verified' || type === 'shown') invTell({ type });
     // an equip a later one replaced can no longer be confirmed: its card stops waiting for a read
-    else if (type === 'replaced') invSafe(() => { const n = (proofOf.get('EquipItem|' + info.by) || {}).n; setTimeout(() => invReplaced(info.item, n), 0); });
+    else if (type === 'replaced') invSafe(() => { const proof = proofOf.get('EquipItem|' + info.by); setTimeout(() => invReplaced(info.item, proof), 0); });
     else if (type === 'external'){ invSafe(() => { if (!info.verified && !info.replaced) invNote(info.item, INV_ELSEWHERE, info.kind); }); invTell({ type, rescan: true }); }
     else if (type === 'expired') invTell({ type, rescan: true });
   });

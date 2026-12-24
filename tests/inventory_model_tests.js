@@ -368,6 +368,12 @@ const still = (w, id) => w.m.waiting(id) && w.m.unsettled() === 1;
   check(eq(w, '1').ev === 'none' && JSON.parse(w.mem.get('invMint')).blind > w.now, 'evidence: nor does any later change for an hour, in other tabs too once saving works', w.mem.get('invMint'));
   w = world(); see(w, 10, { 1: C1 }); w.m.env.store.set = () => { throw new Error('full'); }; w.m.starting('EquipLoadout', { characterId: C1 }); w.m.env.store.set = put;
   check(eq(w, '1').ev === 'none', 'evidence: the same after an in-game loadout equip');
+  // only the small marker fits: the next page (a new model on the same storage) knows too
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' }); const put2 = w.m.env.store.set;
+  w.m.env.store.set = (k, v) => { if (v.length > 120) throw new Error('full'); put2(k, v); }; eq(w, '1'); eq(w, '2'); w.m.env.store.set = put2;
+  const next = make({ store: { get: k => w.mem.has(k) ? w.mem.get(k) : null, set: (k, v) => w.mem.set(k, v), del: k => w.mem.delete(k) }, owner: () => w.owner, now: () => w.now });
+  next.noted(answer(12, { 1: C1, 2: C1 + '*' }), M);
+  check(next.starting('EquipItem', B('1', C1)).ev === 'none' && JSON.parse(w.mem.get('invMint')).mint === Date.parse(T(12)), 'evidence: a page opened after a failed save proves nothing either, and keeps the newest time', w.mem.get('invMint'));
   // reading an answer
   w = world(); const a = answer(10, { 1: C1 + '*', 3: 'v' }, { locked: ['3'] }), nolock = answer(10, { 1: C1 }); delete nolock.characterInventories.data[C1].items[0].state;
   check(w.m.look(a, 'EquipItem', B('1', C1)) === true && w.m.look(a, 'EquipItem', B('1', C2)) === false && w.m.look(a, 'EquipItem', B('7', C1)) === null
