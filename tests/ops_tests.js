@@ -445,7 +445,7 @@ console.log('sync self-healing');
   console.log('the runner: an owner check reaches Discord, never the public files');
   {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsown-')), logs = [], posts = [], asked = [];
-    const fake = async (url, init) => { asked.push([(init || {}).method || 'GET', url]); if (url.includes('discord.com')){ posts.push(init.body); return { status: 200, ok: true, json: async () => ({}) }; }
+    const fake = async (url, init) => { asked.push([(init || {}).method || 'GET', url]); if (new URL(url).host === 'discord.com'){ posts.push(init.body); return { status: 200, ok: true, json: async () => ({}) }; }
       const u = new URL(url); if (u.host === SITE_HOST && u.pathname === '/api/admin') return { status: 403, ok: false, headers: { get: () => null }, text: async () => '{"error":"access_required"}' };
       if (u.host === SITE_HOST || u.host === 'raw.githubusercontent.com') return worker(url, init);
       return { status: 200, ok: true, json: async () => ({ ErrorCode: 1, Response: { version: 'm-1' }, workflow_runs: [] }), text: async () => '{}' }; };
