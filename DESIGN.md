@@ -262,7 +262,7 @@ Gently rounded rectangles: 8px for panels, cards, dialogs and the sheet; 6px for
 - The sidebar groups pages; the active item has a gold bar and `aria-current="page"`. Tabs inside a page (character tabs, Studio sections on phones) are chips or underlined tabs with a gold active underline.
 
 ### Item tile (signature)
-A 48px square with the manifest icon, a 2px rarity frame, tier diamonds down the left edge, and small overlays: power (bottom right, micro), a lock or protected mark (top right), Equipped (a gold corner). States: selected (gold ring), needs review (an amber Needs review band over the real definition icon when the exact copy is unknown, never a question mark when the definition is known), missing (dashed empty frame with the slot name), unavailable (40% opacity with the reason in its title).
+A 48px square with the manifest icon, a 2px rarity frame, tier diamonds down the left edge, and small overlays: power (bottom right, micro), a lock (top right) with a note mark beside it, in one row and never over each other, Equipped (a gold corner). States: selected (gold ring), needs review (an amber Needs review band over the real definition icon when the exact copy is unknown, never a question mark when the definition is known), missing (dashed empty frame with the slot name), unavailable (40% opacity with the reason in its title).
 
 ### Selection sheet (signature, 05H)
 One reusable chooser for gear, exotics, subclass abilities, aspects, fragments, mods, shaders, ornaments and artifact perks.

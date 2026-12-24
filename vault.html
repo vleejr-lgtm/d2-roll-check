@@ -86,6 +86,7 @@
   :root .vit img{width:46px; height:46px; border-radius:4px; flex:none; background:#0A0C0F}
   :root .vbody{flex:1; min-width:0}
   :root .vname{font-weight:650; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  :root .vtop{display:flex; align-items:flex-start; gap:6px} :root .vtop .vname{min-width:0}
   :root .vmeta{font-size:11.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   :root .vloc{font-size:11.5px; color:#9fe7ff} :root .vloc.pm{color:#ffd27a}
   :root .vqty{font-weight:700; font-size:12px; color:var(--text)}
@@ -95,6 +96,8 @@
   :root .vmore{display:flex; justify-content:center; gap:8px; margin:18px 0}
   :root .vhint{font-size:12px} :root .vhint:empty{display:none}
   :root .vfacts{font-size:11.5px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  :root .vload{display:flex; flex-direction:column; align-items:center; gap:8px; padding:40px 20px; text-align:center; color:var(--dim); background:var(--panel); border:1px solid var(--line); border-radius:var(--radius)}
+  :root .vload b{color:var(--text); font-size:15px} :root .vload.hidden, :root .vload .hidden{display:none} :root .vload-b{display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:6px} @media (pointer:coarse){ :root .vload-b button{min-height:40px} }
   :root .vempty{padding:40px 20px; text-align:center; color:var(--dim)}
   :root .vgroup{margin:18px 0 0} :root .vgroup h3{font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:0 0 8px}
   :root .shsignin{display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:12px 16px; border:1px solid rgba(226,183,75,.3); background:var(--accent-soft); border-radius:var(--radius-sm); margin-bottom:14px; font-size:13px}
@@ -160,6 +163,8 @@
     <button class="ghost" id="btnScan" title="Re-read your items from Bungie">↻ Refresh</button>
   </div>
   <div class="shsignin hidden" id="vSignin"><span><b>Sign in to see your items.</b> Your vault and inventory are private, so Bungie only shares them when you're signed in.</span><button class="primary" id="vSigninBtn">Sign in with Bungie</button></div>
+  <div class="vload hidden" id="vLoad" role="status"><b id="vLoadT"></b><span id="vLoadM"></span>
+    <span class="vload-b hidden" id="vLoadB"><button class="primary" id="vRetry">Try again</button><button class="ghost" id="vReload">Reload page</button></span></div>
   <div class="mrow hidden" id="vGist" aria-label="Storage at a glance"></div>
   <details class="vover hidden" id="vOver"><summary><span class="vover-t">Inventory, currencies &amp; materials</span><span class="vover-g">Engrams, materials and each character</span></summary>
     <div class="vsum" id="vSum"></div>
@@ -321,7 +326,7 @@ function readItems(p){
 $('btnScan').onclick = () => scan({ force: true });
 $('vSigninBtn').onclick = () => $('btnAuth').click();
 // sign out or another account: nothing of the previous account stays on screen (core.js accountReset)
-function clearPersonal(){ state.loadouts = null; state.items = []; state.chars = []; state.space = []; state.vmoney = []; state.vslots = null; state.inv = null; state.lastScan = 0; state.lastP = null; clearTimeout(state.invT); render(); }
+function clearPersonal(){ state.loadouts = null; state.items = []; state.chars = []; state.space = []; state.vmoney = []; state.vslots = null; state.inv = null; state.lastScan = 0; state.lastP = null; state.loadErr = ''; clearTimeout(state.invT); render(); }
 // an accepted change (here or in another tab): read the last answer again through the view, between moves
 function redrawInventory(){
   clearTimeout(state.invT);
@@ -332,19 +337,28 @@ function redrawInventory(){
   readSpace(v).then(() => render()).catch(() => {});
 }
 window.addEventListener('d2rc:inventory', e => { if (e.detail.rescan){ if (auth.valid()) scan({ silent: true }); } else redrawInventory(); });
+/* Every wait of a load has an end (as on Loadouts): a phone's browser sometimes never answers a storage read or a request.
+   A load that ends this way says so and offers Try again and Reload page. Nothing is taken as empty because of it, nothing
+   saved is changed, and items already on the page stay. A late answer of an ended load is dropped (scanNo). */
+const LOAD_LATE = 'Your items did not load in time. Check your connection, then try again. Nothing saved was changed.';
+let scanNo = 0;
 async function scan(opts = {}){
   if (state.scanning) return;
   if (opts.silent && state.failCount && Date.now() < state.nextTry) return;   // back off after failures
   if (!auth.valid()){ render(); setStatus('Sign in with Bungie (top right) to see your vault and inventory.'); return; }
   state.scanning = true; $('btnScan').disabled = true;
-  const prev = $('status').textContent;
+  const prev = $('status').textContent, no = ++scanNo;
+  state.loadErr = ''; drawLoad();
+  // a step that ends the load keeps going (a slow first download, an account still being chosen): when it is done after all, the page goes on by itself
+  const step = (work, ms, msg) => withTimeout(work, ms, msg).catch(e => { if (e.timeout) work.then(() => { if (no === scanNo && !state.scanning && auth.valid()) scan(); }, () => {}); throw e; });
   try {
+    if (!state.defs || !state.acct) await storageReady();   // the names and the account wait on this browser's storage
     const defsP = loadDefs(); defsP.catch(() => {});   // manifest check runs alongside the account and profile requests
-    const acct = await getAccount();
+    const acct = await step(getAccount(), 60000, LOAD_LATE);
     const t = acctTicket();
     if (!opts.silent) setStatus('Reading your vault and characters...');
-    const p = await bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,204,205,206,300,304,305,310');
-    await defsP;
+    const p = await withTimeout(bungie('/Destiny2/' + acct.membershipType + '/Profile/' + acct.membershipId + '/?components=102,103,200,201,204,205,206,300,304,305,310'), 70000, LOAD_LATE);
+    await step(defsP, 120000, 'The item names are taking long to load. This page goes on by itself when they are here. You can also try again.');
     if (!ticketLive(t)) throw staleAccount();   // signed out or another account meanwhile: drop this answer
     const chars = (p.characters && p.characters.data) || {};
     state.chars = Object.values(chars).sort((a, b) => new Date(b.dateLastPlayed) - new Date(a.dateLastPlayed))
@@ -357,20 +371,40 @@ async function scan(opts = {}){
     // saved loadouts (component 206) for every item of this read, by exact instance id; unknown when Bungie didn't send it
     state.loadouts = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };
     state.lastP = p; state.items = readItems(invView(p));
-    await readSpace(invView(p));
-    try { state.inv = await readInventory(invView(p)); } catch (e){ console.warn('inventory', e); state.inv = null; }
+    // storage sizes and the inventory boxes are extras: when they are late the items are shown without waiting for them
+    const mine = () => no === scanNo && ticketLive(t);
+    const extras = (async () => {
+      await readSpace(invView(p), mine); if (!mine()) return;
+      let inv = null; try { inv = await readInventory(invView(p)); } catch (e){ console.warn('inventory', e); }
+      if (mine()) state.inv = inv;
+    })();
+    let late = false;
+    try { await withTimeout(extras, 30000); } catch (e){ if (!e.timeout) throw e; late = true; extras.then(() => { if (mine()) render(); }, () => {}); }
+    if (!ticketLive(t)) throw staleAccount();
     state.lastScan = Date.now(); state.failCount = 0;
     render();
-    if (!opts.silent) setStatus(state.items.length + ' items across your vault and ' + state.chars.length + ' characters.');
+    if (late) setStatus('Your items are here. Storage sizes and materials are still loading.');
+    else if (!opts.silent) setStatus(state.items.length + ' items across your vault and ' + state.chars.length + ' characters.');
     else setStatus(prev);
   } catch (e){
     if (e.stale){ if (auth.valid()) setTimeout(() => scan(), 0); return; }
     // keep the last good state on screen and back off (1, 2, 4... up to 15 minutes)
     state.failCount++; state.nextTry = Date.now() + Math.min(15 * 60e3, 60e3 * 2 ** (state.failCount - 1));
-    setStatus(e.message, true);
+    // said once: in the panel while the page is empty, as a notice when items are on it
+    state.loadErr = e.message; setStatus(state.items.length ? e.message : '', !!state.items.length);
   }
-  finally { state.scanning = false; $('btnScan').disabled = false; tickRefresh(); }
+  finally { state.scanning = false; $('btnScan').disabled = false; drawLoad(); tickRefresh(); }
 }
+// while there is nothing to show yet: what is going on, or what went wrong and the two ways on
+function drawLoad(){
+  const on = auth.valid() && !state.items.length && (state.scanning || !!state.loadErr), bad = !state.scanning && !!state.loadErr;
+  $('vLoad').classList.toggle('hidden', !on); if (!on) return;
+  $('vLoadT').textContent = bad ? 'Your items could not be loaded' : 'Loading your items';
+  $('vLoadM').textContent = bad ? state.loadErr : 'Reading your vault and characters from Bungie.';
+  $('vLoadB').classList.toggle('hidden', !bad);
+}
+$('vRetry').onclick = () => scan();
+$('vReload').onclick = () => location.reload();
 
 /* ===================== vault space and currencies ===================== */
 // Slots used per vault bucket (every stack takes one slot) against the bucket's itemCount from the manifest,
@@ -588,7 +622,8 @@ function itemHtml(i){
   const where = (i.charId && !i.postmaster ? 'On ' : '') + i.loc + (i.loadout === true ? ' · in a saved loadout' : '');
   const wait = !!i.id && invWait(i.id);
   return '<div class="vit r' + i.rar + (wait ? ' tx-pending' : '') + '"' + (wait ? ' title="' + INV_WAIT_TIP + '"' : '') + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
-    '<div class="vbody"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + (i.id && typeof noteMark === 'function' ? noteMark(i.id) : '') + '</div>' +
+    // the note mark stands beside the name, not in it: a long name is cut after two lines and must not take the mark with it
+    '<div class="vbody"><div class="vtop"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + '</div>' + noteMark(i.id) + '</div>' +
     '<div class="vmeta" title="' + esc(meta) + '">' + esc(meta) + '</div>' + verd +
     '<div class="vloc' + (i.postmaster ? ' pm' : '') + '">' + esc(where) + (i.locked && !(i.kind === 'weapons' || i.kind === 'armor') ? ' · ' + lockIcon(true) : '') + '</div></div>' +
     (acts ? '<div class="vacts">' + acts + '</div>' : '') + '</div>';
@@ -601,7 +636,7 @@ let curList = [];
 function render(){
   RC = new Map();
   const authed = auth.valid();
-  $('vSignin').classList.toggle('hidden', authed);
+  $('vSignin').classList.toggle('hidden', authed); drawLoad();
   $('vTools').classList.toggle('hidden', !state.items.length);
   $('vOver').classList.toggle('hidden', !state.items.length);
   $('vGist').classList.toggle('hidden', !state.items.length);

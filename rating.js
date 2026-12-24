@@ -268,12 +268,25 @@
 (function(){
   function noteStoreShared(){ try { return JSON.parse((typeof ls === 'object' && ls.get('notes')) || localStorage.getItem('notes') || '{}'); } catch { return {}; } }
   function noteForShared(id){ return (id && noteStoreShared()[id]) || ''; }
+  // One drawn mark for "this copy has a note", the same on every page (owner, Dec 24 2026): a solid sheet with a cut corner
+  // and two lines, in the lock's green and at the lock's size, told apart from it by shape. The thin dark edge keeps it
+  // readable on any item art. Our own drawing. Nothing is drawn without a note.
+  const SHEET = 'M3.6 1.9h8.8a1.7 1.7 0 0 1 1.7 1.7v6.1l-4.4 4.4H3.6a1.7 1.7 0 0 1-1.7-1.7V3.6a1.7 1.7 0 0 1 1.7-1.7z';
+  function noteIcon(){
+    return '<svg class="noteicon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="' + SHEET + '" fill="rgba(0,0,0,.8)" stroke="rgba(0,0,0,.8)" stroke-width="2"/>' +
+      '<path d="' + SHEET + 'M4.6 5v1.6h6.8V5zM4.6 8.4V10h4V8.4z" fill="currentColor" fill-rule="evenodd"/></svg>';
+  }
   function noteMark(id){
     const n = noteForShared(id); if (!n) return '';
-    return '<span class="notemark" title="' + escAttr(n) + '" aria-label="Has a note">📝</span>';
+    return '<span class="notemark" role="img" title="' + escAttr(n) + '" aria-label="Has a note">' + noteIcon() + '</span>';
+  }
+  // the marks of a small inventory tile (Characters): the lock, then the note, side by side in one row
+  function tileMarks(locked, id){
+    const m = (locked ? '<span class="lk">' + lockIcon(true) + '</span>' : '') + noteMark(id);
+    return m ? '<span class="tmarks">' + m + '</span>' : '';
   }
   function escAttr(s){ return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
-  Object.assign(window, { noteForShared, noteMark });
+  Object.assign(window, { noteForShared, noteMark, tileMarks });
 })();
 
 /* Signed-in account lookup, cached for the browser session per sign-in token: every page used to ask Bungie

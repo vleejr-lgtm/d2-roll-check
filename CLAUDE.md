@@ -93,6 +93,7 @@ Each page has its own inline `<script>` (page state, scan, render, page-only hel
   2. `.body`: reason, key chips (recommended perks or armor stats); everything else behind `details.more` ("Show all perks & notes")
   3. `.cfoot`: one `details.tagpop` (🏷 tag menu wrapping the existing `tagBoxes()` + Apply) and `.cacts` small buttons (lock icon, Pull, Apply perks, Copy DIM, note)
   Card click opens details; the click handler must ignore `button, select, label, input, a, textarea, details, summary`.
+- **Note mark** (rating.js `noteMark(id)`, on small tiles through `tileMarks(locked, id)`): one drawn green sheet, the same on Characters, Vault, My Weapons and Armor Triage, only for a copy with a saved note (localStorage `notes`, by instance id). On a tile it shares one row with the lock, so marks never lie over each other; in rows and cards it stands beside the name, not inside it. The note text is in the tooltip and in the roll card (`.rp-note`). Never an emoji. Tests: `tests/e2e_note_mark.py`.
 - **Notices**: `#status` and `.toast` live in `#noticeStack` (fixed bottom-right, z-index 1000), moved there by `stream.js`. Info fades after 6 s, errors (`setStatus(msg, true)`) stay until dismissed. Never put status text back in the page flow.
 
 ## 05K.1 player UI (docs/player-ui-ux-modernization.md)
@@ -201,6 +202,7 @@ Every other known set (Pantheos Resplendent, Bushido, Techsec, Ferropotent, Lumi
 ## Vault (vault.html)
 
 - Navigation lives in shell.js `NAV` (see UI conventions); the old header links keep the order Today, Weapons, Armor triage, Vault, Character, Vendors & Xûr, Tower, Shaders. Home Jump to has Vault and Character cards.
+- Every wait of a load ends (`scan()`: `storageReady()` in core.js, then `withTimeout` per step); an ended load shows `#vLoad` with Try again (`#vRetry`) and Reload page (`#vReload`). A storage that does not answer is "not known", never "empty": nothing is downloaded again or written because of it. Test: `tests/e2e_vault_load.py`.
 - Profile `components=102,103,200,201,204,205,300`; names/icons from the shared `manifestArmor` cache (`loadDefs`). `readItems()` turns vault + character inventories + equipment into rows `{id, hash, name, icon, type, it, kind, rar, cls, qty, charId, equipped, postmaster, locked, loc, where, power, gearTier, set}`. Subclasses (itemType 16) are skipped. `where` is `vault`, a character id, or `pm`.
 - Space strip (`#vSpace`, `readSpace()` / `spaceHtml()`): profile components now include `103` (currencies). Slots used = number of stacks per `profileInventory` bucket (General 138197802, Consumables 1469714392, Modifications 3313201758), against `itemCount` from `DestinyInventoryBucketDefinition` via `entMany` (cached), so capacity changes need no code change. Bars go gold at 85% and red at 95%. Currencies with a quantity above 0 are listed with their icons.
 - Groups (`KINDS` by DestinyItemType): Weapons, Armor, Mods & shaders, Consumables & materials, Ghosts & cosmetics, Quests & bounties, Other.

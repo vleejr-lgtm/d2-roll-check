@@ -180,6 +180,19 @@ function idb(){
   });
   return idbConn;
 }
+/* Is this browser's storage answering? Resolves when it is, and also when this browser has none (pages then work without it,
+   as before). Rejects only when it stays silent: opening it, or one small read, has no answer in time. That is "not known",
+   never "nothing saved": nothing is read as empty and nothing is written because of it. The connection that went silent
+   is let go, so the next try opens a new one. Asked by a page before a load that would wait on storage without end. */
+async function storageReady(){
+  const silent = () => { idbConn = null; const e = new Error('This browser\'s storage did not answer, so your items could not be loaded. Nothing saved was changed.'); e.timeout = true; e.storage = true; return e; };
+  let db; try { db = await idb(); } catch (e){ if (e && e.timeout) throw silent(); return; }
+  let tm; const answer = new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get('storageReady'); q.onsuccess = q.onerror = () => res(true); } catch { res(true); } });
+  // one more turn after the limit: on a busy phone the answer can be waiting behind the timer
+  const late = new Promise(res => { tm = setTimeout(() => setTimeout(() => res(false), 100), timeoutMs(10000)); });
+  const ok = await Promise.race([answer, late]); clearTimeout(tm);
+  if (!ok) throw silent();
+}
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
 /* 05J: what the page says about where builds live follows the real mode, never a fixed claim.
@@ -1848,7 +1861,8 @@ const invPop = (() => {
    "used/cap slots"; items shown in a grid are instanced items, and a stack's quantity is never a slot count.
    state.space = [{h, name, used, cap, holds}], state.vmoney = currencies above 0, state.vslots = the vault bucket. */
 const VAULT_LABEL = { 138197802: 'Vault', 1469714392: 'Consumables', 3313201758: 'Modifications' };
-async function readSpace(p){
+// still(): false when a later read or another account has taken over meanwhile; then this one leaves the page's numbers alone
+async function readSpace(p, still){
   const used = {}, held = {}, stacks = {};
   for (const it of ((p.profileInventory || {}).data || {}).items || []){ used[it.bucketHash] = (used[it.bucketHash] || 0) + 1; (held[it.bucketHash] = held[it.bucketHash] || []).push(it.itemHash); (stacks[it.bucketHash] = stacks[it.bucketHash] || []).push({ h: it.itemHash, q: it.quantity || 1 }); }
   // Bungie leaves some profile buckets unnamed: name them after what they hold (most common item type) and list the items on hover
@@ -1858,6 +1872,7 @@ async function readSpace(p){
   const hashes = Object.keys(used).map(Number);
   let defs = {};
   try { defs = await entMany('DestinyInventoryBucketDefinition', hashes); } catch {}
+  if (still && !still()) return;
   state.space = hashes.map(h => { const d = defs[h] || {}; return { h, name: VAULT_LABEL[h] || (d.displayProperties || {}).name || nameFromItems(h) || 'Other storage', used: used[h], cap: d.itemCount || 0, holds: itemsIn(h), stacks: stacks[h] || [],
     // 05L: a category holding only currencies uses every slot by design; that is not "Full"
     currency: !!(held[h] || []).length && held[h].every(ih => ((state.defs || {})[ih] || {}).it === 1) }; })
