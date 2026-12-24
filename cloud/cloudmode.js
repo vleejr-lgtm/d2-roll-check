@@ -250,11 +250,11 @@
     try { res = unwrap(d); } catch (e){ ops('error'); throw e; }
     ops('');
     quietly(() => { if (typeof root.noteResponse === 'function') root.noteResponse(res, since, Date.now()); });   // response time, as core.js bungie() records it
-    // this replaces core.js bungie(), so what a read settles has to be called here too, in the same order: write
-    // holds (issue #175), then transaction cards. The player's own session-bound reads only, never a public one,
+    // this replaces core.js bungie(), so what a read settles has to be called here too, in the same order: opening
+    // Review for held items (issue #175; no read lifts a hold), then transaction cards. The player's own session-bound reads only, never a public one,
     // with core.js's own conditions unchanged, and neither can fail the read.
     if (/^\/api\/bungie\/(profile|item)\?/.test(named)){
-      if (typeof root.releaseHolds === 'function') try { root.releaseHolds(path, since, res); } catch (e){ console.warn('holds', e); }
+      if (typeof root.unlockReview === 'function') try { root.unlockReview(path, since, res); } catch (e){ console.warn('holds', e); }
       if (typeof root.reconcileTxns === 'function') try { root.reconcileTxns(path, since, res); } catch (e){ console.warn('reconcile', e); }
     }
     if (/^\/api\/bungie\/profile\?/.test(named) && M.owned) M.owned.note(res).then(did => { if (did) schedule(); }).catch(() => {});

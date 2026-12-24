@@ -1,0 +1,97 @@
+# What proves a change, and what lifts a hold
+
+Approved by the owner on Dec 23 2026 as step 1 (draft pull request; not merged or deployed by this document). It replaces
+the older rules in `cloud-write-phase1.md` where they differ. The effect on issue #175 is a separate proposal:
+`05m-175-amendment-proposal.md`.
+
+## Why
+
+On staging, Autumn Wind and Better Devils were equipped in turn. Cards said **Verified** for equips that an old answer could
+have shown just as well, and **Unconfirmed** for equips that had worked and were then replaced. The cause: a single item read
+has no time from Bungie, and a profile answer can be newer than the last one seen and still be older than the change. When an
+item goes A, B, A, the state before and the state after look the same. The same answers also lifted the hold on an item whose
+last change had an unknown outcome.
+
+## The rule for Verified
+
+An answer proves a change only if all of these hold (`core.js` `reconcileTxns`, `inventory.js` evidence part):
+
+1. It is the signed in account's own **complete** profile answer (vault, inventories, equipped items) **with Bungie's time**,
+   asked for after Bungie accepted the change.
+2. It is newer than the newest answer seen when the change was accepted, in any tab.
+3. Right before the change was sent, the newest answer seen was complete, had a time, and **showed the item in a different
+   state**. And no earlier change made through the app, that such an answer may not contain yet, could have put it there.
+
+Point 3 is decided before the change is sent and kept on the card as `ev`:
+
+| `ev` | Meaning | Can become Verified |
+|---|---|---|
+| `new` | the item was shown in a different state | yes |
+| `repeat` | it was, or may have been, in this state already | no |
+| `none` | nothing usable to compare with | no |
+
+**Earlier changes** are remembered in the existing `invMint` record, also ones without a card (Make room, the Postmaster
+panel, Apply Loadouts, equipping an in-game loadout), across tabs and pages. One is dropped when an answer proves it, when
+Bungie refuses it, or after an hour. After a sign out or account switch with changes still open, no ids are kept, only a
+time: nothing is Verified for up to an hour. Cards saved before this change are never Verified.
+
+## Holds are lifted only by Review
+
+- No read lifts a hold, whatever it shows. This covers equips, locks, moves, Postmaster pulls, perks and mods.
+- A full read of the same account, started after the outcome became unknown, **unlocks Review**. It does not have to show the
+  change, and it also works when there was no earlier answer to compare with, so an item cannot get stuck.
+- Review is the existing dialog. Allowing sends nothing.
+- Unchanged: Bungie's own clear yes or no to the change itself still ends its hold. A change is sent once and never resent
+  after an unknown outcome. The storage key, the account binding and the server's item check are the same.
+
+## Cards
+
+| Label | When | Color |
+|---|---|---|
+| Sending | on its way | neutral |
+| Accepted | Bungie accepted it; the text says what it waits for, or why it cannot be proven | neutral |
+| Accepted, not shown yet | no newer answer showed it within 3 minutes | amber |
+| Verified | proven by the rule above | green |
+| Replaced | accepted, then an accepted later change to the same item, or a later equip in the slot | neutral |
+| Outcome unknown | no clear answer, or the page was closed while sending | amber |
+| Shown by Bungie | outcome unknown, and a newer answer shows the state. Not proof; the hold stays | neutral |
+| Rejected, Could not send, Not sent, Partly done | as before | as before |
+
+- A lock and a move of the same item no longer cancel each other's cards. A refused later change replaces nothing.
+- Moving an item to where it already is now reads Not sent. It used to read Verified although nothing was sent.
+- Cards from before the change that were still open read Not confirmed.
+- An accepted change that repeats an earlier state says so. If a newer answer shows the state, it stays Accepted and does not
+  turn into "not shown yet".
+
+Differences from the approved wording: "It was in this state **recently**" instead of "moments ago", because it can be up to
+an hour; one extra text for "no earlier answer to compare with"; the hold sentence is left out once the item was reviewed.
+
+## Reads
+
+The single item read after an equip or lock is gone. The follow up reads that exist already (5, 15, 30, 60, 120, 170
+seconds, at most 6 in 3 minutes) take over. One full read is made right after an equip or lock only when no follow up would
+start: with the display model off, or for an item whose slot is unknown. A move or a pull keeps its one full read. A change
+that used to be verified by the item read now usually needs one or more full reads instead.
+
+## What it still cannot do
+
+- **Changes made outside the app.** If the player changes an item to the wanted state and back in the game or DIM between the
+  last answer and the app's own change, an answer from in between still counts. Closing this needs Bungie's time on the write
+  answer (step B of the proposal, not approved). It no longer affects holds.
+- **Who did it.** Verified says Bungie's inventory showed the change after it was asked for, not that this app did it.
+- **Quick repeats stay Accepted.** Equip A, B, A within seconds: the last card is not Verified, also when it worked.
+- **Two tabs.** If another tab saw a newer answer, a change made here before the next read cannot be Verified. Two tabs that
+  save at the same instant could lose one remembered change.
+- **An answer more than an hour old** served by Bungie after the remembered changes are dropped would not be recognized.
+- **Not covered, same class:** the read back in Apply Loadouts, perk and mod changes (`applyloadout.js`, `applyplan.js`,
+  `perkpanel.js`, `stream.js`, `armor.html`) still uses single item reads for its own report. Their holds do follow the new
+  rule. The protection of copies in an overwritten in-game loadout slot (`gameLoHold`) is a different thing from a write hold
+  and still ends with a complete read of that slot.
+
+## Tests
+
+| What | Where |
+|---|---|
+| V1 to V8 of the proposal, and H1 to H6 for Review only holds | `tests/e2e_verify_evidence.py` |
+| The evidence rule by itself, with tabs, sign out and time limits | `tests/inventory_model_tests.js` |
+| The same on the built cloud site with the app server | `tests/e2e_cloud_txn_reconcile.py`, `tests/repro/inventory_sync.py` |

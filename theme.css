@@ -1784,19 +1784,20 @@ details.lsweek > summary .eyebrow{margin-right:8px}
 :root #streamList .sev.txn::before{background:var(--dim)}
 :root #streamList .sev.txn.txn-verified::before{background:var(--v-keep)}
 :root #streamList .sev.txn.txn-rejected::before,:root #streamList .sev.txn.txn-failed::before{background:var(--v-trash)}
-:root #streamList .sev.txn.txn-unconfirmed::before{background:var(--v-review)}
+:root #streamList .sev.txn.txn-late::before{background:var(--v-review)}
 /* shared with the floating cards below (#txnFloat), which draw the same markup without the Activity
    drawer's timeline dot/line (there is no #streamList ancestor there, so that base rule never applies) */
 :root #streamList .sev.txn img,:root #txnFloat .sev.txn img{width:36px; height:36px; border-radius:4px; flex:none; background:#0A0C0F}
 :root #streamList .sev.txn .sev-noicon,:root #txnFloat .sev.txn .sev-noicon{width:36px; height:36px; flex:none; border-radius:4px; background:var(--panel3)}
 :root #streamList .txn-badge.txn-good,:root #txnFloat .txn-badge.txn-good{background:var(--v-keep); color:#04140b}
 :root #streamList .txn-badge.txn-bad,:root #txnFloat .txn-badge.txn-bad{background:var(--v-trash); color:#2a0505}
-:root #streamList .txn-badge.txn-warn,:root #txnFloat .txn-badge.txn-warn{background:var(--raise); color:var(--dim)}
+:root #streamList .txn-badge.txn-warn,:root #txnFloat .txn-badge.txn-warn,:root #streamList .txn-badge.txn-quiet,:root #txnFloat .txn-badge.txn-quiet{background:var(--raise); color:var(--dim)}
+:root #streamList .txn-badge.txn-amber,:root #txnFloat .txn-badge.txn-amber{background:var(--v-review); color:#1f1400}
 :root #streamList .sev.txn .dim-lbl.err,:root #txnFloat .sev.txn .dim-lbl.err{color:var(--v-trash)}
 :root #txnFloat .sev.txn{display:flex; gap:10px; border-left:3px solid var(--dim)}
 :root #txnFloat .sev.txn.txn-verified{border-left-color:var(--v-keep)}
 :root #txnFloat .sev.txn.txn-rejected,:root #txnFloat .sev.txn.txn-failed{border-left-color:var(--v-trash)}
-:root #txnFloat .sev.txn.txn-unconfirmed{border-left-color:var(--v-review)}
+:root #txnFloat .sev.txn.txn-late{border-left-color:var(--v-review)}
 
 /* 05K.1 shared overlays: item details, the selection sheet, confirmations and roll cards share one edge and surface */
 :root .dpanel, :root .uic-box, :root .rollpop, :root .cpop{border-color:rgba(226,183,75,.30)}

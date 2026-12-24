@@ -7,13 +7,17 @@
    accept(write, info)      a write Bungie accepted (core.js bungieAction). Unknown and refused writes never enter.
 
    Verification, write holds, Apply Loadouts, in-game loadouts, perk checks and the optimizer read Bungie's answers as
-   they are: nothing here feeds them. A pending change lasts at most 3 minutes, then Bungie's answer is drawn.
+   they are: nothing drawn here feeds them. A pending change lasts at most 3 minutes, then Bungie's answer is drawn.
    Ledger: localStorage invLedger {v, owner, seq, reads, items}, one account, deleted on sign out and account switch.
    An answer says something about a change only if it is newer than every answer seen before the write, and no older
    than the newest seen since (invMint {owner, mint, at}: refusal for 5 minutes, starting point for an hour,
    deleted with the ledger). An older or replayed
    answer can show the very state the write asks for; it proves nothing.
-   Local switch: localStorage invModel = '0' draws Bungie's answers exactly as they arrive. */
+   Local switch: localStorage invModel = '0' draws Bungie's answers exactly as they arrive.
+
+   The evidence part (starting, dropped, noted, evidence, look; docs/05m-verification-evidence.md) is separate from the
+   drawing: it reads raw answers only, works with the drawing switched off, and says whether a later answer could prove a
+   write. It never releases a write hold. */
 (function (root, make){
   if (typeof module !== 'undefined' && module.exports) module.exports = make;
   else root.InvModel = make({
@@ -54,11 +58,22 @@
     let h = null; try { h = JSON.parse(env.store.get(HIGH_KEY) || 'null'); } catch { h = null; }
     return h && h.owner === env.owner() && env.now() - h.at < FLOOR_MS ? h : null;
   }
+  // invMint also carries the evidence part's list of changes (chg) and its blind time: kept whenever the mint is written
+  function rawHigh(){ try { return JSON.parse(env.store.get(HIGH_KEY) || 'null') || {}; } catch { return {}; } }
+  // Changes not proven yet that are about to be forgotten (sign out, another account) leave only a time, no ids: until
+  // then nothing is proven, because an old answer could show one of them.
+  const blindAfter = h => Array.isArray(h.chg) && h.chg.some(c => c && env.now() - c.at < FLOOR_MS) ? env.now() + FLOOR_MS : h.blind > env.now() ? h.blind : 0;
+  function putHigh(patch){
+    const h = rawHigh(), same = h.owner === env.owner(), blind = same ? (h.blind > env.now() ? h.blind : 0) : blindAfter(h);
+    const o = Object.assign({ owner: env.owner(), mint: 0, at: 0 }, same ? h : {}, patch);
+    if (!patch.blind){ if (blind) o.blind = blind; else delete o.blind; }
+    try { env.store.set(HIGH_KEY, JSON.stringify(o)); return true; } catch { return false; /* the entry's own starting point still holds */ }
+  }
   const floor = () => { const h = stored(); return h ? h.mint : 0; };
   const high = () => { const h = stored(); return h && env.now() - h.at < BASE_MS ? h.mint : 0; };
   function seenAnswer(m){
     if (!m || !env.owner() || m < floor()) return;
-    try { env.store.set(HIGH_KEY, JSON.stringify({ owner: env.owner(), mint: m, at: env.now() })); } catch { /* the entry's own starting point still holds */ }
+    putHigh({ mint: m, at: env.now() });
   }
   // may this answer speak for this change? e.mint is 0 when nothing had been seen to compare with: then none may
   const speaks = (e, m) => !!(m && e.mint && m > e.mint && m >= high());
@@ -135,6 +150,71 @@
     }
     e.others = union(others).filter(x => x !== e.item);
   }
+
+  /* ---- evidence: can a later answer prove this write? ----
+     Only when the newest answer seen anywhere before it was complete, carried Bungie's time and showed the item in a
+     different state ('new'), and no change of this app that such an answer may not contain yet could have put the item
+     there. Those changes are remembered for an hour, across tabs and pages, also ones that make no card, until an answer
+     proves them. 'repeat': the item was, or may have been, in the wanted state already, so an older answer would look the
+     same. 'none': nothing to compare with. */
+  let seen = null;             // { owner, raw, mint, at (places, built when first needed) }: the newest complete answer seen
+  let partMint = 0;            // the newest time on an answer that was not complete
+  const kindOf = op => op === 'SetLockState' ? 'l' : 'p';
+  // the state a write leaves the item in, and whether a state is what a write asked for
+  const leaves = (op, b) => op === 'SetLockState' ? !!b.state : op === 'EquipItem' ? b.characterId + '*' : op === 'TransferItem' && b.transferToVault ? 'v' : String(b.characterId);
+  function wanted(op, b, v){
+    const cid = String(b.characterId || '');
+    if (op === 'SetLockState') return v === !!b.state;
+    if (op === 'EquipItem') return v === cid + '*';
+    if (op === 'TransferItem' && b.transferToVault) return v === 'v';
+    return v === cid || v === cid + '*' || (op === 'PullFromPostmaster' && v === 'v');
+  }
+  // true / false: a complete answer shows, or positively does not show, what the write asked for. null: it cannot say
+  function look(p, op, body, at){
+    const b = body || {}, id = String(b.itemId || '');
+    if (!OPS[op] || !id || id === '0' || !complete(p)) return null;   // a stack: a quantity proves nothing
+    const x = (at || places(p)).get(id); if (!x) return null;
+    if (op !== 'SetLockState') return wanted(op, b, x.place);
+    return x.x.state === undefined || x.x.state === null ? null : wanted(op, b, !!(x.x.state & 1));
+  }
+  function changes(){ const h = rawHigh(), now = env.now(); return h.owner === env.owner() && Array.isArray(h.chg) ? h.chg.filter(c => c && now - c.at < FLOOR_MS) : []; }
+  const saveChanges = list => list.length > 1000 ? putHigh({ chg: [], blind: env.now() + FLOOR_MS }) : putHigh({ chg: list });
+  const newest = () => Math.max(floor(), partMint, seen && seen.owner === env.owner() ? seen.mint : 0);
+  // before a write leaves: judged and remembered. Returns { n, ev, mint }, or null for a write that moves or locks nothing
+  function starting(op, body){
+    const b = body || {}, id = String(b.itemId || ''), all = op === 'EquipLoadout', owner = env.owner();
+    if (!owner || (!all && (!OPS[op] || !id || id === '0'))) return null;
+    const list = changes(), k = kindOf(op), out = { n: list.reduce((n, c) => Math.max(n, c.n + 1), env.now()), ev: 'none', mint: newest() };
+    if (!all && !(rawHigh().blind > env.now())){
+      if (list.some(c => c.k === k && (c.i === '*' || (c.i === id && wanted(op, b, c.v))))) out.ev = 'repeat';
+      else if (seen && seen.owner === owner && seen.mint && seen.mint === out.mint && seen.mint === floor()){
+        const was = look(seen.raw, op, b, seen.at || (seen.at = places(seen.raw)));
+        out.ev = was === null ? 'none' : was ? 'repeat' : 'new';
+      }
+    }
+    // op and body as sent, so any later answer can be asked about this change
+    const c = { n: out.n, i: all ? '*' : id, k, v: all ? '' : leaves(op, b), at: env.now(), ev: out.ev, m: out.mint, op, c: String(b.characterId || ''), t: !!b.transferToVault };
+    if (!saveChanges(list.concat(c))) out.ev = 'none';
+    return out;
+  }
+  const dropped = t => { if (t) saveChanges(changes().filter(c => c.n !== t.n)); };   // refused: it changed nothing
+  // every profile answer of this account, before anything is drawn from it
+  function noted(p, membershipId){
+    if (!p || p.d2ccView || !mine(membershipId)) return;
+    const m = mintOf(p), owner = env.owner(); if (!m) return;
+    if (!complete(p)){ partMint = Math.max(partMint, m); return; }
+    if (seen && seen.owner === owner && m <= seen.mint) return;
+    if (m >= floor()) seen = { owner, raw: p, mint: m, at: null };
+    seenAnswer(m);
+    const list = changes(); if (!list.length) return;
+    let keepers = list;
+    const at = places(p);
+    for (const c of list) if (c.ev === 'new' && m > c.m && look(p, c.op, { itemId: c.i, characterId: c.c, transferToVault: c.t, state: c.v }, at))
+      keepers = keepers.filter(o => !(o.i === c.i && o.k === c.k && o.n <= c.n));   // proven: this answer contains it and what came before
+    if (keepers.length !== list.length) saveChanges(keepers);
+  }
+  // what could prove this write, with the newest answer seen by now: kept on its card
+  const evidence = t => t ? { ev: t.ev, mint: newest() } : { ev: 'none', mint: newest() };
 
   /* ---- drawing ---- */
   const holds = (e, mint) => !(e.seenMint && mint && mint >= e.seenMint);   // an answer from before Bungie showed it
@@ -302,13 +382,18 @@
     l.reads.push(now); save(l);
     return true;
   }
-  function clear(){ base = null; settled.clear(); env.store.del(KEY); env.store.del(HIGH_KEY); }
+  function clear(){
+    const blind = blindAfter(rawHigh());
+    base = null; seen = null; partMint = 0; settled.clear(); env.store.del(KEY); env.store.del(HIGH_KEY);
+    if (blind) try { env.store.set(HIGH_KEY, JSON.stringify({ owner: '', mint: 0, at: 0, blind })); } catch {}
+  }
   const count = () => live(load(), env.now()).length;
   // changes neither verified nor shown yet: only these are worth another read
   const unsettled = () => live(load(), env.now()).filter(e => !e.verified && !e.seenMint).length;
 
   return {
     view, observe, accept, verified, expire, nextExpiry, latest, open, waiting, pending, claimRead, clear, count, unsettled, enabled,
+    starting, dropped, noted, evidence, look,
     forget: () => { base = null; settled.clear(); },
     on: fn => { listeners.push(fn); },
     busy: d => { busyCount = Math.max(0, busyCount + d); return busyCount; },

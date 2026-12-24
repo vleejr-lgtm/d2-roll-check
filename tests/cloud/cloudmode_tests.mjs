@@ -248,6 +248,7 @@ console.log('6. only the signed-in player\'s own reads reconcile transaction car
   const { context, queued } = await grantedSession();
   context.D2RC_CLOUD.session.membershipId = '100001';
   const seen = []; context.reconcileTxns = (path, since) => seen.push({ path, since });
+  const unlocked = []; context.writeHold = { size: 1 }; context.unlockReview = path => unlocked.push(path);
   const answer = { status: 200, data: { ErrorCode: 1, Response: { ok: 1 } } };
   const before = Date.now();
   queued.get.push(answer);
@@ -257,6 +258,7 @@ console.log('6. only the signed-in player\'s own reads reconcile transaction car
   await context.bungie('/Destiny2/3/Profile/999/?components=200');
   await context.bungie('/Destiny2/Milestones/');
   ok(seen.length === 2, 'another account\'s profile and public reads never reconcile', seen);
+  ok(unlocked.length === 2, 'and never let a held item be reviewed; the player\'s own reads are handed over for that', unlocked);
   context.reconcileTxns = () => { throw new Error('boom'); };
   const res = await context.bungie('/Destiny2/3/Profile/100001/?components=102,201,205');
   ok(res && res.ok === 1, 'a failing reconciliation never fails the read', res);

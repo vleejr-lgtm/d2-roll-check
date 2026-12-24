@@ -3,13 +3,12 @@
 # both showed it correctly on Warlock the whole time. Focused coverage for the fix (core.js reconcileTxns(),
 # stream.js txnPending()/renderTxnFloat()'s 5s auto-dismiss, the generalized overlayOpen() drawer/modal
 # guard, the solid locked padlock, the shared note indicator, and the ornament hover-reveal):
-#  1. A card stuck unconfirmed because confirmWrite's own one-shot single-item read never caught up is
-#     reconciled to verified by an ordinary LATER full-profile read (a manual refresh) -- never a new
-#     request of reconcileTxns()'s own.
-#  2. An older, superseded card for the same item is never flipped once a newer card for it is final.
+#  1. An accepted card is settled by an ordinary LATER full-profile read (a manual refresh) -- never a new
+#     request of reconcileTxns()'s own, and no single item read is made (docs/05m-verification-evidence.md).
+#  2. A card marked superseded before Dec 23 2026, or replaced since, is never flipped by a later read.
 #  3. A verified card disappears from the floating view after ~5s on its own, while the same record stays
 #     in the Activity drawer (not deleted).
-#  4. An unconfirmed card shows an explanatory note and stays manually dismissible.
+#  4. A card saved as unconfirmed before Dec 23 2026 stays readable and manually dismissible.
 #  5. The floating card hides while an item-detail modal (.modal, not just the Activity/Postmaster drawers)
 #     is open, and reappears once it closes.
 #  6. The locked padlock renders as a solid filled body; unlocked stays an outline.
@@ -31,11 +30,12 @@ d(1, "Choir of One", "Shotgun", 3, 6, 1498876634)      # L1, lock target whose s
 d(2, "Ace of Spades", "Hand Cannon", 3, 6, 1498876634, 0)  # U2, has an applied ornament
 d(999, "Borrowed Time (Ornament)", "Ornament", 19)
 
-STATE = {'locked1': False, 'lockWrites': 0}
+STATE = {'locked1': False, 'lockWrites': 0, 'itemReads': 0, 'minted': None}
+import datetime
+stamp = lambda s=0: (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=s)).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
 def prof():
-    l1 = {"itemHash": 1, "itemInstanceId": "L1", "bucketHash": 138197802}
-    if STATE['locked1']: l1['state'] = 1
-    return {**({'responseMintedTimestamp': STATE['minted']} if STATE.get('minted') else {}), "profileInventory": {"data": {"items": [l1,
+    l1 = {"itemHash": 1, "itemInstanceId": "L1", "bucketHash": 138197802, "state": 1 if STATE['locked1'] else 0}   # Bungie always sends state
+    return {'responseMintedTimestamp': STATE['minted'] or stamp(), "profileInventory": {"data": {"items": [l1,
       {"itemHash": 2, "itemInstanceId": "U2", "bucketHash": 138197802, "overrideStyleItemHash": 999}]}},
       "characters": {"data": {"c1": {"characterId": "c1", "classType": 2, "light": 2010, "dateLastPlayed": "2026-11-26T00:00:00Z"}}},
       "characterInventories": {"data": {"c1": {"items": []}}},
@@ -50,7 +50,7 @@ async def route(rt):
     elif '/Actions/Items/SetLockState/' in u:
         want = json.loads(rt.request.post_data or '{}')
         STATE['locked1'] = bool(want.get('state')); STATE['lockWrites'] += 1; body = ok(0)
-    elif '/Item/L1/' in u: body = ok({"item": {"data": {"state": 1 if STATE.get('itemFresh') else 0}}})   # deliberately stale: always reports unlocked, simulating a slow/lagging single-item read
+    elif '/Item/L1/' in u: STATE['itemReads'] += '307' in u; body = ok({"item": {"data": {"state": 1}}})   # 307 is the lock state; the roll card has its own read without it
     elif '/Destiny2/' in u and '/Profile/' in u: body = ok(prof())
     elif '/GetMembershipsForCurrentUser' in u: body = ok({"destinyMemberships": [{"membershipType": 3, "membershipId": "1", "displayName": "T"}], "bungieNetUser": {"displayName": "T"}})
     elif u.endswith('.png'): return await rt.fulfill(body=PX, headers={"content-type": "image/png"})
@@ -69,11 +69,12 @@ async def main():
         await pg.wait_for_selector('.vit', timeout=15000)
         await pg.wait_for_timeout(300)
 
-        # ---- 1+2. reconciliation: a stale single-item read leaves the card unconfirmed; an ordinary later
-        # full-profile read (manual Reload) reconciles it to verified, never a new request of its own ----
+        # ---- 1+2. reconciliation: the card says Accepted until an ordinary later full-profile read (manual
+        # Reload) settles it, never a new request of its own ----
         await pg.click('[data-act="lock"][data-id="L1"]')
-        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-unconfirmed')", timeout=10000)
-        check(True, 'the stale single-item read leaves the card unconfirmed, as designed, not silently verified')
+        await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-accepted')", timeout=10000)
+        await pg.wait_for_timeout(500)
+        check(STATE['itemReads'] == 0 and await pg.locator('#txnFloat .txn-accepted').count() == 1, 'Bungie\'s own success leaves the card Accepted, and no single item read is made', STATE)
         writes_after_confirmwrite = STATE['lockWrites']
         await pg.click('#btnReload')
         await pg.wait_for_function("document.querySelector('#txnFloat .sev.txn.txn-verified')", timeout=10000)
@@ -86,8 +87,8 @@ async def main():
         # ---- 2. an older, superseded card for the same item is never flipped once a newer card for it is final ----
         await pg.evaluate("""() => {
           const all = JSON.parse(localStorage.getItem('stream')||'[]');
-          all.unshift({t: Date.now() - 2000, kind: 'txn', txnId: 'txnOLD', status: 'unconfirmed', op: 'lock',
-            sentAt: Date.now() - 3000, bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One (stale, older)'});
+          all.unshift({t: Date.now() - 2000, kind: 'txn', txnId: 'txnOLD', status: 'accepted', superseded: true, op: 'lock', itemId: 'L1',
+            sentAt: Date.now() - 3000, mint: 1, ev: 'new', bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One (stale, older)'});
           all.unshift({t: Date.now() - 1000, kind: 'txn', txnId: 'txnNEW', status: 'verified', op: 'lock',
             sentAt: Date.now() - 3000, bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One (newer, already final)'});
           localStorage.setItem('stream', JSON.stringify(all));
@@ -95,7 +96,7 @@ async def main():
         await pg.click('#btnReload')
         await pg.wait_for_timeout(800)
         old_status = await pg.evaluate("(JSON.parse(localStorage.getItem('stream')||'[]').find(e=>e.txnId==='txnOLD')||{}).status")
-        check(old_status == 'unconfirmed', 'the older, superseded card for the same item is left alone -- never retroactively verified by evidence a newer, already-final card already settled', old_status)
+        check(old_status == 'accepted', 'the older, superseded card for the same item is left alone -- never retroactively verified by evidence a newer, already-final card already settled', old_status)
         await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => !['txnOLD','txnNEW'].includes(e.txnId))))")
 
         # ---- 3. verified auto-dismisses from the floating view after ~5s; Activity keeps the record ----
@@ -113,7 +114,7 @@ async def main():
           renderTxnFloat();
         }""")
         note_txt = await pg.evaluate("(document.querySelector('[data-txndismiss=\"txnFAKE1\"]')?.closest('.sev')?.textContent) || ''")
-        check('hasn' in note_txt or 'independent read' in note_txt, 'an unconfirmed card with no specific error explains that it is not yet independently confirmed, not just the bare word Unconfirmed', note_txt)
+        check('Not confirmed' in note_txt and 'Check in game' in note_txt, 'a card saved as unconfirmed before the change says what it means, not just the bare word', note_txt)
         await pg.click('[data-txndismiss="txnFAKE1"]')
         await pg.wait_for_timeout(200)
         gone = await pg.evaluate("JSON.parse(localStorage.getItem('stream')||'[]').filter(e=>e.txnId==='txnFAKE1').length")
@@ -128,8 +129,8 @@ async def main():
         # step -- covered qualitatively, not exactly reproduced, in e2e_txn_ornament_engram.py) ----
         await pg.evaluate("""() => {
           const all = JSON.parse(localStorage.getItem('stream')||'[]');
-          all.unshift({t: Date.now(), kind: 'txn', txnId: 'txnSWITCH1', status: 'accepted', op: 'lock',
-            sentAt: Date.now() - 3000, bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One'});
+          all.unshift({t: Date.now(), kind: 'txn', txnId: 'txnSWITCH1', status: 'accepted', op: 'lock', itemId: 'L1',
+            sentAt: Date.now() - 3000, mint: 1, ev: 'new', bungieOp: 'SetLockState', body: {itemId: 'L1', characterId: null, state: true}, hash: 1, name: 'Choir of One'});
           localStorage.setItem('stream', JSON.stringify(all));
         }""")
         STATE['locked1'] = True
@@ -149,31 +150,30 @@ async def main():
         check(len(switch_cards) == 1 and switch_cards[0]['status'] == 'verified', 'a card left mid-flight through an account switch and back still reconciles to verified from account 1\'s own later read, never a duplicate', switch_cards)
         await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.txnId !== 'txnSWITCH1')))")
 
-        # ---- confirmWrite()'s own read is held to the same rules as any later read ----
+        # ---- the read made right after a move is held to the same rules as any later read ----
         STATUS = "id => JSON.parse(localStorage.getItem('stream')).find(e => e.txnId === id).status"
-        async def confirm(op, body, newer=False):
-            tid = await pg.evaluate("""([op, body, newer]) => {
-              const id = txnCard(null, { op: 'lock', itemId: 'L1', hash: 1, name: 'Own read' });
-              confirmWrite(id, op, body, 1, actBind());
-              if (newer) txnCard(null, { op: 'unlock', itemId: 'L1', hash: 1, name: 'Newer' });
-              return id; }""", [op, body, newer])
-            await pg.wait_for_function("id => ['verified','unconfirmed'].includes((%s)(id))" % STATUS, arg=tid, timeout=10000)
+        READ = "bungie('/Destiny2/3/Profile/1/?components=102,201,205', null, false, {})"
+        await pg.evaluate("InvModel.clear(); localStorage.removeItem('invMint')")
+        STATE['minted'] = stamp(60)
+        await pg.evaluate(READ)   # this answer has been seen; L1 is in the vault
+        async def confirm():
+            tid = await pg.evaluate("""() => {
+              const body = { itemId: 'L1', characterId: 'c1', transferToVault: true };
+              const id = txnCard(null, { op: 'vault', itemId: 'L1', hash: 1, name: 'Own read' });
+              confirmWrite(id, 'TransferItem', body, 1, actBind());
+              txnCard(id, { ev: 'new' });   // as if it had been on the character before
+              return id; }""")
+            await pg.wait_for_timeout(600)
             return tid
-        LOCK = {'itemId': 'L1', 'characterId': 'c1', 'state': True}
-        STATE['itemFresh'] = True
-        tid = await confirm('SetLockState', LOCK)
-        check(await pg.evaluate(STATUS, tid) == 'verified', 'control: its own fresh read verifies the newest card')
-        tid = await confirm('SetLockState', LOCK, newer=True)
-        check(await pg.evaluate(STATUS, tid) != 'verified', 'its own read never verifies a card a newer operation on the copy superseded', await pg.evaluate(STATUS, tid))
-        STATE['itemFresh'] = False
-        STATE['minted'] = '2026-12-21T10:00:00Z'
-        await pg.evaluate("bungie('/Destiny2/3/Profile/1/?components=102,201,205', null, false, {})")   # this answer has been seen
-        MOVE = {'itemId': 'L1', 'characterId': 'c1', 'transferToVault': True}
-        tid = await confirm('TransferItem', MOVE)
-        check(await pg.evaluate(STATUS, tid) == 'unconfirmed', 'its own read never verifies from an answer no newer than one seen before the write', await pg.evaluate(STATUS, tid))
-        STATE['minted'] = '2026-12-21T10:01:00Z'
-        await pg.evaluate("bungie('/Destiny2/3/Profile/1/?components=102,201,205', null, false, {})")
+        tid = await confirm()
+        check(await pg.evaluate(STATUS, tid) == 'accepted', 'its own read never verifies from an answer no newer than one seen before the write', await pg.evaluate(STATUS, tid))
+        STATE['minted'] = stamp(120)
+        await pg.evaluate(READ)
         check(await pg.evaluate(STATUS, tid) == 'verified', 'and a newer answer settles that same card', await pg.evaluate(STATUS, tid))
+        tid = await confirm()
+        await pg.evaluate("txnReplaced('TransferItem', { itemId: 'L1', characterId: 'c1' }, 1)")   # an accepted later move
+        STATE['minted'] = stamp(180); await pg.evaluate(READ)
+        check(await pg.evaluate(STATUS, tid) == 'replaced', 'a card an accepted later change replaced is never verified', await pg.evaluate(STATUS, tid))
         STATE['minted'] = None
         await pg.evaluate("localStorage.setItem('stream', JSON.stringify(JSON.parse(localStorage.getItem('stream')||'[]').filter(e => e.kind !== 'txn'))); renderTxnFloat();")
 

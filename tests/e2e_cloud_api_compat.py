@@ -130,7 +130,9 @@ async def work(pg, app, ask):
     check('Refresh first' not in status, 'and Review can now be opened', status)
     ask('profile ' + json.dumps(profile(lock=('9222',))))
     await reload()
-    check(await pg.evaluate(HOLDS) == [], 'a later read showing the change lifts the hold')
+    check(len(await pg.evaluate(HOLDS)) == 1, 'a later read showing the change does not lift the hold')
+    await pg.evaluate("(async () => { const c = window.uiConfirm; window.uiConfirm = async () => true; await reviewHold(); window.uiConfirm = c; })()")
+    check(await pg.evaluate(HOLDS) == [], 'Review does')
     check(len(posts) == 1, 'and nothing was resent', posts)
 
     # ---- 6. instrumentation ----

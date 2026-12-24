@@ -70,6 +70,9 @@ Safety holds are only released through Review or by a read, never cleared by han
 
 ## "Verified" for a change this app did not make (observed 2026-12-23)
 
+**Partly answered by step 1 (`05m-verification-evidence.md`):** an unknown outcome is now never Verified, only Shown by Bungie,
+and is no longer counted as `verified.*`. An accepted change can still be Verified when DIM or the game made the same change.
+
 Backlog only; nothing approved. A card whose request was blocked in the browser became **Verified** after the same
 change was made in DIM. `core.js` `reconcileTxns` settles an unconfirmed card when a read shows the requested state,
 and also counts it as `verified.*` with a `verify.*` time, although there is no matching `accepted.*`. A matching state

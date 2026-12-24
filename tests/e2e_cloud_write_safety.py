@@ -210,10 +210,14 @@ async def work(pg, app, ask):
     READ = "bungie('/Destiny2/3/Profile/100001/?components=102,201,205').then(()=>%s)" % HOLDS
     ask('next write network'); await pg.evaluate(LOCK + ".catch(()=>0)")
     await pg.evaluate("localStorage.setItem('writeHold:200:200001|i:9222', localStorage.getItem('writeHold:100:100001|i:9222')); 0")
+    REVIEWABLE = HOLDS + ".filter(k=>JSON.parse(localStorage.getItem(k)).read)"   # what Review is unlocked for
+    REVIEW = "(async () => { const c = window.uiConfirm; window.uiConfirm = async () => true; await reviewHold(); window.uiConfirm = c; })()"
     ask('profile ' + json.dumps(profile(lock=('9222',), mint='2026-12-21T10:00:00Z'))); h = await pg.evaluate(READ)
-    check(len(h) == 2, 'E: a replayed answer (no newer mint) lifts nothing', h)
+    check(len(h) == 2 and await pg.evaluate(REVIEWABLE) == [], 'E: a replayed answer (no newer mint) lifts nothing and unlocks no Review', h)
     ask('profile ' + json.dumps(profile(lock=('9222',), mint='2026-12-21T10:01:00Z'))); h = await pg.evaluate(READ)
-    check(h == ['writeHold:200:200001|i:9222'], 'E: a fresh answer lifts only this account\'s hold', h)
+    check(len(h) == 2 and await pg.evaluate(REVIEWABLE) == ['writeHold:100:100001|i:9222'], 'E: a fresh answer showing the change lifts nothing; it unlocks Review for this account\'s item only', h)
+    await pg.evaluate(REVIEW); h = await pg.evaluate(HOLDS)
+    check(h == ['writeHold:200:200001|i:9222'], 'E: Review lifts it, and only this account\'s', h)
     ask('profile ' + json.dumps(profile(mint='2026-12-21T10:02:00Z'))); await open_page()
     ask('next write network'); await pg.evaluate(LOCK + ".catch(()=>0)")
     tab = await pg.context.new_page(); await tab.goto(app + '/vault.html'); await until(tab, V); await tab.wait_for_timeout(800)
@@ -222,7 +226,9 @@ async def work(pg, app, ask):
     out = await tab.evaluate(LOCK + OK)
     check(len(k) == 1 and shown and out != 'sent' and 'never confirmed' in out['m'], 'E: after a reload, a second tab sees the hold and sends nothing', (k, shown, out))
     ask('profile ' + json.dumps(profile(lock=('9222',), mint='2026-12-21T10:03:00Z'))); await tab.evaluate(READ); await pg.wait_for_timeout(500)
-    check(await pg.evaluate(HOLDS) == [] and await pg.evaluate("document.getElementById('holdNotice').hidden"), 'E: a read in one tab clears the hold and its notice in the other')
+    check(len(await pg.evaluate(HOLDS)) == 1 and not await pg.evaluate("document.getElementById('holdNotice').hidden"), 'E: a read in one tab lifts it in neither')
+    await tab.evaluate(REVIEW); await pg.wait_for_timeout(500)
+    check(await pg.evaluate(HOLDS) == [] and await pg.evaluate("document.getElementById('holdNotice').hidden"), 'E: Review in one tab clears the hold and its notice in the other')
     await tab.close()
 
     # ---- G. Make room on the target first ----
@@ -246,7 +252,7 @@ async def work(pg, app, ask):
     await target_page(); ask('next write network')
     o = await pg.evaluate(MV); new(); c = await last()
     check(o != 'sent' and o['amb'] and [x[0] for x in sent] == ['9444'], 'G: unknown Make room outcome: the requested item is never sent', (o, sent))
-    check(c.get('status') == 'unconfirmed' and not c.get('bungieOp'), 'G: the card is Unconfirmed, never Not sent or Partly done, and nothing later can verify it', c)
+    check(c.get('status') == 'unknown' and not c.get('bungieOp'), 'G: the card is Outcome unknown, never Not sent or Partly done, and nothing later can verify it', c)
     check(len(await pg.evaluate(HOLDS)) == 1 and (await pg.evaluate(HOLDS))[0].endswith('|i:9444'), 'G: and the item Make room touched is the one held', await pg.evaluate(HOLDS))
 
     async def never(rt):
@@ -254,7 +260,7 @@ async def work(pg, app, ask):
         await rt.continue_()
     await target_page(); await pg.route('**/api/actions/transferItem', never); ask('next write network')
     o = await pg.evaluate(MV); new(); c = await last()
-    check(c.get('status') == 'unconfirmed' and [x[0] for x in sent] == ['9444'], 'G: an unknown Make room is never hidden by what a later step would have said', (c, sent))
+    check(c.get('status') == 'unknown' and [x[0] for x in sent] == ['9444'], 'G: an unknown Make room is never hidden by what a later step would have said', (c, sent))
     await pg.unroute('**/api/actions/transferItem', never)
 
     await target_page(); ask('next write code:1663')

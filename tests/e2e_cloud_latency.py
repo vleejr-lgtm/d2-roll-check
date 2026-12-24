@@ -164,7 +164,7 @@ async def work(pg, app, ask):
     n, w = len(posts), len(ask('writes'))
     o = await pg.evaluate(LOCK % ('9111', 111)); await pg.wait_for_timeout(800)
     check(o == 'ok' and len(posts) == n + 1 and len(ask('writes')) == w + 1, 'with every timer throwing, the lock is sent once and succeeds', (o, len(posts) - n))
-    check((await pg.evaluate(CARDS))[0]['status'] in ('unconfirmed', 'verified', 'verifying'), 'and its card goes on as usual', await pg.evaluate(CARDS))
+    check((await pg.evaluate(CARDS))[0]['status'] in ('accepted', 'verified'), 'and its card goes on as usual', await pg.evaluate(CARDS))
 
     # each timing call on the operation's own path throwing, one page load each, then the clock failing only later
     async def fresh():
@@ -178,7 +178,7 @@ async def work(pg, app, ask):
         n, w = len(posts), len(ask('writes'))
         o = await pg.evaluate(LOCK % ('9111', 111)); await pg.wait_for_timeout(500)
         card = (await pg.evaluate(CARDS) or [{}])[0]
-        check(o == 'ok' and len(posts) == n + 1 and len(ask('writes')) == w + 1 and card.get('status') in ('accepted', 'verifying', 'unconfirmed', 'verified'),
+        check(o == 'ok' and len(posts) == n + 1 and len(ask('writes')) == w + 1 and card.get('status') in ('accepted', 'verified'),
               'with ' + name + ' throwing: one write, the same result and card', (o, len(posts) - n, card.get('status'), card.get('note')))
 
     # an answer that leaves the outcome open holds the item, is never sent again, and is not a Bungie error

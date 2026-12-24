@@ -307,7 +307,7 @@ async function bungie(path, body, plainBody, opts){
   latSafe(() => opsNote(cls, Date.now() - t0, j.ErrorCode === 1 ? '' : !unk && (OPS_THROTTLE.has(j.ErrorCode) || /thrott|too many|too quickly/i.test(j.Message || '')) ? 'throttled' : 'error', unk ? 0 : wait));
   if (j.ErrorCode !== 1){ const e = bungieError(j); e.wait = wait; throw e; }
   if (gameData && path === '/Destiny2/Manifest/') gameData.noteManifest(j.Response);   // the content file paths, for gamedata.js
-  if (!body && writeHold.size) releaseHolds(path, since, j.Response);
+  if (!body && writeHold.size) unlockReview(path, since, j.Response);
   if (!body) reconcileTxns(path, since, j.Response);
   // M21: GET reads only, a real object only -- never attached to a write's answer or a primitive/array Response.
   // `start` is the same t0 already computed above for opsNote's latency telemetry, kept here too so
@@ -503,7 +503,7 @@ function latFrame(key, from, began){
 function latOutcome(e){
   if (!e) return 'ok';
   const o = txnOutcome(e);
-  return o === 'unconfirmed' ? 'ambiguous' : o === 'failed' ? 'rejected' : o;
+  return o === 'unknown' ? 'ambiguous' : o === 'failed' ? 'rejected' : o;
 }
 // the only waiting before a write today: its lock (no queue exists), and the pauses after a throttle refusal
 function latWait(name, path, body, ms, asked){
@@ -654,9 +654,9 @@ const ACTION_RETRY = new Set([31, 35, 36, 37, 51, 54, 56, 57, 1672]);
 /* The block on one item: localStorage writeHold:<owner>|i:<itemId>, or writeHold:<owner>|h:<itemHash>:<characterId> for a
    stack. { st: 'pending' | 'unknown', at, op, b (the request's item fields), h (item hash), read }.
    pending = saved before the request leaves, so nothing else can write to that item while it is in flight, in this tab or
-   another. unknown = Bungie never said what happened. A record is removed only by a success, a clear refusal, a read that
-   SHOWS what was asked for (a read that is merely newer proves nothing, and a stacked quantity is never proof), or the
-   player in the review dialog. It is kept across reloads, tabs, sign out and account switches. */
+   another. unknown = Bungie never said what happened. A record is removed only by a success, a clear refusal, or the
+   player in the review dialog. No read ever removes one, whatever it shows (owner decision, Dec 23 2026): the item can be
+   in the wanted state for another reason, and an answer can be old. It is kept across reloads, tabs, sign out and account switches. */
 const HOLD = 'writeHold:';
 const sending = new Set();
 const writeHold = {
@@ -683,44 +683,18 @@ function holdRecord(path, body){
   const mint = mintSeen[String((typeof acctOwnerNow === 'function' && acctOwnerNow()) || '').split(':')[1]] || 0;
   return { st: 'pending', at: Date.now(), op: path.split('/').filter(Boolean).pop(), b, h, mint };
 }
-// does this read show what the write asked for? itemId = the answer is a single item read
-function holdShown(r, res, itemId){
-  const b = r.b, id = String(b.itemId || ''), cid = String(b.characterId);
-  if (!id || id === '0' || (itemId && itemId !== id)) return false;   // a stack: a quantity proves nothing
-  if (r.op === 'InsertSocketPlugFree'){
-    const so = itemId ? res.sockets && res.sockets.data : res.itemComponents && res.itemComponents.sockets && res.itemComponents.sockets.data && res.itemComponents.sockets.data[id];
-    const s = so && so.sockets && b.plug && so.sockets[b.plug.socketIndex];
-    return !!s && s.plugHash === b.plug.plugItemHash;
-  }
-  const locked = x => !!x && x.state != null && !!(x.state & 1) === b.state;
-  if (itemId){
-    if (r.op === 'SetLockState') return locked(res.item && res.item.data);
-    if (r.op === 'EquipItem') return String(res.characterId) === cid && !!(res.instance && res.instance.data && res.instance.data.isEquipped);
-    return false;
-  }
-  const find = list => ((list && list.items) || []).find(x => String(x.itemInstanceId) === id);
-  const vault = find(res.profileInventory && res.profileInventory.data), inVault = !!vault && vault.bucketHash === 138197802;
-  const inv = res.characterInventories.data, eq = (res.characterEquipment && res.characterEquipment.data) || {};
-  const carried = find(inv[cid]), onChar = !!carried && carried.bucketHash !== 215593132, worn = !!find(eq[cid]);
-  if (r.op === 'SetLockState') return locked(vault || Object.values(inv).concat(Object.values(eq)).map(find).find(Boolean));
-  if (r.op === 'EquipItem') return worn;
-  if (r.op === 'TransferItem') return b.transferToVault ? inVault : onChar || worn;
-  if (r.op === 'PullFromPostmaster') return onChar || inVault;
-  return false;
-}
-// a read started after the outcome became unknown: lift the block only when the read shows the change
-function releaseHolds(path, since, res){
-  const m = path.match(/\/Profile\/(\d+)\/(?:Item\/([^\/?]+)\/)?\?components=([\d,]+)/); if (!m || !res) return;
-  const parts = m[3].split(',');
-  const full = !m[2] && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
-  if (!full && !m[2]) return;
+// A full read of this account started after the outcome became unknown lets the player review the item, whatever it shows
+// and also with no earlier answer to compare with. It never lifts the block: only reviewHold() does.
+function unlockReview(path, since, res){
+  const m = path.match(/\/Profile\/(\d+)\/\?components=([\d,]+)/); if (!m || !res) return;
+  const parts = m[2].split(',');
+  if (!['102', '201', '205'].every(c => parts.includes(c)) || !(res.characterInventories && res.characterInventories.data)) return;
   const minted = Date.parse(res.responseMintedTimestamp) || 0;
   for (const k of writeHold.keys()){
     if (!k.split('|')[0].endsWith(':' + m[1])) continue;
-    const r = writeHold.get(k); if (!r || r.st !== 'unknown' || since < r.at) continue;
+    const r = writeHold.get(k); if (!r || r.st !== 'unknown' || r.read || since < r.at) continue;
     if (minted && r.mint && minted <= r.mint) continue;   // no newer than what was already seen before the write
-    if (holdShown(r, res, m[2])) writeHold.delete(k);
-    else if (full && !r.read){ r.read = 1; try { writeHold.set(k, r); } catch {} }   // only lets the player review it
+    r.read = 1; try { writeHold.set(k, r); } catch {}
   }
   drawHolds();
 }
@@ -772,14 +746,20 @@ async function reviewHold(){
   const ok = await uiConfirm({ title: 'Allow another change?', ok: 'I checked, allow it', cancel: 'Keep it blocked', danger: true,
     body: holdWhat(r) + when + '. Bungie never said whether it happened, and what the app reads can be behind. Check it in game first. If it did happen and you send it again, a stacked item can move twice. Allowing sends nothing by itself.' });
   const now = writeHold.get(k);
-  if (ok && now && now.at === r.at) writeHold.delete(k);
+  if (ok && now && now.at === r.at){ writeHold.delete(k); if (typeof redrawTxns === 'function') redrawTxns(); }   // its card no longer says held
   drawHolds();
 }
 if (typeof window === 'object' && window.addEventListener && typeof document === 'object'){
   window.addEventListener('load', () => setTimeout(sweepHolds, 0));
-  window.addEventListener('storage', e => { if (e.key && e.key.startsWith(HOLD)) drawHolds(); });
+  window.addEventListener('storage', e => { if (e.key && e.key.startsWith(HOLD)){ drawHolds(); if (typeof redrawTxns === 'function') redrawTxns(); } });
   window.addEventListener('d2rc:account', () => drawHolds());
   setInterval(() => { if (writeHold.size) sweepHolds(); }, 20e3);
+}
+// is the item of this transaction card held? (its text says so, and points to Review)
+function txnHeld(e){
+  const b = e.body || {}, owner = acctOwnerNow(), id = String(e.itemId || '');
+  const r = writeHold.get(holdKey(owner, id && id !== '0' ? { itemId: id } : { itemReferenceHash: e.hash, characterId: b.characterId }));
+  return !!r && r.st === 'unknown';
 }
 function heldError(r){
   const e = new Error(r && r.st === 'pending' ? 'Not sent: a change to this item is still being sent. Wait for it to finish.'
@@ -797,7 +777,7 @@ function unconfirmed(e, once){
   e.ambiguous = true;
   if (UNKNOWN_OUTCOME.has(e.code)){ e.bungie = e.message; e.message = 'Bungie could not say whether this change happened (error ' + e.code + '). It was not sent again. Refresh to see what you have now.'; }
   else if (!once) e.message = 'No clear answer came back from Bungie, so this change may or may not have happened. It was not sent again. Refresh to see what you have now.';
-  e.details = 'The request may have reached Bungie. Changes to that item stay blocked until the app can see this one happened, or you allow them again.';
+  e.details = 'The request may have reached Bungie. Changes to that item stay blocked until you allow them again with Review.';
   lastNet = { msg: e.message, more: e.details };   // a download's details say nothing was changed: not true of a write
   return e;
 }
@@ -813,7 +793,12 @@ async function bungieAction(path, body, opts){
   const asked = latStamp();
   const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
   const key = holdKey(bind.owner, body);
-  if (!key) return writeAttempts(path, body, opts, bind);   // in-game slot writes name no item; they have their own hold
+  const op = path.split('/').filter(Boolean).pop();
+  if (!key){   // in-game slot writes name no item; they have their own hold
+    const t = invSafe(() => InvModel.starting(op, body));   // equipping a slot moves items no card names
+    try { return await writeAttempts(path, body, opts, bind); }
+    catch (e){ if (!e.ambiguous) invSafe(() => InvModel.dropped(t)); throw e; }
+  }
   if (sending.has(key)) throw heldError({ st: 'pending' });
   sending.add(key);
   const locks = typeof navigator === 'object' && navigator.locks;
@@ -826,11 +811,16 @@ async function bungieAction(path, body, opts){
     try { writeHold.set(key, rec); }
     catch { throw new Error('Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.'); }
     latSafe(() => latWait('queue', path, body, latNow() - asked.p, asked.w));
-    try { const res = await writeAttempts(path, body, opts, bind); writeHold.delete(key); return res; }
+    const proof = invSafe(() => InvModel.starting(op, body));   // judged before it is sent, with what is known now
+    try {
+      const res = await writeAttempts(path, body, opts, bind); writeHold.delete(key);
+      if (proof) proofOf.set(op + '|' + body.itemId, proof); else proofOf.delete(op + '|' + body.itemId);
+      return res;
+    }
     catch (e){
       // what this exact write asked for, kept on the error so its transaction card can be settled by a later read
-      if (e.ambiguous){ e.expect = txnExpect(rec.op, rec.b, rec.h); orphaned(key, rec); drawHolds(); }   // if it cannot be saved, the pending record stays and still blocks
-      else writeHold.delete(key);
+      if (e.ambiguous){ e.expect = txnExpect(rec.op, rec.b, rec.h, proof); orphaned(key, rec); drawHolds(); }   // if it cannot be saved, the pending record stays and still blocks
+      else { writeHold.delete(key); invSafe(() => InvModel.dropped(proof)); }
       throw e;
     }
   };
@@ -839,6 +829,7 @@ async function bungieAction(path, body, opts){
     res = await (locks ? locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return guarded(); }) : guarded());
   } catch (e){ if (e.ambiguous) invKick(); throw e; }
   finally { sending.delete(key); }
+  txnReplaced(op, body, itemHash);
   invAccepted(path, body, bind, itemHash);   // after the wait above, so the caller's own update runs before any redraw
   return res;
 }
@@ -1035,7 +1026,7 @@ function markInventoryChanged(){ try { localStorage.setItem('invChanged', JSON.s
 // entirely inside these four write functions -- no page's own click handler changes. txnOutcome maps a
 // thrown error to the card's final status; this never decides whether to retry or resend (that is still
 // only ever ACTION_RETRY/throttleWait, untouched), it only labels an outcome that already happened.
-function txnOutcome(e){ return e.ambiguous ? 'unconfirmed' : e.partial ? 'partial' : e.reached ? 'rejected' : (e.readonly || e.stale || e.held) ? 'notsent' : (e.timeout || e.lost) ? 'failed' : 'rejected'; }
+function txnOutcome(e){ return e.ambiguous ? 'unknown' : e.partial ? 'partial' : e.reached ? 'rejected' : (e.readonly || e.stale || e.held) ? 'notsent' : (e.timeout || e.lost) ? 'failed' : 'rejected'; }
 // "Nothing was sent" is only true while it is: the phrase is taken out of a message once something did reach Bungie
 function unsaid(msg){ return String(msg || '').replace(/,?\s*(so )?(nothing( more)? was sent|no changes were sent)( to bungie)?/gi, '').replace(/^Not sent:\s*/i, '').replace(/\s+\./g, '.').replace(/\.\s*\./g, '.').trim(); }
 // A larger move that had already got part of the way: the message says what did happen, and it is never "Not sent".
@@ -1053,9 +1044,13 @@ function mayChange(bind){ actLive(bind); gcAssert(); }
 // browser's): a later answer that is not newer than what was already seen is a replayed copy, not evidence.
 const mintSeen = {};
 // What a card needs to be settled by a later read: the exact write, when its outcome became known (accepted or
-// ambiguous) and the newest mint time seen by then. Never set for a write that was not sent.
-function txnExpect(op, body, hash){
-  const x = { bungieOp: op, body, sentAt: Date.now(), mint: mintSeen[String((typeof acctOwnerNow === 'function' && acctOwnerNow()) || '').split(':')[1]] || 0 };
+// ambiguous), the newest mint time seen by then, and whether a later answer can prove it at all (ev, inventory.js
+// evidence). Never set for a write that was not sent.
+const proofOf = new Map();   // 'op|item' -> what inventory.js knew before that write was sent; one write per item at a time
+function txnExpect(op, body, hash, proof){
+  const own = mintSeen[String((typeof acctOwnerNow === 'function' && acctOwnerNow()) || '').split(':')[1]] || 0;
+  const v = invSafe(() => InvModel.evidence(proof)) || { ev: 'none', mint: 0 };
+  const x = { bungieOp: op, body, sentAt: Date.now(), mint: Math.max(own, v.mint), ev: v.ev };
   if (hash !== undefined) x.hash = hash;
   return x;
 }
@@ -1135,69 +1130,64 @@ function charName(id){ return (state.chars.find(c => c.id === id) || {}).name ||
 // background, after the caller already returned) never touches a card under any account but the one that
 // started it -- if the signed-in account has changed by the time a step here would run, that step (and
 // every one after it) is skipped outright, never attempted under the new account's identity.
-// `bungieOp`/`body`/`hash` are saved onto the card itself (not just held in this function's own closure) so a
-// later, independent read -- the page's own next scan, a manual refresh, anything that calls bungie() --
-// can still reconcile this exact operation even after this function's own one-shot read already gave up and
-// marked it unconfirmed (05M Phase 1 correction, owner-reported staging finding, Dec 21 2026: a Choir of
-// One move to Warlock stayed UNCONFIRMED for 14+ minutes even though a manual refresh, and DIM independently,
-// both showed it correctly on Warlock the whole time -- the one-shot read here can lose to a slow write,
-// Bungie-side propagation delay or a transient error, but nothing before this watched for the ordinary
-// reads that follow to settle it). See reconcileTxns(), hooked into bungie() right next to releaseHolds().
+// `bungieOp`/`body`/`hash`/`ev` are saved onto the card itself, so any later read can settle this exact operation
+// (05M Phase 1 correction, Dec 21 2026). See reconcileTxns(), called by both read paths.
+// 05M Dec 23 2026 (docs/05m-verification-evidence.md): a single item read has no time from Bungie and proves nothing, so
+// none is made. After an equip or a lock the bounded follow-up reads take over; one full read is made right here only
+// when none would start. A move or a pull keeps its one full read.
 function confirmWrite(txnId, op, body, hash, bind){
-  if (!txnId || typeof txnCard !== 'function' || (bind && !actOk(bind))) return;
-  txnCard(txnId, Object.assign({ status: 'accepted' }, txnExpect(op, body, hash)));
+  if (!txnId || typeof txnCard !== 'function' || (bind && !actOk(bind))) return;   // no card here: a step of a move, whose own card comes later
+  const key = op + '|' + body.itemId, proof = proofOf.get(key); proofOf.delete(key);
+  txnCard(txnId, Object.assign({ status: 'accepted' }, txnExpect(op, body, hash, proof)));
   latSafe(() => latAccepted(txnId, op, body));
-  (async () => {
-    if (bind && !actOk(bind)) return;
-    txnCard(txnId, { status: 'verifying' });
-    // This only makes the read. Both read paths (bungie() here, cloud/cloudmode.js) hand the answer to
-    // reconcileTxns(), the one place a card is ever marked verified, so this read is held to the same rules as
-    // any other: newest card for the copy, started after the write, this account, not a replayed answer.
-    try {
-      const id = String(body.itemId || ''), base = '/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId;
-      const path = id && id !== '0' && (op === 'SetLockState' || op === 'EquipItem')
-        ? base + '/Item/' + id + '/?components=300,304,305,307,310'   // 307 is the item's lock state
-        : base + '/?components=102,201,205';
-      await bungie(path, null, false, { timeout: 15000 });
-    } catch { /* no answer: the card stays open for a later read */ }
-    if (!bind || actOk(bind)) txnCard(txnId, { status: 'unconfirmed' });   // ignored when the read verified it
-  })();
+  if ((op === 'SetLockState' || op === 'EquipItem') && invWait(body.itemId)) return;
+  bungie('/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/?components=102,201,205', null, false, { timeout: 15000 })
+    .catch(() => { /* no answer: the card stays Accepted for a later read */ });
 }
-// Reconciles unconfirmed/in-flight transaction cards against any later, ordinary GET read -- the page's own
-// regular scan, a manual refresh, anything -- using the same trusted holdShown() comparison write
-// holds use, never a second hand-rolled check and never a new Bungie request of its own. The only place a
-// card is marked verified: confirmWrite()'s own read arrives here like any other.
-// Only the single most recently created card per item instance is ever reconciled: an older card for the
-// same item, superseded by a newer one (whatever that newer one's own status), is left alone permanently --
-// its own history in Activity is unaffected, but it can never be flipped to verified by evidence that may
-// really describe a later operation instead. Hooked into bungie() right next to releaseHolds(), so it is
-// genuinely passive: it never causes a request, only ever reads one that was already happening regardless.
+// An accepted change ends what earlier cards of the same item, or of the same equipment slot, were waiting for. Only
+// Accepted cards: an unknown outcome stays unknown, and its hold is never touched.
+const txnKind = op => op === 'SetLockState' ? 'lock' : 'place';
+function txnReplaced(op, body, hash){
+  invSafe(() => {
+    if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
+    const slot = h => (((typeof state === 'object' && state.defs) || {})[h] || {}).b || 0, id = String(body.itemId || '');
+    for (const e of txnPending()){
+      if (e.final || e.status !== 'accepted' || !e.body) continue;
+      const same = id && id !== '0' && e.itemId === id && txnKind(e.bungieOp) === txnKind(op);
+      const slotTaken = op === 'EquipItem' && e.bungieOp === 'EquipItem' && String(e.body.characterId) === String(body.characterId) && slot(hash) && slot(e.hash) === slot(hash);
+      if (same || slotTaken) txnCard(e.txnId, { status: 'replaced', note: '' });
+    }
+  });
+}
+// The one place a card is ever marked Verified. Both read paths (bungie() here, cloud/cloudmode.js) hand every GET answer
+// to it; it never makes a request. An answer proves a change only when it is this account's own complete profile answer
+// with Bungie's time, newer than the newest one seen when the write was accepted, asked for after that, and the card's
+// starting point can tell the two states apart (ev 'new'). Anything else leaves the card as it is. An unknown outcome is
+// never Verified, only Shown by Bungie, and nothing here touches a write hold.
 function reconcileTxns(path, since, res){
   const m = path.match(/\/Profile\/(\d+)\/(?:Item\/([^\/?]+)\/)?\?components=([\d,]+)/); if (!m || !res) return;
   // only the loaded account's own data: an answer that arrives after a switch never speaks for the new account
   if (typeof acctOwnerNow !== 'function' || String(acctOwnerNow()).split(':')[1] !== m[1]) return;
+  if (m[2]) return;   // a single item answer carries no time
   const minted = Date.parse(res.responseMintedTimestamp) || 0;
   if (minted > (mintSeen[m[1]] || 0)) mintSeen[m[1]] = minted;
-  if (!m[2]) latSafe(() => latMint(minted, res.secondaryComponentsMintedTimestamp, latComplete(m[3], res) ? 'complete' : 'partial', since, latWords.get(res)));
-  if (!m[2]) invSafe(() => InvModel.observe(res, m[1]));
+  latSafe(() => latMint(minted, res.secondaryComponentsMintedTimestamp, latComplete(m[3], res) ? 'complete' : 'partial', since, latWords.get(res)));
+  invSafe(() => InvModel.noted(res, m[1]));
+  invSafe(() => InvModel.observe(res, m[1]));
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
-  const itemId = m[2] || '', parts = m[3].split(',');
-  const full = !itemId && ['102', '201', '205'].every(c => parts.includes(c)) && !!(res.characterInventories && res.characterInventories.data);
-  if (!itemId && !full) return;
-  const pending = txnPending(); if (!pending.length) return;
-  const latestByItem = {};
-  for (const e of pending){ const k = e.itemId; if (!latestByItem[k] || e.t > latestByItem[k].t) latestByItem[k] = e; }
-  for (const k in latestByItem){
-    const e = latestByItem[k];
-    if (e.final || !e.bungieOp || !e.body || !e.sentAt) continue;   // settled, superseded, or never stamped by a sent write
+  for (const e of txnPending()){
+    if (e.final || !e.bungieOp || !e.body || !e.sentAt || (e.status !== 'accepted' && e.status !== 'unknown')) continue;
     if (since < e.sentAt) continue;   // this read started before the outcome was known
-    if (minted && e.mint && minted <= e.mint) continue;   // Bungie replayed an answer no newer than one already seen
-    if (itemId && itemId !== e.itemId) continue;   // a single-item read for a different item can't speak to this one
-    const shown = holdShown({ b: e.body, op: e.bungieOp, h: e.hash }, res, itemId);
+    if (!minted || (e.mint ? minted <= e.mint : e.status !== 'accepted')) continue;   // no time, or no newer than one already seen
+    const shown = invSafe(() => InvModel.look(res, e.bungieOp, e.body));
+    if (shown === null || shown === undefined) continue;
     latSafe(() => latSeen(e.txnId, e.t));
-    if (shown) txnCard(e.txnId, { status: 'verified' });
-    if (shown) invSafe(() => InvModel.verified(e.itemId, e.bungieOp));
-    if (shown) latSafe(() => {
+    if (!shown) continue;
+    if (e.ev !== 'new'){ if (e.status === 'accepted' && !e.shown) txnCard(e.txnId, { shown: 1 }); continue; }   // it can be an older state
+    if (e.status === 'unknown'){ txnCard(e.txnId, { status: 'shown' }); continue; }
+    txnCard(e.txnId, { status: 'verified', note: '' });
+    invSafe(() => InvModel.verified(e.itemId, e.bungieOp));
+    latSafe(() => {
       const op = LAT_WRITE[e.bungieOp]; if (!op) return;
       const r = latReads.get(e.txnId) || { w: e.t, n: 1 };
       latCount('verified.' + op, r.w); latAdd('verify.' + op, Date.now() - e.sentAt, r.w); latAdd('verifyreads.' + op, r.n, r.w); latReads.delete(e.txnId);
@@ -1240,7 +1230,7 @@ const invTell = detail => setTimeout(() => { try { dispatchEvent(new CustomEvent
    tabs together), one at a time, never while the page is hidden, reading or sending. The next page load resumes. */
 const FOLLOW_S = [5, 15, 30, 60, 120, 170], FOLLOW_MAX = 6;
 let followT = 0, followStep = 0, followBase = 0, expireT = 0;
-const openCards = () => typeof txnPending === 'function' ? txnPending().filter(e => !e.final && e.bungieOp && Date.now() - e.sentAt < 180000) : [];
+const openCards = () => typeof txnPending === 'function' ? txnPending().filter(e => !e.final && e.bungieOp && e.ev && Date.now() - e.sentAt < 180000) : [];
 // verified (or shown) means done: no more reads for it
 const followNeeded = () => !!invSafe(() => InvModel.enabled() && (InvModel.unsettled() > 0 || openCards().length > 0));
 function followPlan(){
@@ -1274,19 +1264,20 @@ function expirePlan(){
   clearTimeout(expireT);
   invSafe(() => { const t = InvModel.nextExpiry(); if (t) expireT = setTimeout(() => { invSafe(() => InvModel.expire()); expirePlan(); }, Math.max(0, t - Date.now()) + 50); });
 }
-// a change Bungie never showed, or one made elsewhere: the card says so; it is never turned into verified
+// a change made elsewhere: the card says so; it is never turned into verified. (Not shown after 3 minutes: the card says
+// that itself, from its own time.)
 function invNote(item, note){
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
-  const card = txnPending().filter(e => String(e.itemId) === String(item)).sort((a, b) => b.t - a.t)[0];
-  if (card) txnCard(card.txnId, card.final ? { note } : { status: 'unconfirmed', note });
+  const card = txnPending().filter(e => e.itemId === String(item) && e.status === 'accepted' && !e.final).sort((a, b) => b.t - a.t)[0];
+  if (card) txnCard(card.txnId, { note });
 }
+// an equip a later one replaced in the display (its slot is known there even when this page has no definition for it)
 function invReplaced(item){
   if (typeof txnPending !== 'function' || typeof txnCard !== 'function') return;
-  const card = txnPending().filter(e => String(e.itemId) === String(item) && e.bungieOp === 'EquipItem' && !e.final).sort((a, b) => b.t - a.t)[0];
-  if (card) txnCard(card.txnId, { superseded: true, status: 'unconfirmed', note: 'Replaced by a later equip before Bungie showed it.' });
+  const card = txnPending().filter(e => e.itemId === String(item) && e.bungieOp === 'EquipItem' && e.status === 'accepted' && !e.final).sort((a, b) => b.t - a.t)[0];
+  if (card) txnCard(card.txnId, { status: 'replaced', note: '' });
 }
 const INV_ELSEWHERE = 'Bungie now shows this somewhere else: it was changed in game or in another app.';
-const INV_UNSEEN = 'Bungie accepted this but had not shown it after 3 minutes. Check in game, then Refresh.';
 invSafe(() => {
   InvModel.env.copied = (from, to) => { const t = respReceived.get(from); if (t) respReceived.set(to, t); };
   InvModel.on((type, info) => {
@@ -1295,7 +1286,7 @@ invSafe(() => {
     // an equip a later one replaced can no longer be confirmed: its card stops waiting for a read
     else if (type === 'replaced') invSafe(() => setTimeout(() => invReplaced(info.item), 0));
     else if (type === 'external'){ invSafe(() => { if (!info.verified && !info.replaced) invNote(info.item, INV_ELSEWHERE); }); invTell({ type, rescan: true }); }
-    else if (type === 'expired'){ for (const g of info) invSafe(() => { if (!g.verified && !g.replaced) invNote(g.item, INV_UNSEEN); }); invTell({ type, rescan: true }); }
+    else if (type === 'expired') invTell({ type, rescan: true });
   });
   addEventListener('storage', e => { if (e.key === InvModel.KEY){ invTell({ type: 'other' }); expirePlan(); } });
   addEventListener('d2rc:account', () => { clearTimeout(followT); clearTimeout(expireT); invSafe(() => InvModel.clear()); });
@@ -1407,7 +1398,7 @@ async function pullSteps(i, target, asked){
     if (wasPostmaster) await pullFromPostmaster(i, move);
     if (toVault ? !i.charId : i.charId === target){
       if (wasPostmaster) confirmWrite(txnId, 'PullFromPostmaster', { itemId: i.id, characterId: target }, i.hash, bind);
-      else if (txnId) txnCard(txnId, { status: 'verified' });   // genuinely nothing to do: already there, never in the postmaster
+      else if (txnId) txnCard(txnId, { status: 'notsent', note: 'It was already there, so nothing was sent.' });
       return;
     }
     if (toVault){
