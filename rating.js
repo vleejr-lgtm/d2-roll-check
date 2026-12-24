@@ -271,10 +271,10 @@
   // One drawn mark for "this copy has a note", the same on every page (owner, Dec 24 2026): a solid sheet with a cut corner
   // and two lines, in the lock's green and at the lock's size, told apart from it by shape. The thin dark edge keeps it
   // readable on any item art. Our own drawing. Nothing is drawn without a note.
-  const SHEET = 'M3.6 1.9h8.8a1.7 1.7 0 0 1 1.7 1.7v6.1l-4.4 4.4H3.6a1.7 1.7 0 0 1-1.7-1.7V3.6a1.7 1.7 0 0 1 1.7-1.7z';
+  const SHEET = 'M4 2.5h8a1.5 1.5 0 0 1 1.5 1.5v5.6l-3.9 3.9H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5z';
   function noteIcon(){
-    return '<svg class="noteicon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="' + SHEET + '" fill="rgba(0,0,0,.8)" stroke="rgba(0,0,0,.8)" stroke-width="2"/>' +
-      '<path d="' + SHEET + 'M4.6 5v1.6h6.8V5zM4.6 8.4V10h4V8.4z" fill="currentColor" fill-rule="evenodd"/></svg>';
+    return '<svg class="noteicon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="' + SHEET + '" fill="rgba(0,0,0,.8)" stroke="rgba(0,0,0,.8)" stroke-width="1.8"/>' +
+      '<path d="' + SHEET + 'M4.9 5.2v1.5h6.2V5.2zM4.9 8.3v1.5h3.6V8.3z" fill="currentColor" fill-rule="evenodd"/></svg>';
   }
   function noteMark(id){
     const n = noteForShared(id); if (!n) return '';

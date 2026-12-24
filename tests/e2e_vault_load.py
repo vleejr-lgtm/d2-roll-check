@@ -15,10 +15,13 @@ PROF = {"characters": {"data": {"c1": {"characterId": "c1", "classType": 2, "lig
         "profileInventory": {"data": {"items": [{"itemHash": 1, "itemInstanceId": str(9000 + n), "bucketHash": VAULT, "state": 0, "quantity": 1} for n in range(4)]}},
         "characterInventories": {"data": {"c1": {"items": []}}}, "characterEquipment": {"data": {"c1": {"items": []}}}, "itemComponents": {"instances": {"data": {}}}}
 ok = lambda r: {"ErrorCode": 1, "Response": r}
-# window.__mute: which storage calls get no answer. 'open', 'read' (every read), or a text in the key of the read
+# which storage calls get no answer (sessionStorage mute): 'open', 'read' (every read), a text in the key of the read, or
+# 'busy' (the first small read is answered, but late)
 MUTE = """(() => { const mute = () => sessionStorage.getItem('mute') || ''; window.__puts = [];
   const open = indexedDB.open.bind(indexedDB); indexedDB.open = (n, v) => mute() === 'open' && n === 'd2rollcheck' ? {} : open(n, v);
-  const get = IDBObjectStore.prototype.get; IDBObjectStore.prototype.get = function(k){ const m = mute(); return m === 'read' || (m && m !== 'open' && String(k).includes(m)) ? {} : get.call(this, k); };
+  const get = IDBObjectStore.prototype.get; IDBObjectStore.prototype.get = function(k){ const m = mute();
+    if (m === 'busy' && k === 'storageReady'){ const q = get.call(this, k), r = {}; q.onsuccess = () => setTimeout(() => { r.result = q.result; if (r.onsuccess) r.onsuccess(); }, 1200); return r; }   // answers after the limit
+    return m === 'read' || (m && m !== 'open' && String(k).includes(m)) ? {} : get.call(this, k); };
   const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function(v, k){ window.__puts.push(String(k)); return put.call(this, v, k); }; })();"""
 # what a player keeps here: two accounts' set aside results, saved builds, cloud sync state
 KEEP = {'acctStash:B9:99': {'at': 1, 'keep': {'stream': '[{"id":"x"}]'}}, 'loadouts:B1:42': {'v': 1, 'builds': [{'id': 'b1', 'name': 'My build'}]}, 'cloudSync:B1:42': {'enabled': True, 'cursor': 7}}
@@ -79,11 +82,22 @@ async def main():
             # another account's results are waiting to be put away while the storage is silent: nothing of it may be lost
             await pg.evaluate("localStorage.setItem('acctOwner', 'B7:77'); localStorage.setItem('stream', '[{\"id\":\"theirs\"}]')"); await mute('read')
             check(await ends() and await pg.evaluate("[localStorage.getItem('acctOwner'), localStorage.getItem('stream')]") == ['B7:77', '[{"id":"theirs"}]'], t + 'an account switch does not begin while the storage is silent')
-            await pg.evaluate("localStorage.setItem('acctOwner', 'B1:42'); localStorage.setItem('stream', '[]')")
+            # it goes silent in the middle of the switch (review finding: the next load then put empty results over the good ones)
+            await mute('acctStash:B1:42'); check(await ends() and (await pg.evaluate(LOOK))['retry'], t + 'silent in the middle of an account switch: the load ends')
+            check(await pg.evaluate("[localStorage.getItem('acctOwner'), localStorage.getItem('stream')]") == ['B7:77', '[{"id":"theirs"}]'], t + 'and nothing of either account was moved')
+            await pg.evaluate("sessionStorage.removeItem('mute')"); await pg.click('#vRetry'); await ends()
+            got = await pg.evaluate(SAVED, ['acctStash:B7:77']); check((await pg.evaluate(LOOK))['items'] == 4 and await pg.evaluate("localStorage.getItem('acctOwner')") == 'B1:42' and got['acctStash:B7:77']['keep'].get('stream') == '[{"id":"theirs"}]', t + 'Try again then completes the switch, and the other account\'s results are set aside whole', got)
+            await pg.evaluate("localStorage.setItem('stream', '[]')")
 
             await good(); await mute('manifestArmor'); W['names'] = 0; check(await ends(20), t + 'only the item names stay silent: the load ends too'); x = await pg.evaluate(LOOK)
-            check(x['retry'] and 'item names' in x['text'] and W['names'] == 0, t + 'and says it is the item names', x)
-            await good(); await pg.evaluate("sessionStorage.setItem('mute', 'InventoryBucket')"); await pg.goto(url); check(await ends(), t + 'only the storage sizes stay silent: the load ends'); x = await pg.evaluate(LOOK)
+            check(x['retry'] and 'storage did not answer' in x['text'] and W['names'] == 0, t + 'and they are not downloaded again', x)
+            # the silent read must not live on behind Try again (review finding: every retry joined the same dead read)
+            await pg.evaluate("sessionStorage.removeItem('mute')"); await pg.click('#vRetry'); check(await ends(6) and (await pg.evaluate(LOOK))['items'] == 4 and W['names'] == 0, t + 'once it answers, Try again shows the items, without a reload or a download', await pg.evaluate(LOOK))
+            await good(); await mute('busy'); await pg.wait_for_function("!!state.loadErr", timeout=8000)
+            try: await pg.wait_for_selector('.vit', timeout=6000); went = True
+            except Exception: went = False
+            check(went, t + 'a storage that was only busy: the page goes on by itself when it answers')
+            await good(); await pg.evaluate("sessionStorage.setItem('mute', 'InventoryBucket')"); await pg.goto(url); check(await ends(2), t + 'only the storage sizes stay silent: the items are there soon'); x = await pg.evaluate(LOOK)
             check(x['items'] == 4 and x['search'] and not x['panel'] and 'still loading' in x['status'], t + 'and the items are shown without them', x)
 
             await good(); W.update(silent='/Profile/', gate=asyncio.Event()); await pg.goto(url); check(await ends(), t + 'Bungie never answers: the load ends'); x = await pg.evaluate(LOOK)

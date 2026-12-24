@@ -180,18 +180,22 @@ function idb(){
   });
   return idbConn;
 }
-/* Is this browser's storage answering? Resolves when it is, and also when this browser has none (pages then work without it,
-   as before). Rejects only when it stays silent: opening it, or one small read, has no answer in time. That is "not known",
-   never "nothing saved": nothing is read as empty and nothing is written because of it. The connection that went silent
-   is let go, so the next try opens a new one. Asked by a page before a load that would wait on storage without end. */
+/* A storage call that must have an end. Some mobile browsers never answer one. Silence is "not known", never "nothing saved":
+   the wait ends with an error (e.storage), so no caller can take it for an empty answer, and the connection that went silent is
+   let go, so the next try opens a new one. The limit leaves room for the open's own limit (idb) and for a large record on a
+   slow phone; the short turn after it is for an answer that is already waiting behind the timer. */
+function storageSilent(){ idbConn = null; const e = new Error('This browser\'s storage did not answer, so your items could not be loaded. Nothing saved was changed.'); e.timeout = true; e.storage = true; return e; }
+function answered(work, ms){
+  let tm; const late = new Promise((_, rej) => { tm = setTimeout(() => setTimeout(() => rej(storageSilent()), 100), timeoutMs(ms || 20000)); });
+  return Promise.race([work, late]).finally(() => clearTimeout(tm));
+}
+/* Is this browser's storage answering? Asked before a load that waits on it, with one small read. Rejects only when it stays
+   silent (e.answer: the read, in case it comes after all). A browser with no storage, or one that refuses it, is an answer:
+   pages then work without it, as before. */
 async function storageReady(){
-  const silent = () => { idbConn = null; const e = new Error('This browser\'s storage did not answer, so your items could not be loaded. Nothing saved was changed.'); e.timeout = true; e.storage = true; return e; };
-  let db; try { db = await idb(); } catch (e){ if (e && e.timeout) throw silent(); return; }
-  let tm; const answer = new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get('storageReady'); q.onsuccess = q.onerror = () => res(true); } catch { res(true); } });
-  // one more turn after the limit: on a busy phone the answer can be waiting behind the timer
-  const late = new Promise(res => { tm = setTimeout(() => setTimeout(() => res(false), 100), timeoutMs(10000)); });
-  const ok = await Promise.race([answer, late]); clearTimeout(tm);
-  if (!ok) throw silent();
+  let db; try { db = await idb(); } catch (e){ if (e && e.timeout) throw storageSilent(); return; }
+  const answer = new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get('storageReady'); q.onsuccess = q.onerror = () => res(); } catch { res(); } });
+  try { await answered(answer, 10000); } catch (e){ e.answer = answer; throw e; }
 }
 async function cacheGet(k){ try { const db = await idb(); return await new Promise(res => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch { return undefined; } }
 async function cacheSet(k, v){ try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; t.onabort = res; }); } catch {} }
@@ -967,7 +971,9 @@ async function mayBuildDefs(){
 function localDefsOff(){ try { return localStorage.getItem('localDefs') === '0'; } catch { return true; } }
 // 05K: public definitions shared by every page and tab (gamedata.js). Only public game data goes through it.
 const gameData = typeof GameDataLib === 'object' ? GameDataLib.create({
-  get: k => cacheGet(k), put: (k, v) => cacheSet(k, v),
+  // public game data only. A silent read ends with an error, so the same download or read can be asked for again; a save is
+  // never waited for without end (it may still finish)
+  get: k => answered(cacheGet(k)), put: (k, v) => answered(cacheSet(k, v)).catch(() => {}),
   fetch: (url, what, init) => net(url, what, init),
   locks: (typeof navigator === 'object' && navigator.locks) || null,
   digest: async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''),
@@ -984,7 +990,7 @@ async function ent(type, hash){
   const k = type + ':' + hash;
   if (entMem.has(k)) return entMem.get(k);
   const p = (async () => {
-    const c = await cacheGet('ent:' + k);
+    const c = await answered(cacheGet('ent:' + k));
     if (c && c.v === state.manVer) return c.d;
     if (gameData && gameData.covers(type)){ const t = await gameData.peek(type, hash); if (t !== undefined) return t; }
     let d, lastErr;
@@ -996,7 +1002,7 @@ async function ent(type, hash){
       catch (e){ lastErr = e; if ((e.originBlocked && tries >= 2) || !(e.originBlocked || /origin|throttl|busy|unavailable|try again|Could not download/i.test(e.message))) break; }
     }
     if (lastErr) throw lastErr;
-    await cacheSet('ent:' + k, { v: state.manVer, d });
+    await answered(cacheSet('ent:' + k, { v: state.manVer, d })).catch(() => {});
     return d;
   })();
   entMem.set(k, p);
@@ -1018,7 +1024,7 @@ async function primeDefs(type, list){
   const ask = gameData && gameData.covers(type) ? list.filter(h => !entMem.has(type + ':' + h)) : [];
   if (ask.length){
     const got = await gameData.prime(type, ask, async hs => {
-      const recs = await cacheGetMany(hs.map(h => 'ent:' + type + ':' + h)), saved = [];
+      const recs = await answered(cacheGetMany(hs.map(h => 'ent:' + type + ':' + h))), saved = [];
       hs.forEach((h, i) => { const c = recs[i]; if (c && c.v === state.manVer){ entMem.set(type + ':' + h, c.d); saved.push(h); } });
       return saved;
     });
@@ -1026,7 +1032,7 @@ async function primeDefs(type, list){
     for (const h of Object.keys(got)) entMem.set(type + ':' + h, got[h]);
     // waited for, like a per hash answer's save: a page left right after must not lose them
     const save = Object.keys(got).map(h => ['ent:' + type + ':' + h, { v: state.manVer, d: got[h] }]);
-    for (let i = 0; i < save.length; i += 60) await cacheSetMany(save.slice(i, i + 60));
+    for (let i = 0; i < save.length; i += 60) await answered(cacheSetMany(save.slice(i, i + 60))).catch(() => {});
   }
 }
 const entFailed = out => { const m = entMiss.get(out); return m && m.n ? m : null; };
@@ -1598,14 +1604,18 @@ async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';
   if (was === owner) return false;
+  // Everything that waits on storage comes first. If it stays silent the switch has not begun: both accounts' results are where
+  // they were. After that nothing waits, so a switch is never left half done (a second try would then set aside empty results
+  // over the good ones).
+  await storageReady();
+  const back = await answered(cacheGet('acctStash:' + owner));
   if (was){
     const keep = {}; for (const k of ACCOUNT_KEYS){ const v = ls.get(k); if (v != null) keep[k] = v; }
-    try { await cacheSet('acctStash:' + was, { at: Date.now(), keep }); } catch {}
+    await answered(cacheSet('acctStash:' + was, { at: Date.now(), keep }));
     clearAccountData(false);
   }
   latSafe(() => latRestart());   // timing samples never cross an account change
   invSafe(() => InvModel.clear());   // pending changes belong to one account: deleted, never set aside
-  let back = null; try { back = await cacheGet('acctStash:' + owner); } catch {}
   if (back && back.keep) for (const [k, v] of Object.entries(back.keep)) if (ACCOUNT_KEYS.includes(k)) ls.set(k, v);
   ls.set('acctOwner', owner);
   return !!was;

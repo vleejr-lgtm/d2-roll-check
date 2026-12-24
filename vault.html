@@ -350,9 +350,12 @@ async function scan(opts = {}){
   const prev = $('status').textContent, no = ++scanNo;
   state.loadErr = ''; drawLoad();
   // a step that ends the load keeps going (a slow first download, an account still being chosen): when it is done after all, the page goes on by itself
-  const step = (work, ms, msg) => withTimeout(work, ms, msg).catch(e => { if (e.timeout) work.then(() => { if (no === scanNo && !state.scanning && auth.valid()) scan(); }, () => {}); throw e; });
+  const goOn = o => { if (no === scanNo && !state.scanning && auth.valid()) scan(o); };
+  const step = (work, ms, msg) => withTimeout(work, ms, msg).catch(e => { if (e.timeout) work.then(() => goOn(), () => {}); throw e; });
   try {
-    if (!state.defs || !state.acct) await storageReady();   // the names and the account wait on this browser's storage
+    // the names and the account wait on this browser's storage. One that was only busy goes on by itself when it answers, and is
+    // not asked again then (it could be late every time)
+    if (!opts.answered && (!state.defs || !state.acct)) await storageReady().catch(e => { if (e.answer) e.answer.then(() => goOn({ answered: true })); throw e; });
     const defsP = loadDefs(); defsP.catch(() => {});   // manifest check runs alongside the account and profile requests
     const acct = await step(getAccount(), 60000, LOAD_LATE);
     const t = acctTicket();
@@ -371,7 +374,7 @@ async function scan(opts = {}){
     // saved loadouts (component 206) for every item of this read, by exact instance id; unknown when Bungie didn't send it
     state.loadouts = window.WeaponEval ? WeaponEval.loadoutIds(p) : { known: false, ids: new Set() };
     state.lastP = p; state.items = readItems(invView(p));
-    // storage sizes and the inventory boxes are extras: when they are late the items are shown without waiting for them
+    // storage sizes and the inventory boxes are extras: the items never wait long for them
     const mine = () => no === scanNo && ticketLive(t);
     const extras = (async () => {
       await readSpace(invView(p), mine); if (!mine()) return;
@@ -379,11 +382,11 @@ async function scan(opts = {}){
       if (mine()) state.inv = inv;
     })();
     let late = false;
-    try { await withTimeout(extras, 30000); } catch (e){ if (!e.timeout) throw e; late = true; extras.then(() => { if (mine()) render(); }, () => {}); }
+    try { await withTimeout(extras, 4000); } catch (e){ if (!e.timeout) throw e; late = true; extras.then(() => { if (mine()) render(); }, () => {}); }
     if (!ticketLive(t)) throw staleAccount();
     state.lastScan = Date.now(); state.failCount = 0;
     render();
-    if (late) setStatus('Your items are here. Storage sizes and materials are still loading.');
+    if (late && !opts.silent) setStatus('Your items are here. Storage sizes and materials are still loading.');
     else if (!opts.silent) setStatus(state.items.length + ' items across your vault and ' + state.chars.length + ' characters.');
     else setStatus(prev);
   } catch (e){

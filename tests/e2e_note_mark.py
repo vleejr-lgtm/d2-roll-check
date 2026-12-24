@@ -99,13 +99,13 @@ async def main():
                 check(all('Note: ' + ITEMS[i][3] in got[i]['tip'] for i in ids & NOTED), 'character, %s (%s): the tile\'s own tooltip carries the note' % (name, mode))
                 pm = {x['id']: x['n'] for x in await pg.evaluate(MEASURE, {'sel': '.ctile[data-pm^="90"]', 'id': 'data-pm'})}
                 check(pm == {'9012': 1, '9013': 0}, 'character, %s (%s): the postmaster too' % (name, mode), pm)
-                if mode == 'one':   # read on real pixels: green next to dark on every art, and the edge keeps them apart
+                if mode == 'one':   # read on real pixels: enough of them in the exact green (the emoji has none), next to a dark edge, on every art
                     from PIL import Image
                     for i in ('9001', '9002', '9003', '9011'):
                         await pg.locator('.ctile[data-item="%s"]' % i).scroll_into_view_if_needed(); bx = await pg.locator('.ctile[data-item="%s"] .notemark svg' % i).bounding_box()
                         px = list(Image.open(io.BytesIO(await pg.screenshot(clip={'x': bx['x'], 'y': bx['y'], 'width': bx['width'], 'height': bx['height']}))).convert('RGB').getdata())
                         g = sum(max(abs(c[k] - GREEN[k]) for k in range(3)) < 24 for c in px) / len(px); dark = min(px, key=lum)
-                        check(g > .25 and contrast(GREEN, dark) >= 3, 'character, %s: solid green with a dark edge on %s art' % (name, {'9001': 'green', '9002': 'white', '9003': 'white', '9011': 'dark'}[i]), (round(g, 2), dark, round(contrast(GREEN, dark), 1)))
+                        check(g > .15 and contrast(GREEN, dark) >= 3, 'character, %s: solid green with a dark edge on %s art' % (name, {'9001': 'green', '9002': 'white', '9003': 'white', '9011': 'dark'}[i]), (round(g, 2), dark, round(contrast(GREEN, dark), 1)))
                     # a touch screen has no tooltip: the note is in the item card, as text
                     await pg.locator('.ctile[data-item="9001"]').click(); await pg.wait_for_selector('#cPop .rp-note', timeout=15000)
                     check((await pg.inner_text('#cPop .rp-note')).strip() == NOTE and await pg.locator('#cPop .rp-note b').count() == 0, 'character, %s: the item card shows the note as plain text' % name, await pg.inner_text('#cPop .rp-note'))
