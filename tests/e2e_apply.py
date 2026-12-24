@@ -327,10 +327,17 @@ async def main():
       await wpg.route('**/*', route)
       wpg.on('pageerror', lambda e: errs.append('webkit: ' + str(e)))
       wpg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
-      await wpg.goto(url)
-      await wpg.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k')")
-      await wpg.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'})); localStorage.setItem('applyPerks','0')")
-      await wpg.goto(url + '#weapons'); await wpg.reload(); await wpg.wait_for_selector('.card[data-open="b"]', timeout=60000); await wpg.wait_for_timeout(300)
+      # The signed-in state is set before the first page load, so this pass loads one page and never leaves it. It used to
+      # load a page only to fill localStorage and then reload it. That page was still opening its database before asking for
+      # the published roll data (index.html loadIntel, waited for by nobody), and WebKit reports a request that starts while
+      # its page is being torn down as a page error, "... due to access control checks." (CI run 51489828512). Later goto()
+      # calls only change the #hash. Any page error still fails this test.
+      await wpg.add_init_script("""if (location.protocol === 'file:' && !localStorage.getItem('auth')){
+        localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k');
+        localStorage.setItem('auth', JSON.stringify({token:'T',exp:Date.now()+3600e3,bnetId:'99'})); localStorage.setItem('applyPerks','0'); }""")
+      loads = []   # page loads of the page itself, not of a hidden frame
+      wpg.on('request', lambda r: loads.append(r.url) if r.is_navigation_request() and r.frame == wpg.main_frame else None)
+      await wpg.goto(url + '#weapons'); await wpg.wait_for_selector('.card[data-open="b"]', timeout=60000); await wpg.wait_for_timeout(300)
       await wpg.goto(url + '#settings-general'); await wpg.wait_for_selector('#gameChangesOn', state='attached')
       await wpg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
       await wpg.evaluate("(()=>{const c=document.getElementById('gameChangesOn'); c.checked=true; c.dispatchEvent(new Event('change'));})()"); await wpg.wait_for_timeout(200)
@@ -400,6 +407,7 @@ async def main():
 
       bad = [c for c in calls if not c[0].startswith('Items/InsertSocketPlugFree')]
       check(not bad, 'webkit: no other item action at any point: %s' % [c[0] for c in bad])
+      check(len(loads) == 1, 'webkit: one page load, so no page was left with a request about to start (%d)' % len(loads))
       await wk.close()
 
     print('errors', errs)
