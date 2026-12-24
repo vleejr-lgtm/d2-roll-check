@@ -180,13 +180,14 @@ function idb(){
   });
   return idbConn;
 }
-/* A storage call that must have an end. Some mobile browsers never answer one. Silence is "not known", never "nothing saved":
-   the wait ends with an error (e.storage), so no caller can take it for an empty answer, and the connection that went silent is
-   let go, so the next try opens a new one. The limit leaves room for the open's own limit (idb) and for a large record on a
-   slow phone; the short turn after it is for an answer that is already waiting behind the timer. */
-function storageSilent(){ idbConn = null; const e = new Error('This browser\'s storage did not answer, so your items could not be loaded. Nothing saved was changed.'); e.timeout = true; e.storage = true; return e; }
+/* A storage call that must have an end. Some mobile browsers never answer one. A call that stays silent ends with an error
+   (e.storage), never with an empty answer, and the connection that went silent is let go, so the next try opens a new one.
+   The limit leaves room for the open's own limit (idb) and for a large record on a slow phone; the short turn after it is for
+   an answer that is already waiting behind the timer. An open that ran out of time is still "no storage" to cacheGet and
+   cacheSet, as before; storageReady() is what tells the two apart. */
+function storageSilent(){ idbConn = null; const e = new Error('This browser\'s storage did not answer. Nothing saved was changed.'); e.timeout = true; e.storage = true; return e; }
 function answered(work, ms){
-  let tm; const late = new Promise((_, rej) => { tm = setTimeout(() => setTimeout(() => rej(storageSilent()), 100), timeoutMs(ms || 20000)); });
+  let tm; const late = new Promise((_, rej) => { tm = setTimeout(() => { tm = setTimeout(() => rej(storageSilent()), 100); }, timeoutMs(ms || 20000)); });
   return Promise.race([work, late]).finally(() => clearTimeout(tm));
 }
 /* Is this browser's storage answering? Asked before a load that waits on it, with one small read. Rejects only when it stays
@@ -1607,11 +1608,20 @@ async function switchOwner(owner){
   // Everything that waits on storage comes first. If it stays silent the switch has not begun: both accounts' results are where
   // they were. After that nothing waits, so a switch is never left half done (a second try would then set aside empty results
   // over the good ones).
+  // While this one waits, another tab can finish the same switch, or the player can sign out: what is on the page then is no
+  // longer the results of `was`. Looked at after every wait, so one account's results are never set aside as another's.
+  const who = () => (auth.get() || {}).bnetId || '', by = who();
+  const gone = () => (ls.get('acctOwner') || '') !== was || who() !== by;
+  const taken = () => { if (who() === by && ls.get('acctOwner') === owner) return true; throw staleAccount(); };   // done elsewhere: nothing left to do
   await storageReady();
   const back = await answered(cacheGet('acctStash:' + owner));
+  if (gone()) return taken();
   if (was){
     const keep = {}; for (const k of ACCOUNT_KEYS){ const v = ls.get(k); if (v != null) keep[k] = v; }
+    await storageReady();   // the save itself can't say that it ran out of time
+    if (gone()) return taken();
     await answered(cacheSet('acctStash:' + was, { at: Date.now(), keep }));
+    if (gone()) return taken();
     clearAccountData(false);
   }
   latSafe(() => latRestart());   // timing samples never cross an account change

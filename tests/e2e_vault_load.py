@@ -89,6 +89,20 @@ async def main():
             got = await pg.evaluate(SAVED, ['acctStash:B7:77']); check((await pg.evaluate(LOOK))['items'] == 4 and await pg.evaluate("localStorage.getItem('acctOwner')") == 'B1:42' and got['acctStash:B7:77']['keep'].get('stream') == '[{"id":"theirs"}]', t + 'Try again then completes the switch, and the other account\'s results are set aside whole', got)
             await pg.evaluate("localStorage.setItem('stream', '[]')")
 
+            # two tabs begin the same switch, the reads of the slower one come back after the faster one is done; and a sign out
+            # while a switch waits (second review): one account's results are never set aside as another's, nor put back after a sign out
+            SLOW = "ms => { const g = cacheGet; cacheGet = k => String(k).startsWith('acctStash') ? new Promise(r => setTimeout(() => g(k).then(r), ms)) : g(k); }"
+            THEIRS = "localStorage.setItem('acctOwner', 'B7:77'); localStorage.setItem('stream', '[{\"id\":\"theirs\"}]')"
+            OWN = {'acctStash:B1:42': {'at': 1, 'keep': {'stream': '[{"id":"mine"}]'}}}; NOW = "[localStorage.getItem('acctOwner'), localStorage.getItem('stream')]"
+            await good(); two = await ctx.new_page(); two.on('pageerror', lambda e: perr.append(str(e))); await two.goto(url); await two.wait_for_selector('.vit', timeout=15000)
+            await pg.evaluate(SEED, OWN); await pg.evaluate(SLOW, 150); await two.evaluate(SLOW, 450); await pg.evaluate(THEIRS)
+            RUN = "switchOwner('B1:42').then(r => 'done ' + r, e => e.stale ? 'stale' : e.message)"; r = await asyncio.gather(pg.evaluate(RUN), two.evaluate(RUN)); got = await pg.evaluate(SAVED, ['acctStash:B7:77'])
+            check(got['acctStash:B7:77']['keep'].get('stream') == '[{"id":"theirs"}]' and await pg.evaluate(NOW) == ['B1:42', '[{"id":"mine"}]'] and r == ['done true'] * 2, t + 'two tabs switch at once: each account keeps its own results', (r, got, await pg.evaluate(NOW)))
+            await two.close(); await pg.evaluate(SEED, dict(OWN, **{'acctStash:B7:77': None})); await pg.evaluate(THEIRS)
+            r = await pg.evaluate("(async () => { const s = %s; await new Promise(f => setTimeout(f, 40)); const a = localStorage.getItem('auth'); signOut(); const x = await s; await new Promise(f => setTimeout(f, 900)); const now = %s; localStorage.setItem('auth', a); return [x, now]; })()" % (RUN, NOW)); got = await pg.evaluate(SAVED, ['acctStash:B7:77', 'acctStash:B1:42'])
+            check(r == ['stale', [None, None]] and got['acctStash:B7:77']['keep'].get('stream') == '[{"id":"theirs"}]' and got['acctStash:B1:42'] == OWN['acctStash:B1:42'], t + 'signed out while a switch waits: nothing personal comes back, and both accounts keep their results', (r, got))
+            await pg.evaluate("localStorage.setItem('acctOwner', 'B1:42'); localStorage.setItem('stream', '[]')")
+
             await good(); await mute('manifestArmor'); W['names'] = 0; check(await ends(20), t + 'only the item names stay silent: the load ends too'); x = await pg.evaluate(LOOK)
             check(x['retry'] and 'storage did not answer' in x['text'] and W['names'] == 0, t + 'and they are not downloaded again', x)
             # the silent read must not live on behind Try again (review finding: every retry joined the same dead read)
