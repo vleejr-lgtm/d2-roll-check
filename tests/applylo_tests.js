@@ -2,6 +2,7 @@
 // applyloadout.js against a mocked Bungie world: opt-in, targets, plan (transfers, equips, perks, mods, capacity, donor,
 // exotics, postmaster, class, cosmetics, costs, energy), the serialized executor with read back (success, no-op, stale,
 // throttle, timeout, partial error, stale read back, cancel, account switch, token, concurrency), restore, request bodies.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const path = require('path');
 const root = path.join(__dirname, '..');
 global.ApplyPlan = require(path.join(root, 'applyplan.js'));

@@ -1,6 +1,7 @@
 // Tests for tools/deploy/verify-production-access.js: public site, private admin. A fake fetch, no network, nothing deployed.
 // Run: node tests/verify_production_access_tests.js
 'use strict';
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const cp = require('child_process'), path = require('path');
 const V = require('../tools/deploy/verify-production-access.js');
 let pass = 0, fail = 0;

@@ -1,6 +1,7 @@
 // Apply god perks (PR 3) unit tests. Run: node tests/apply_tests.js  (tests/e2e_apply.py runs it in CI)
 // applyplan.js with mocked Bungie answers: plan building, eligibility, account and copy checks, the serialized
 // executor with read back, partial failure, stale state, restore, and the targets from the real roll engine.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const A = require(path.join(root, 'applyplan.js'));

@@ -3,6 +3,7 @@
 // This checks what is committed. GitHub still hands repository level secrets to any same repository branch whose
 // workflow asks for them: keeping them from that needs a protected environment, which is the owner's setting.
 // Run: node tests/ci_guard_tests.js (tests/e2e_ci_guard.py runs it in CI).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const root = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');

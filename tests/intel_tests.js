@@ -1,5 +1,6 @@
 // Roll intelligence sync tests. Run: node tests/intel_tests.js  (tests/e2e_intel.py runs it in CI)
 // Real parser, real rollengine.js, real tools/intel/sync.js; the network and the Bungie manifest are fakes.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), os = require('os');
 const S = require('../tools/intel/sync.js');
 let pass = 0, fail = 0;

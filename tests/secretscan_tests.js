@@ -1,6 +1,7 @@
 // 05M M03-M05: tools/ops/secretscan.js must fail closed. Builds disposable temp git repos and asserts the
 // scanner never reports a clean result when it could not actually read everything it should have.
 // Run: node tests/secretscan_tests.js (tests/e2e_secretscan.py runs it in CI).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const { scan } = require('../tools/ops/secretscan.js');
 let pass = 0, fail = 0;

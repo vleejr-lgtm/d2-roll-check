@@ -4,6 +4,7 @@
 // character, slot, fingerprint, equipped), request bodies (string ids), read back for every operation, the executor
 // (verified, stale, refused, throttled, timeout landed / not landed, context refusal, partial, other slot changed,
 // concurrency), protection holds, sanitized summary, and the loadouts.js protection merge. No live request.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const path = require('path');
 const root = path.join(__dirname, '..');
 const G = require(path.join(root, 'gameloadouts.js'));

@@ -2,6 +2,7 @@
 // tools/ops/ops.js (health, lifecycle, dedupe, Discord, reports), tools/ops/run.js with GitHub, Bungie, the site and
 // Discord faked, tools/intel/sync.js self-healing (pause, cache repair, incomplete downloads, validation gate, hold, mr),
 // tools/ops/secretscan.js. Nothing here touches the network.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), os = require('os');
 const O = require('../tools/ops/ops.js');
 const R = require('../tools/ops/run.js');

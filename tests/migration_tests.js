@@ -1,5 +1,6 @@
 // Import and migration center engine (migration.js, 05I). Run: node tests/migration_tests.js (tests/e2e_migrate_unit.py
 // runs it in CI). Synthetic files only (migration_fixtures.js).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..'), F = require('./migration_fixtures.js');
 const mem = () => { const s = {}; return { s, fail: null, getItem(k){ return k in s ? s[k] : null; }, setItem(k, v){ if (this.fail === k) throw new Error('QuotaExceededError'); s[k] = String(v); }, removeItem(k){ delete s[k]; } }; };

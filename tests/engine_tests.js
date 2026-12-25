@@ -1,5 +1,6 @@
 // Roll engine v2 unit tests. Run: node tests/engine_tests.js  (tests/e2e_engine.py runs it in CI)
 // Uses the real wishlist parser from index.html and the real rollengine.js, with a tiny fake manifest.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const ctx = { window: {}, localStorage: { getItem: () => null }, console, addEventListener: () => {}, sessionStorage: { getItem: () => null, setItem: () => {} } };

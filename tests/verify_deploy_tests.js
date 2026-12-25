@@ -2,6 +2,7 @@
 // wrangler binary on PATH at all, and the tool under test has no code path that shells out to one). Uses a
 // disposable throwaway git repo to control HEAD and dirty-tree state without touching the real repo.
 // Run: node tests/verify_deploy_tests.js (tests/e2e_verify_deploy.py runs it in CI).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const { buildCommand, checkBundle } = require('../tools/deploy/verify-deploy.js');
 let pass = 0, fail = 0;

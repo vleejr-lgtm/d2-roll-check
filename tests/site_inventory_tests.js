@@ -1,6 +1,7 @@
 // 05M M13/M14/M16: tools/deploy/site-inventory.js. Builds disposable fixture directories (never the real
 // _site) and checks the inventory/build-stamp logic directly, plus the CLI end to end with a synthetic key
 // only. Run: node tests/site_inventory_tests.js (tests/e2e_site_inventory.py runs it in CI).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const { checkInventory, checkBuildStamp, checkAssetReferences, checkNoBrowserKey, EXPECTED_ROOT, EXPECTED_DIRS } = require('../tools/deploy/site-inventory.js');
 const realReadFileSync = fs.readFileSync;

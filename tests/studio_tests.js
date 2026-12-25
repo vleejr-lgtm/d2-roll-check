@@ -2,6 +2,7 @@
 // stat effects through ModRules, artifact tiers / prerequisites / capacity / season changes, fashion sockets and options,
 // and the model round trips (private, portable template, DIM). Run: node tests/studio_tests.js (CI: e2e_studio_unit.py).
 // Synthetic definitions only.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const mk = s => ({ getItem: k => (k in s ? s[k] : null), setItem: (k, v) => { s[k] = String(v); }, removeItem: k => { delete s[k]; } });
