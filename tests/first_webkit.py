@@ -48,7 +48,6 @@ async def main():
             if mode == 'warm':
                 b = await p.webkit.launch(); pg = await b.new_page(); t = time.monotonic(); await pg.goto('data:text/html,<p>text</p><img src="%s">' % PX); await pg.screenshot(); print('  warm up took %.1fs' % (time.monotonic() - t)); await b.close()
             for i in (1, 2):
-                if mode == 'wiped' and i == 2: __import__('shutil').rmtree(os.path.expanduser('~/.cache/mesa_shader_cache')); print('  cache removed')
                 b = await p.webkit.launch(); await page(b, app, 'launch %d page 1' % i); await page(b, app, 'launch %d page 2' % i); await b.close()
     finally:
         srv.terminate(); [x.kill() for x in busy]

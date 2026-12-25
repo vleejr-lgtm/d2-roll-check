@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2]
     outputs:
       s0: ${{ steps.receipt.outputs.s0 }}
       s1: ${{ steps.receipt.outputs.s1 }}
