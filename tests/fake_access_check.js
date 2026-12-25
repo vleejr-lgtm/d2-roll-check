@@ -13,4 +13,4 @@ if (mode === 'admin'){ console.log('FAIL admin protection on /api/admin: HTTP 20
 if (mode === 'site'){ console.log('FAIL the page is build x: serves build old (fake)'); process.exit(4); }
 if (mode === 'bungie'){ console.log('FAIL game data through the public gateway: Bungie answered with error 5 (fake)'); process.exit(5); }
 if (mode === 'crash') process.exit(1);
-console.log('ok   the page is a stamped build: serves build fakebuild (fake)');
+console.log('ok   the page is a stamped build: serves build ' + (process.env.FAKE_ACCESS_BUILD || 'fakebuild') + ' (fake)');
