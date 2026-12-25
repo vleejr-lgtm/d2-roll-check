@@ -226,5 +226,4 @@ async def main():
     print('errors', errors)
 
 asyncio.run(main())
-print('\n'.join(errors) if errors else 'errors []')
 sys.exit(1 if errors else 0)

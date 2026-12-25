@@ -263,4 +263,4 @@ console.log('6. only the signed-in player\'s own reads reconcile transaction car
   const res = await context.bungie('/Destiny2/3/Profile/100001/?components=102,201,205');
   ok(res && res.ok === 1, 'a failing reconciliation never fails the read', res);
 }
-done();
+process.exit(done() ? 1 : 0);
