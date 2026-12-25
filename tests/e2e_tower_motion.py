@@ -15,6 +15,7 @@ def check(c, m):
     print('OK ' if c else 'BAD', m)
     if not c: errors.append(m)
 OUT = _paths.out('out') + '/'
+os.makedirs(OUT, exist_ok=True)   # its own folder: it used to be there only when another test had made it
 ZAV, SHX, RAH, BAN, ADA, XUR = 69482069, 3603221665, 2255782930, 672118013, 350061650, 2190858386
 SETUP = r"""
 (() => {
