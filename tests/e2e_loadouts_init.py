@@ -12,7 +12,7 @@
 # test is about the loading-state gate, not the service worker, and WebKit's Playwright route interception
 # can lose the race to a controlling service worker regardless of what sw.js itself does with the URL.
 # Real WebKit service-worker coverage lives in tests/e2e_sw_cache.py instead.
-import json, asyncio, subprocess, os, sys, re
+import json, asyncio, subprocess, os, sys, re, time
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -41,6 +41,45 @@ TXT = "(document.getElementById('loGate') && !document.getElementById('loGate').
 BTN = "(() => { const b = document.getElementById('loGateBtn'); return !!b && !b.classList.contains('hidden') && b.textContent.trim() === 'Try again'; })()"
 TABS = "document.querySelectorAll('#loTabs .lotab').length > 0"
 FOOT = "(document.getElementById('sitefoot') || {}).textContent || ''"
+# Only when a page did not get where it should: what it showed and what it waited for (a GitHub run failed here and said neither).
+# This reads and prints. It changes no check, limit or wait, and a passing check never calls it. CI logs are public: addresses go
+# without their query, long numbers, long words and what follows a = are masked, and no header, body, cookie or storage value is read.
+def masked(t, most=200):
+    t = re.sub(r'[?#][^\s"\')]*', '', ' '.join(str(t).split()))
+    t = re.sub(r'(?<![\w-])([\w-]+=)[^\s;,"\')]+', r'\1<value>', re.sub(r'//[^/\s@]+@', '//', t))
+    return re.sub(r'\d{6,}', '<number>', re.sub(r'[A-Za-z0-9_+=~-]{32,}', '<long>', t))[:most]
+def watch(pg, app):
+    pg.t0 = time.monotonic(); pg.net = {}; pg.said = []
+    at = lambda: time.monotonic() - pg.t0
+    def note(r, key, value):
+        if r in pg.net: pg.net[r].setdefault(key, value)
+    pg.on('request', lambda r: pg.net.update({r: {'what': r.resource_type + ' ' + masked(r.url.replace(app, ''), 90), 'from': at()}}))
+    pg.on('response', lambda r: note(r.request, 'status', r.status))
+    pg.on('requestfinished', lambda r: note(r, 'to', at()))
+    pg.on('requestfailed', lambda r: (note(r, 'to', at()), note(r, 'failed', masked(r.failure or 'no reason given', 80))))
+    pg.on('console', lambda m: pg.said.append('%.1fs %s: %s' % (at(), m.type, masked(m.text))) if m.type in ('error', 'warning') else None)
+PAGE = """(() => { const g = id => document.getElementById(id), nav = performance.getEntriesByType('navigation')[0] || {}, c = window.D2RC_CLOUD; let st = null; try { st = state; } catch {}   // not there yet when a script stopped early
+  return { ready: document.readyState, pageMs: Math.round(performance.now()), domReadyMs: Math.round(nav.domContentLoadedEventEnd || 0), loadedMs: Math.round(nav.loadEventEnd || 0),
+    message: g('loGate') && !g('loGate').classList.contains('hidden') ? g('loGateText').textContent : '', status: (g('status') || {}).textContent || '', tabs: document.querySelectorAll('#loTabs .lotab').length,
+    pageScript: !!st, reading: !!(st && st.scanning), failedReads: (st && st.scanFailCount) || 0, readError: (st && st.scanErr) || '', cloudScript: !!c, signedIn: !!(c && c.session && c.session.signedIn),
+    timeoutScale: window.D2RC_TIMEOUT_SCALE || 1, visible: document.visibilityState }; })()"""
+async def explain(pg):
+    now = time.monotonic() - pg.t0
+    try: page = {k: masked(v) if isinstance(v, str) else v for k, v in (await asyncio.wait_for(pg.evaluate(PAGE), 5)).items()}
+    except Exception as e: page = 'could not be read: ' + type(e).__name__
+    load = '%.1f on %d cores' % (os.getloadavg()[0], os.cpu_count()) if hasattr(os, 'getloadavg') else 'not known'
+    row = lambda q: '%s: %.1fs to %s, %s' % (q['what'], q['from'], '%.1fs' % q['to'] if 'to' in q else 'still open', ', '.join(str(q[k]) for k in ('status', 'failed') if k in q) or 'no answer')
+    reqs = list(pg.net.values()); slow = sorted(reqs, key=lambda q: q['from'] - q.get('to', now))[:12]
+    bad = [q for q in reqs if 'failed' in q or q.get('status', 0) >= 400 or (q['what'].startswith('script') and 'to' not in q)]
+    # three lines: run_all.py keeps that many after a failing check
+    print('       page after %.1fs (machine load %s): %s' % (now, load, json.dumps(page)), flush=True)
+    print('       slowest of %d requests: %s' % (len(reqs), ' | '.join(map(row, slow))), flush=True)
+    print('       failed requests and scripts: %s; script errors: %s; console: %s' % (' | '.join(map(row, bad[:8])) or 'none', [masked(e) for e in pg.errs[:5]] or 'none', pg.said[:6] or 'none'), flush=True)
+async def reached(c, m, pg, x=None):
+    check(c, m, x)
+    if not c:
+        try: await explain(pg)
+        except Exception as e: print('       no details: ' + type(e).__name__)
 async def main():
     srv = subprocess.Popen(['node', os.path.join(HERE, 'cloud', 'server.mjs'), '--site'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=REPO)
     def ask(cmd):
@@ -123,12 +162,13 @@ async def main():
                 async def open_page(c):
                     pg = await c.new_page(); pg.errs = []; pg.reqs = []; pg.on('request', lambda r: pg.reqs.append(r.method + ' ' + r.url.replace(app, '')[:90]))
                     pg.on('pageerror', lambda e: pg.errs.append(str(e)))
+                    watch(pg, app)
                     await pg.goto(app + '/loadouts.html', wait_until='commit')
                     return pg
                 print('-- ' + name)
                 # control: nothing hangs, the page reads and draws
                 c = await fresh(); pg = await open_page(c)
-                check(await until(pg, TABS, 25), name + ': control: the page reads the characters and draws them')
+                await reached(await until(pg, TABS, 25), name + ': control: the page reads the characters and draws them', pg)
                 foot = await pg.evaluate(FOOT)
                 check('checking sync status' not in foot, name + ': control: the footer leaves "checking" once the account is known', foot[:200])
                 await c.close()
@@ -141,14 +181,14 @@ async def main():
                 pg = await open_page(c)
                 done = await until(pg, BTN + ' && ' + TXT + ".length > 0 && !/^Reading your characters/.test(" + TXT + ")", 20)
                 check(hung, name + ': the session request really was left unanswered')
-                check(done, name + ': session never answers: the page ends in an error with Try again', await pg.evaluate(TXT))
+                await reached(done, name + ': session never answers: the page ends in an error with Try again', pg, await pg.evaluate(TXT))
                 foot = await pg.evaluate(FOOT)
                 check('checking sync status' not in foot, name + ': session never answers: the footer leaves "checking sync status"', foot[:200])
                 check(not pg.errs, name + ': session never answers: no script error', pg.errs)
                 # the connection comes back: Try again reads and draws
                 await c.unroute(app + '/api/session')
                 if await pg.evaluate(BTN): await pg.evaluate("document.getElementById('loGateBtn').click()")
-                check(await until(pg, TABS, 60), name + ': after the connection returns, Try again draws the characters')
+                await reached(await until(pg, TABS, 60), name + ': after the connection returns, Try again draws the characters', pg)
                 await c.close()
                 # a profile read that never answers
                 c = await fresh(); hung = []
@@ -159,17 +199,17 @@ async def main():
                 pg = await open_page(c)
                 done = await until(pg, BTN + ' && !/^Reading your characters/.test(' + TXT + ')', 25)
                 check(hung, name + ': the profile request really was left unanswered')
-                check(done, name + ': profile never answers: the page ends in an error with Try again', await pg.evaluate(TXT))
+                await reached(done, name + ': profile never answers: the page ends in an error with Try again', pg, await pg.evaluate(TXT))
                 await c.unroute(re.compile(r'/api/bungie/profile'))
                 if await pg.evaluate(BTN): await pg.evaluate("document.getElementById('loGateBtn').click()")
-                check(await until(pg, TABS, 60), name + ': after the connection returns, Try again draws the characters')
+                await reached(await until(pg, TABS, 60), name + ': after the connection returns, Try again draws the characters', pg)
                 await c.close()
                 # the browser storage never opens
                 c = await fresh(IDB_HANG); pg = await open_page(c)
                 done = await until(pg, "/Saved builds:/.test(" + FOOT + ") && !/checking sync status/.test(" + FOOT + ")", 20)
                 check(done, name + ': storage never opens: the footer leaves "checking sync status"', (await pg.evaluate(FOOT))[:200])
                 g = await pg.evaluate(TXT)
-                check(await until(pg, BTN, 25) or await until(pg, TABS, 1), name + ': storage never opens: content or an error with Try again, never a wait without end', g)
+                await reached(await until(pg, BTN, 25) or await until(pg, TABS, 1), name + ': storage never opens: content or an error with Try again, never a wait without end', pg, g)
                 # the storage hang must not look like "sync is off": no control that turns sync on is offered
                 st = await pg.evaluate("D2RC_CLOUD.sync && D2RC_CLOUD.sync.status")
                 check(await pg.evaluate(HANGING), name + ': storage never opens: the simulated hang was still in place on Loadouts')
@@ -188,10 +228,10 @@ async def main():
                     await bungie(rt)
                 await c.route(re.compile(r'/common/lite\.json'), slow_lite)
                 pg = await open_page(c)
-                check(await until(pg, BTN + ' && /in time/.test(' + TXT + ')', 60), name + ': slow item names: the page ends in an error with Try again')
+                await reached(await until(pg, BTN + ' && /in time/.test(' + TXT + ')', 60), name + ': slow item names: the page ends in an error with Try again', pg)
                 await pg.evaluate("document.getElementById('loGateBtn').click()")
                 ok2 = await until(pg, TABS, 60)
-                check(ok2 and len(lite) == 1, name + ': slow item names: Try again joined the same download (fetched %d time) and the page drew' % len(lite))
+                await reached(ok2 and len(lite) == 1, name + ': slow item names: Try again joined the same download (fetched %d time) and the page drew' % len(lite), pg)
                 await c.close()
             await wb.close(); await cb.close()
     finally:
