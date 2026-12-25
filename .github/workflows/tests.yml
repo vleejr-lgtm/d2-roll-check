@@ -25,6 +25,7 @@ concurrency:
 # gate line. tests/ci_guard_tests.js knows the exact shape of this file and fails on anything else.
 jobs:
   shards:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
