@@ -326,11 +326,13 @@ def write_job_summary(tests, hard_failed, retried, blocked_no_retry, title='Page
 # weight gets DEFAULT_WEIGHT, and a weight for a test that no longer exists is ignored: an outdated table
 # changes how fast a run is, never which tests run.
 SHARD_WEIGHTS = {
-    'e2e_cloud_robust.py': 210, 'e2e_deploy_staging.py': 160, 'e2e_cloud_sync.py': 150, 'e2e_cloud_unit.py': 150,
-    'e2e_write_retry.py': 140, 'e2e_cloud_refresh.py': 120, 'e2e_loadouts_init.py': 120, 'e2e_armor_mod_verify.py': 110,
-    'e2e_overflow.py': 110, 'e2e_verify_evidence.py': 80, 'e2e_select_apply.py': 80, 'e2e_scan_refresh_backoff.py': 70,
-    'e2e_apply.py': 70, 'e2e_game_loadouts.py': 70, 'e2e_studio.py': 60, 'e2e_pin_layout.py': 60,
-    'e2e_cloud_app.py': 60, 'e2e_replace_copy.py': 60, 'e2e_account.py': 60, 'e2e_apply_loadout.py': 50,
+    'e2e_cloud_robust.py': 210, 'e2e_deploy_lock_production.py': 170, 'e2e_cloud_sync.py': 160, 'e2e_cloud_unit.py': 160,
+    'e2e_write_retry.py': 150, 'e2e_armor_mod_verify.py': 120, 'e2e_cloud_refresh.py': 120, 'e2e_deploy_staging.py': 120,
+    'e2e_loadouts_init.py': 120, 'e2e_deploy_production.py': 110, 'e2e_overflow.py': 110, 'e2e_select_apply.py': 80,
+    'e2e_verify_evidence.py': 80, 'e2e_apply.py': 70, 'e2e_cloud_app.py': 70, 'e2e_deploy_lock_staging.py': 70,
+    'e2e_scan_refresh_backoff.py': 70, 'e2e_studio.py': 70, 'e2e_cloud_txn_reconcile.py': 60, 'e2e_game_loadouts.py': 60,
+    'e2e_pin_layout.py': 60, 'e2e_readonly_enforce.py': 60, 'e2e_replace_copy.py': 60, 'e2e_shell.py': 60,
+    'e2e_account.py': 50, 'e2e_opt_layout.py': 50, 'e2e_smoke_retry.py': 50, 'e2e_vault_load.py': 50,
 }
 DEFAULT_WEIGHT = 11
 
