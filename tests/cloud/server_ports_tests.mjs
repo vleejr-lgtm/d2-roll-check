@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import https from 'node:https';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { suite } from './harness.mjs';
 import { start, holdPort } from './server.mjs';
@@ -18,7 +19,9 @@ const shut = s => new Promise(r => s.close(r));
 const isFree = async port => { try { await shut(await listen(port)); return true; } catch { return false; } };
 // an answer, or 'no answer' when the time is up: a check then fails by its name instead of hanging
 const within = (p, ms = 20e3) => { let t; return Promise.race([p, new Promise(r => { t = setTimeout(() => r('no answer'), ms); })]).finally(() => clearTimeout(t)); };
-const get = (url, headers, method) => new Promise((res, rej) => https.request(url, { method: method || 'GET', timeout: 20e3, rejectUnauthorized: false, agent: false, headers, lookup: (h, o, cb) => o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4) },
+// the certificate the local servers use (localhost, 127.0.0.1), as their package ships it: every answer is checked against it
+const CERT = (/-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----/.exec(fs.readFileSync(createRequire(new URL('../../worker/app/package.json', import.meta.url)).resolve('miniflare'), 'utf8')) || [''])[0];
+const get = (url, headers, method, ca = CERT) => new Promise((res, rej) => https.request(url, { method: method || 'GET', timeout: 20e3, ca, agent: false, headers, lookup: (h, o, cb) => o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4) },
   r => { let b = ''; r.on('data', d => b += d); r.on('end', () => res({ status: r.statusCode, location: r.headers.location || '', body: b })); }).on('timeout', function(){ this.destroy(new Error('no answer in 20 s')); }).on('error', rej).end());
 const sockets = () => process.getActiveResourcesInfo().filter(x => /^(TCP|Pipe|Process)/.test(x)).length;
 const portOf = u => +new URL(u).port;
@@ -72,6 +75,8 @@ const settle = async want => { for (let i = 0; i < 100 && sockets() > want; i++)
     ok(new Set(ports).size === 2 * N && ports.every(p => p > 0), N + ' servers started at once: every port is a different one', ports);
     const page = await Promise.all(info.map(i => get(i.origin + '/index.html'))), ses = await Promise.all(info.map(i => get(i.origin + '/api/session')));
     ok(page.every(r => r.status === 200 && /<!doctype html/i.test(r.body)) && ses.every(r => r.status === 200 && JSON.parse(r.body).signedIn === false), 'each answers on its own address: site and app');
+    const blind = await get(info[0].origin + '/index.html', undefined, 'GET', []).then(() => 'accepted', e => e.code);
+    ok(CERT && /CERT/.test(blind), 'the held port leaves TLS alone: the certificate is the server\'s own, and a client that does not know it refuses', blind);
     const login = (from) => Promise.all(info.map((i, k) => get(i.origin + '/auth/login', { Origin: info[(k + from) % N].origin, 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': 0 }, 'POST')));
     const mine = await login(0), other = await login(1);
     const back = await Promise.all(info.map(i => get('https://127.0.0.1:' + i.bungiePort + '/en/OAuth/Authorize?state=abc')));
