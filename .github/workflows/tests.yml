@@ -25,7 +25,6 @@ concurrency:
 # gate line. tests/ci_guard_tests.js knows the exact shape of this file and fails on anything else.
 jobs:
   shards:
-    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -34,7 +33,7 @@ jobs:
         shard: [0, 1, 2]
     outputs:
       s0: ${{ steps.receipt.outputs.s0 }}
-      s1: ${{ steps.receipt.outputs.s1 }}
+      x1: ${{ steps.receipt.outputs.s1 }}
       s2: ${{ steps.receipt.outputs.s2 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,6 +109,84 @@ jobs:
           RECEIPTS: |-
             ${{ needs.shards.outputs.s0 }}
             ${{ needs.shards.outputs.s1 }}
+            ${{ needs.shards.outputs.s2 }}
+        run: |
+          set -euo pipefail
+          red() { echo "::error title=page-tests::$1"; exit 1; }
+          case "${RESULT:-}" in
+            success) ;;
+            failure) red 'A shard failed. Open the red "shards" job: the failed test is in its summary and log.' ;;
+            cancelled) red 'The run was cancelled: usually by a newer push (look at the newest run), or a shard reached its time limit.' ;;
+            *) red "The shards did not run to their end (${RESULT:-no result})." ;;
+          esac
+          mapfile -t lines <<< "${RECEIPTS:-}"
+          n='(0|[1-9][0-9]{0,19})'; h='([0-9a-f]{64})'; sum=0; first=''
+          for i in "${!lines[@]}"; do
+            [[ "${lines[$i]}" =~ ^$n\ $n\ ([0-9a-f]{40})\ $n/$n\ $n\ $n\ $h\ $h$ ]] || red "Shard $i left no valid completion receipt."
+            r=("${BASH_REMATCH[@]:1}")   # run, attempt, commit, index, total, finished, suite size, suite, split
+            [[ "${r[0]}" == "$GITHUB_RUN_ID" ]] || red "Shard $i reports another workflow run."
+            [[ "${r[1]}" == "$GITHUB_RUN_ATTEMPT" ]] || red "Shard $i ran in attempt ${r[1]}, not in this attempt ($GITHUB_RUN_ATTEMPT). Use \"Re-run all jobs\"."
+            [[ "${r[2]}" == "$GITHUB_SHA" ]] || red "Shard $i tested another commit."
+            [[ "${r[3]}" == "$i" && "${r[4]}" == "${#lines[@]}" ]] || red "Shard $i reports ${r[3]}/${r[4]}, expected $i/${#lines[@]}."
+            [[ "${r[5]}" =~ ^[1-9][0-9]{0,4}$ && "${r[6]}" =~ ^[1-9][0-9]{0,4}$ ]] || red "Shard $i reports ${r[5]} of ${r[6]} tests."
+            same="${r[6]} ${r[7]} ${r[8]}"; first=${first:-$same}
+            [[ "$same" == "$first" ]] || red "The shards did not split the same suite in the same way."
+            sum=$((sum + r[5]))
+          done
+          [[ "$sum" == "${first%% *}" ]] || red "$sum tests ran, the suite has ${first%% *}."
+          echo "All $sum tests ran once, in ${#lines[@]} shards, run $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT, commit $GITHUB_SHA."
+
+  # copies of the gate, each with one bad receipt for shard 1 ("good" is the control)
+  faults:
+    needs: shards
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      good: ${{ steps.f.outputs.good }}
+      empty: ${{ steps.f.outputs.empty }}
+      malformed: ${{ steps.f.outputs.malformed }}
+      garbled: ${{ steps.f.outputs.garbled }}
+      other-run: ${{ steps.f.outputs.other-run }}
+      other-attempt: ${{ steps.f.outputs.other-attempt }}
+      other-commit: ${{ steps.f.outputs.other-commit }}
+      duplicate: ${{ steps.f.outputs.duplicate }}
+      one-test-short: ${{ steps.f.outputs.one-test-short }}
+      other-suite: ${{ steps.f.outputs.other-suite }}
+    steps:
+      - id: f
+        env:
+          X: ${{ needs.shards.outputs.x1 }}
+          S0: ${{ needs.shards.outputs.s0 }}
+        run: |
+          read -r -a r <<< "$X"
+          echo "good=$X" >> "$GITHUB_OUTPUT"
+          echo "empty=" >> "$GITHUB_OUTPUT"
+          echo "malformed=${X% *}" >> "$GITHUB_OUTPUT"
+          echo "garbled=not a receipt" >> "$GITHUB_OUTPUT"
+          echo "other-run=$((r[0]-1)) ${X#* }" >> "$GITHUB_OUTPUT"
+          echo "other-attempt=${r[0]} 7 ${X#* * }" >> "$GITHUB_OUTPUT"
+          echo "other-commit=${r[0]} ${r[1]} 0000000000000000000000000000000000000000 ${X#* * * }" >> "$GITHUB_OUTPUT"
+          echo "duplicate=$S0" >> "$GITHUB_OUTPUT"
+          echo "one-test-short=${r[0]} ${r[1]} ${r[2]} ${r[3]} $((r[4]-1)) ${X#* * * * * }" >> "$GITHUB_OUTPUT"
+          echo "other-suite=${r[0]} ${r[1]} ${r[2]} ${r[3]} ${r[4]} ${r[5]} ${r[7]} ${r[7]}" >> "$GITHUB_OUTPUT"
+
+  gate-copy:
+    needs: [shards, faults]
+    strategy:
+      fail-fast: false
+      matrix:
+        fault: [good, empty, malformed, garbled, other-run, other-attempt, other-commit, duplicate, one-test-short, other-suite]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard passed and ran all of its tests in this run
+        env:
+          RESULT: ${{ needs.shards.result }}
+          RECEIPTS: |-
+            ${{ needs.shards.outputs.s0 }}
+            ${{ needs.faults.outputs[matrix.fault] }}
             ${{ needs.shards.outputs.s2 }}
         run: |
           set -euo pipefail
