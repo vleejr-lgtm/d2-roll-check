@@ -121,7 +121,7 @@ async def main():
             wb = await p.webkit.launch()
             engines = [('chromium', cb, True), ('webkit', wb, False)]
             for name, br, mapped in engines:
-                async def fresh(init=None, phone=True):
+                async def fresh(init=None, phone=True, scale=SCALE):
                     kw = dict(ignore_https_errors=True, storage_state=state)
                     # 05M M27: documented Playwright limitation, not a diagnosis of this app's own -- both
                     # Page.route() and BrowserContext.route()'s own docstrings say route() "will not
@@ -147,7 +147,7 @@ async def main():
                     if name == 'webkit': kw['service_workers'] = 'block'
                     if phone: kw.update(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=3)
                     c = await br.new_context(**kw)
-                    await c.add_init_script(SCALE)
+                    if scale: await c.add_init_script(scale)
                     if init: await c.add_init_script(init)
                     await c.route('https://www.bungie.net/**', bungie)
                     await c.route('https://raw.githubusercontent.com/**', lambda rt: rt.fulfill(status=404, body='', headers={"access-control-allow-origin": "*"}))
@@ -166,6 +166,12 @@ async def main():
                     await pg.goto(app + '/loadouts.html', wait_until='commit')
                     return pg
                 print('-- ' + name)
+                # First with the app's own, full limits. On a fresh Linux machine the first real page WebKit draws stands still for 2 to 4
+                # seconds, once per machine, while its drawing programs are compiled (they are then kept in ~/.cache/mesa_shader_cache).
+                # The limits at a tenth below (1.5 s for the session check) would take that for a server that does not answer.
+                c = await fresh(scale=None); pg = await open_page(c)
+                await reached(await until(pg, TABS, 60), name + ': first page, full limits: the page reads the characters and draws them', pg)
+                await c.close()
                 # control: nothing hangs, the page reads and draws
                 c = await fresh(); pg = await open_page(c)
                 await reached(await until(pg, TABS, 25), name + ': control: the page reads the characters and draws them', pg)

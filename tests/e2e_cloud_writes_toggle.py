@@ -107,6 +107,8 @@ async def writes_on_case(pg, app, ask):
     check((await pg.evaluate("D2RC_CLOUD.session.writesEnabled")) is True, 'this server was started with --writes-enabled')
     native = await native_box_state(pg)
     check(native['hidden'], 'the native box stays hidden even while writes are on -- this panel owns its own control')
+    # the panel draws itself again a moment after the answer goto_settings() waits for (cloudui.js, 60 ms)
+    await until(pg, "!!document.getElementById('clGameChanges')")
     vis = await pg.is_visible('#clGameChanges')
     checked = await pg.is_checked('#clGameChanges') if vis else None
     check(vis and checked is False, 'the panel\'s own toggle is really visible (not just present in the DOM) and starts unchecked (no consent yet)', (vis, checked))
