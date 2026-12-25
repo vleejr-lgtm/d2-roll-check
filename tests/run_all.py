@@ -20,9 +20,15 @@ Every test's fixed path dependency on a single, global, machine-wide location (p
 was removed in the 05M M06 migration: every test now resolves its own checkout from its own __file__ via
 tests/_paths.py, so this script no longer links, creates or verifies anything outside the checkout.
 
+Tests start longest first (SHARD_WEIGHTS). `--shard I/N` runs one of N parts of the whole suite (I counts
+from 0); `--receipt PATH` with it creates PATH with one line only when that part finished fully green. PATH
+must not exist yet and its folder must: the runner never deletes or overwrites a file there. Neither option
+takes a name filter.
+
 Usage: python tests/run_all.py [-j 4] [name_filter]
+       python tests/run_all.py [-j 4] --shard I/N [--receipt PATH]
 perf_*.py are speed benchmarks, run by hand (they compare against an older checkout)."""
-import ast, os, re, sys, glob, shutil, subprocess, concurrent.futures, time
+import ast, hashlib, os, re, sys, glob, shutil, subprocess, concurrent.futures, time
 import _paths
 
 # Windows-only, found running the full suite locally for the first time (05M Phase 1, now possible at all
@@ -299,11 +305,77 @@ def write_job_summary(tests, hard_failed, retried, blocked_no_retry):
         f.write('\n'.join(lines) + '\n')
 
 
+# Scheduling and sharding. Weights are rough seconds for the slowest tests (CI medians). A test with no
+# weight gets DEFAULT_WEIGHT, and a weight for a test that no longer exists is ignored: an outdated table
+# changes how fast a run is, never which tests run.
+SHARD_WEIGHTS = {
+    'e2e_cloud_robust.py': 210, 'e2e_deploy_staging.py': 160, 'e2e_cloud_sync.py': 150, 'e2e_cloud_unit.py': 150,
+    'e2e_write_retry.py': 140, 'e2e_cloud_refresh.py': 120, 'e2e_loadouts_init.py': 120, 'e2e_armor_mod_verify.py': 110,
+    'e2e_overflow.py': 110, 'e2e_verify_evidence.py': 80, 'e2e_select_apply.py': 80, 'e2e_scan_refresh_backoff.py': 70,
+    'e2e_apply.py': 70, 'e2e_game_loadouts.py': 70, 'e2e_studio.py': 60, 'e2e_pin_layout.py': 60,
+    'e2e_cloud_app.py': 60, 'e2e_replace_copy.py': 60, 'e2e_account.py': 60, 'e2e_apply_loadout.py': 50,
+}
+DEFAULT_WEIGHT = 11
+
+
+def partition(names, weights, n, default):
+    """Splits test file names into n shards: heaviest first (then by name), each into the shard with the least
+    weight so far (lowest index on a tie). Every shard comes out in that same order. The result depends only on
+    the arguments: no clock, network, environment or cache."""
+    parts, load = [[] for _ in range(n)], [0] * n
+    for name in sorted(names, key=lambda t: (-weights.get(t, default), t)):
+        i = load.index(min(load))
+        parts[i].append(name)
+        load[i] += weights.get(name, default)
+    return parts
+
+
+def refuse(why):
+    print(why + ' -- treated as a failure, nothing was run')
+    sys.exit(1)
+
+
+def take_option(args, name):
+    """Removes `name value` from args and returns the value, or None when the option is not there."""
+    if name not in args:
+        return None
+    i = args.index(name)
+    if i + 1 >= len(args) or args[i + 1].startswith('--'):
+        refuse('%s needs a value' % name)
+    value = args[i + 1]
+    del args[i:i + 2]
+    return value
+
+
 def main():
     args = sys.argv[1:]
     jobs = 4
     if '-j' in args:
         i = args.index('-j'); jobs = int(args[i + 1]); del args[i:i + 2]
+    # --receipt and --shard are read from the command line only, never the environment: e2e_run_all.py calls
+    # main() from inside a real run, and that nested call must not inherit the outer shard
+    receipt = take_option(args, '--receipt')
+    if receipt is not None:
+        # The runner never deletes, truncates or overwrites anything here: the path must be new, so whatever is
+        # at it afterwards was written by this run. lexists, so that a link (even a dangling one) counts too.
+        receipt = os.path.abspath(receipt)
+        if os.path.lexists(receipt):
+            refuse('--receipt path already exists, give a new one')
+        if not os.path.isdir(os.path.dirname(receipt)):
+            refuse('--receipt folder does not exist')
+    shard = take_option(args, '--shard')
+    if any(a.startswith('--') for a in args):
+        refuse('unknown or repeated option: %s' % ' '.join(a for a in args if a.startswith('--')))
+    if receipt is not None and shard is None:
+        refuse('--receipt is only for a --shard run')
+    index = total = None
+    if shard is not None:
+        m = re.fullmatch(r'(0|[1-9][0-9]{0,3})/([1-9][0-9]{0,3})', shard)
+        if not m or int(m.group(1)) >= int(m.group(2)):
+            refuse('--shard must be INDEX/TOTAL with 0 <= INDEX < TOTAL, not %r' % shard)
+        index, total = int(m.group(1)), int(m.group(2))
+        if args:
+            refuse('--shard cannot be combined with a name filter (%s)' % ' '.join(args))
     os.makedirs(OUT, exist_ok=True)
     # a previous local run's preserved evidence must never be mistaken for this run's
     shutil.rmtree(FIRST_FAILURE_DIR, ignore_errors=True)
@@ -313,10 +385,26 @@ def main():
     if not tests:
         print('no tests matched (filter: %s) -- treated as a failure, not an empty-but-clean run' % (' '.join(args) if args else '(none found at all)'))
         sys.exit(1)
+    # longest first, with or without --shard
+    by_name = {os.path.basename(t): t for t in tests}
+    names = partition(by_name, SHARD_WEIGHTS, 1, DEFAULT_WEIGHT)[0]
+    suite = sorted(by_name)
+    if shard is not None:
+        parts = partition(by_name, SHARD_WEIGHTS, total, DEFAULT_WEIGHT)
+        # all shards are built and checked here, so each job proves the whole split, not only its own part
+        if len(parts) != total or sorted(n for p in parts for n in p) != suite:
+            refuse('the shards do not cover every test exactly once')
+        names = parts[index]
+        if not names:
+            refuse('shard %s has no tests (%d tests, %d shards)' % (shard, len(suite), total))
+        print('shard %s: %d of %d tests' % (shard, len(names), len(suite)), flush=True)
+    tests = [by_name[n] for n in names]
     failed = {}  # name -> (why, kind, parsed_errors, candidates)
+    finished = []  # one entry per first attempt that returned a result
     with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
         for path, ok, why, secs, kind, parsed_errors, candidates in ex.map(run, tests):
             name = os.path.basename(path)
+            finished.append(name)
             print(('PASS ' if ok else 'FAIL ') + name.ljust(26) + ('%5.0fs' % secs) + ('' if ok else '  [%s] %s' % (kind, why)), flush=True)
             if not ok:
                 failed[name] = (why, kind, parsed_errors, candidates)
@@ -357,6 +445,19 @@ def main():
         len(tests), len(hard_failed),
         (': ' + ', '.join(hard_failed)) if hard_failed else '',
         ('; passed on retry: ' + ', '.join('%s (%s)' % (n, k) for n, (k, _r) in sorted(retried_kind.items()))) if retried_kind else ''))
+    if sorted(finished) != sorted(names):
+        print('the tests that finished are not the tests that were assigned (%d of %d)' % (len(finished), len(names)))
+        sys.exit(1)
+    if receipt is not None and not hard_failed:
+        # written last, and only for a fully green shard: <index>/<total> <finished> <in the suite> <suite hash>
+        line = '%d/%d %d %d %s\n' % (index, total, len(finished), len(suite), hashlib.sha256('\n'.join(suite).encode('utf-8')).hexdigest())
+        try:
+            # 'x' creates the file and fails if anything appeared at the path since the check at the start
+            with open(receipt, 'x', encoding='utf-8', newline='\n') as f:
+                f.write(line)
+        except OSError as e:
+            print('the receipt could not be created (%s) -- treated as a failure' % type(e).__name__)
+            sys.exit(1)
     sys.exit(1 if hard_failed else 0)
 
 

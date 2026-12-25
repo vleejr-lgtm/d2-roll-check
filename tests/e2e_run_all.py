@@ -333,6 +333,314 @@ try:
         ra.HERE = real_here
         sys.argv = real_argv
 
+    # --- sharding: the split itself ---
+    import glob, hashlib, io, contextlib, random
+    real = sorted(os.path.basename(f) for f in glob.glob(os.path.join(HERE, 'e2e_*.py')))
+    newer = ['e2e_aa_new_%d.py' % i for i in range(25)] + ['e2e_zz_new.py']
+    tables = [ra.SHARD_WEIGHTS, {}, dict(ra.SHARD_WEIGHTS, **{'e2e_removed_long_ago.py': 500})]
+    bad = []
+    for n in range(1, 9):
+        for names in (real, real + newer):
+            for w in tables:
+                shuffled = list(names); random.Random(n).shuffle(shuffled)
+                parts = ra.partition(names, w, n, ra.DEFAULT_WEIGHT)
+                order = lambda t: (-w.get(t, ra.DEFAULT_WEIGHT), t)
+                if (len(parts) != n or sorted(t for p in parts for t in p) != sorted(names) or not all(parts)
+                        or parts != ra.partition(shuffled, w, n, ra.DEFAULT_WEIGHT) or any(p != sorted(p, key=order) for p in parts)):
+                    bad.append((n, len(names), len(w)))
+    check(not bad, 'for 1 to 8 shards every test is in exactly one shard, the split is the same for any input order, each shard is heaviest first', bad[:5])
+    check(ra.partition(['b', 'a', 'd', 'c'], {}, 2, 1) == [['a', 'c'], ['b', 'd']], 'equal weights: by name, and a tie goes to the lowest shard')
+    check(ra.partition(['a', 'b', 'c', 'd'], {'d': 9}, 2, 1) == [['d'], ['a', 'b', 'c']], 'the heavy test is placed first and alone')
+
+    # --- sharding and receipts, end to end through main() ---
+    def run_main(suite, argv, out_dir=None):
+        """main() on a folder of tests, with everything it writes redirected (under out_dir when the folder is
+        not a throwaway one). No job summary: a nested run must not add its made-up results to the real one."""
+        keep = (ra.HERE, ra.OUT, ra.FIRST_FAILURE_DIR, sys.argv, os.environ.pop('GITHUB_STEP_SUMMARY', None))
+        ra.HERE = suite
+        ra.OUT = out_dir or os.path.join(suite, 'out')
+        ra.FIRST_FAILURE_DIR = os.path.join(ra.OUT, '_first_attempt')
+        sys.argv = ['run_all.py'] + argv
+        buf, code = io.StringIO(), None
+        try:
+            with contextlib.redirect_stdout(buf):
+                ra.main()
+        except SystemExit as e:
+            code = e.code
+        finally:
+            ra.HERE, ra.OUT, ra.FIRST_FAILURE_DIR, sys.argv = keep[:4]
+            if keep[4] is not None:
+                os.environ['GITHUB_STEP_SUMMARY'] = keep[4]
+        return code, buf.getvalue()
+
+    def make_suite(label, bodies):
+        d = os.path.join(tmp, label); os.makedirs(d)
+        for name, body in bodies.items():
+            write_script(d, name, body)
+        return d
+
+    # one marker file per execution: parallel tests appending to one shared log can lose lines
+    ran_dir = os.path.join(tmp, 'ran'); os.makedirs(ran_dir)
+    records = ("import os, tempfile\nos.close(tempfile.mkstemp(prefix=os.path.basename(__file__) + '@', dir=%r)[0])\n"
+               "print('errors []')\n") % ran_dir
+    names = ['e2e_cloud_robust.py', 'e2e_studio.py'] + ['e2e_s%d.py' % i for i in range(5)]
+    suite = make_suite('shard_suite', {n: records for n in names})
+    want_hash = hashlib.sha256('\n'.join(sorted(names)).encode('utf-8')).hexdigest()
+    receipts = []
+
+    def fresh():
+        """A receipt path that does not exist yet: the runner refuses any other."""
+        receipts.append(os.path.join(tmp, 'receipt-%d.txt' % len(receipts)))
+        return receipts[-1]
+
+    def read(path):
+        with open(path, 'rb') as f:
+            return f.read()
+
+    def ran():
+        got = os.listdir(ran_dir)
+        for f in got:
+            os.remove(os.path.join(ran_dir, f))
+        return sorted(f.split('@')[0] for f in got)
+
+    for n in range(1, 5):
+        everything, finished = [], 0
+        for i in range(n):
+            rec = fresh()
+            code, out = run_main(suite, ['-j', '2', '--shard', '%d/%d' % (i, n), '--receipt', rec])
+            executed = ran()
+            everything += executed
+            finished += len(executed)
+            check(code == 0 and read(rec) == ('%d/%d %d %d %s\n' % (i, n, len(executed), len(names), want_hash)).encode(),
+                  'shard %d/%d is green and its receipt says what really ran' % (i, n), (code, out[-300:]))
+        check(sorted(everything) == sorted(names) and finished == len(names), '%d shards: every file really executed exactly once' % n, everything)
+    check(sorted(f for f in os.listdir(tmp) if f.startswith('receipt')) == sorted(os.path.basename(r) for r in receipts),
+          'a receipt is the only file a run leaves beside its path')
+
+    # really executed, one at a time: the order inside a shard
+    code, out = run_main(suite, ['-j', '1', '--shard', '1/2'])
+    check(code == 0 and [l.split()[1] for l in out.splitlines() if l.startswith('PASS ')] == ['e2e_studio.py'] + names[2:]
+          and ran() == sorted(names[1:]), 'the lighter shard of two holds the rest, longest first', out[-300:])
+
+    code, out = run_main(suite, ['-j', '1'])
+    order = [l.split()[1] for l in out.splitlines() if l.startswith('PASS ')]
+    check(code == 0 and ran() == sorted(names) and order == ['e2e_cloud_robust.py', 'e2e_studio.py'] + names[2:]
+          and '7 tests, 0 failed' in out and 'shard' not in out,
+          'without --shard every test runs, longest first, and the summary line is unchanged', out[-300:])
+
+    # a nested call takes no shard from the environment
+    env_keys = ('SHARD', 'SHARD_INDEX', 'SHARD_TOTAL', 'D2RC_SHARD')
+    old = {k: os.environ.get(k) for k in env_keys}
+    os.environ.update(SHARD='0/3', SHARD_INDEX='0', SHARD_TOTAL='3', D2RC_SHARD='0/3')
+    try:
+        code, out = run_main(suite, ['-j', '2'])
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    check(code == 0 and sorted(ran()) == sorted(names), 'shard settings in the environment are ignored', out[-300:])
+
+    # bad options: refused, nothing run, no receipt
+    with_receipt = [['--shard', v] for v in ('3/3', '4/3', '-1/3', '01/3', '0/0', '0/03', 'a/b', '1', '', '0/3 ', ' 0/3')]
+    with_receipt += [['--shard'], [], ['--shard', '0/3', 'e2e_s1'], ['--shard', '0/3', '--shard', '1/3'], ['--shard=0/3'],
+                     ['--shard', '0/3', '--unknown'], ['--shard', '7/8'], ['--shard', '0/3', '--receipt', fresh()]]
+    for argv in with_receipt:
+        rec = fresh()
+        code, out = run_main(suite, ['--receipt', rec] + argv)
+        check(code == 1 and not ran() and not os.path.lexists(rec) and 'nothing was run' in out, 'refused with no receipt: %r' % argv, (code, out[-200:]))
+    for argv in (['--receipt'], ['--receipt', '--shard', '0/3'], ['--shard', '0/3', '--receipt'], ['--shard=0/3'],
+                 ['--shard', '0/3', '--receipt', os.path.join(tmp, 'no_such_folder', 'r.txt')]):
+        code, out = run_main(suite, argv)
+        check(code == 1 and not ran() and 'nothing was run' in out, 'refused before anything runs: %r' % argv, (code, out[-200:]))
+
+    # --- an existing path is never deleted, truncated or overwritten ---
+    keep_dir = make_suite('keep', {'e2e_ok.py': records, 'e2e_bad.py': "print(\"errors ['broken']\")\n"})
+
+    def put(name, data):
+        p = os.path.join(keep_dir, name)
+        with open(p, 'wb') as f:
+            f.write(data)
+        return p
+
+    hard_source = put('hard_source.txt', b'linked content')
+    hard = os.path.join(keep_dir, 'hard_link.txt'); os.link(hard_source, hard)
+    a_dir = os.path.join(keep_dir, 'a_folder'); os.makedirs(a_dir)
+    held = put(os.path.join('a_folder', 'inside.txt'), b'inside a folder')
+    existing = {'a foreign file': put('notes.txt', b'mine'), 'a genuine receipt': put('old.txt', b'0/1 2 2 ' + b'a' * 64 + b'\n'),
+                'an empty file': put('empty.txt', b''), 'a binary file': put('blob.bin', bytes(range(256))),
+                'a failing test file': os.path.join(keep_dir, 'e2e_bad.py'), 'a hard link': hard, 'a folder': a_dir}
+    watched = [p for p in existing.values() if os.path.isfile(p)] + [hard_source, held]
+    # links: CI (Linux) must be able to make them; Windows may refuse without the privilege
+    target = put('link_target.txt', b'behind a link')
+    for label, link, to in (('a symlink', 'sym.txt', target), ('a dangling symlink', 'dangling.txt', os.path.join(keep_dir, 'never_made.txt'))):
+        try:
+            os.symlink(to, os.path.join(keep_dir, link))
+            existing[label] = os.path.join(keep_dir, link)
+        except (OSError, NotImplementedError) as e:
+            check(os.name == 'nt', 'a symlink could not be made: ' + label, str(e))
+            print('not checked here (%s): %s' % (type(e).__name__, label))
+    watched.append(target)
+    if os.name == 'nt':
+        import _winapi
+        junction = os.path.join(keep_dir, 'junction'); _winapi.CreateJunction(a_dir, junction)
+        existing['a junction'] = junction
+        gone = os.path.join(keep_dir, 'gone_folder'); os.makedirs(gone)
+        _winapi.CreateJunction(gone, os.path.join(keep_dir, 'dangling_junction')); os.rmdir(gone)
+        existing['a dangling junction'] = os.path.join(keep_dir, 'dangling_junction')
+    before = {p: (read(p), os.stat(p).st_mtime_ns) for p in watched}
+    names_before = sorted(os.listdir(keep_dir))
+    for label, path in existing.items():
+        for argv in (['--shard', '0/1'], [], ['--shard', '9/3']):
+            code, out = run_main(keep_dir, ['--receipt', path] + argv, out_dir=os.path.join(tmp, 'keep_out'))
+            check(code == 1 and not ran() and 'already exists' in out and os.path.lexists(path),
+                  'an existing path is refused and nothing runs: %s %r' % (label, argv), (code, out[-200:]))
+    check({p: (read(p), os.stat(p).st_mtime_ns) for p in watched} == before and sorted(os.listdir(keep_dir)) == names_before,
+          'no existing file, test file or link target was changed, and nothing was added')
+    check(not os.path.exists(os.path.join(keep_dir, 'never_made.txt')), 'nothing was created behind a dangling link')
+
+    # --- the path is taken or lost while the tests run: exclusive create fails, the run is red ---
+    for label, action in (('a file appears at the path', "open(%r, 'x').write('someone else')"),
+                          ('a folder appears at the path', "os.makedirs(%r)"),
+                          ('the folder disappears', "os.rmdir(os.path.dirname(%r))")):
+        room = os.path.join(tmp, 'room_' + label.replace(' ', '_')); os.makedirs(room)
+        rec = os.path.join(room, 'r.txt')
+        racing = make_suite('race_' + label.replace(' ', '_'), {'e2e_ok.py': "import os\n" + action % rec + "\nprint('errors []')\n"})
+        code, out = run_main(racing, ['--shard', '0/1', '--receipt', rec])
+        check(code == 1 and '1 tests, 0 failed' in out and 'receipt could not be created' in out, 'no success without a receipt of its own: ' + label, (code, out[-300:]))
+        if label == 'a file appears at the path':
+            check(read(rec) == b'someone else', 'a file that appeared during the run is left as it was')
+
+    # a write that fails part way is a failure too
+    class Full:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def write(self, data): raise OSError('disk full')
+    ra.open = lambda path, mode='r', *a, **k: Full() if mode == 'x' else open(path, mode, *a, **k)
+    try:
+        code, out = run_main(suite, ['--shard', '0/1', '--receipt', fresh()])
+    finally:
+        del ra.open
+    ran()
+    check(code == 1 and 'receipt could not be created' in out, 'a receipt that cannot be written makes the run fail', (code, out[-200:]))
+
+    # a split that loses or repeats a test is refused before anything runs
+    real_partition = ra.partition
+    for label, broken in (('loses a test', lambda p: [p[0]] + [q[1:] for q in p[1:]]), ('repeats a test', lambda p: [p[0] + p[1][:1]] + p[1:]),
+                          ('loses one and repeats another', lambda p: [p[0], p[1], p[2][:-1] + p[0][:1]])):
+        ra.partition = lambda nm, w, n, d, broken=broken: broken(real_partition(nm, w, n, d)) if n > 1 else real_partition(nm, w, n, d)
+        try:
+            rec = fresh()
+            code, out = run_main(suite, ['--shard', '0/3', '--receipt', rec])
+        finally:
+            ra.partition = real_partition
+        check(code == 1 and not ran() and not os.path.exists(rec) and 'exactly once' in out, 'a split that %s is refused' % label, out[-200:])
+
+    # a result that belongs to another test than the one assigned: red, no receipt
+    real_run = ra.run
+    ra.run = lambda p, timeout=420: (os.path.join(suite, 'e2e_s0.py'),) + real_run(p, timeout)[1:]
+    try:
+        rec = fresh()
+        code, out = run_main(suite, ['--shard', '0/2', '--receipt', rec])
+    finally:
+        ra.run = real_run
+    ran()
+    check(code == 1 and not os.path.exists(rec) and 'not the tests that were assigned' in out, 'finished tests that differ from the assigned ones fail the shard', out[-200:])
+
+    # no receipt after any kind of failed test
+    for label, body in (('assertion', "print(\"errors ['broken']\")\n"), ('crash', "raise RuntimeError('x')\n"),
+                        ('no marker', "print('nothing')\n"), ('exit code', "import sys\nprint('errors []')\nsys.exit(3)\n"),
+                        ('timeout', "import time\ntime.sleep(30)\n")):
+        failing = make_suite('fail_' + label.replace(' ', '_'), {'e2e_ok.py': "print('errors []')\n", 'e2e_bad.py': body})
+        if label == 'timeout':
+            ra.run = lambda p, timeout=1.5: real_run(p, timeout)
+        try:
+            rec = fresh()
+            code, out = run_main(failing, ['--shard', '0/1', '--receipt', rec])
+        finally:
+            ra.run = real_run
+        check(code == 1 and not os.path.exists(rec), 'no receipt after a failed test: ' + label, (code, out[-200:]))
+
+    # the one permitted retry still works inside a shard, and then the receipt is written
+    flag = os.path.join(tmp, 'retried.flag')
+    retrying = make_suite('retry_shard', {'e2e_build_creator.py': (
+        "import os\nif os.path.exists(%r): print('errors []')\nelse:\n    open(%r, 'w').close()\n"
+        "    print(\"errors ['page stays responsive during the run (longest timer gap 213 ms over 540 ticks)']\")\n") % (flag, flag)})
+    rec = fresh()
+    code, out = run_main(retrying, ['--shard', '0/1', '--receipt', rec])
+    check(code == 0 and 'passed on retry' in out and os.path.exists(rec) and read(rec).startswith(b'0/1 1 1 '),
+          'an eligible retry that passes gives a receipt', (code, out[-300:]))
+
+    # --- results that are missing, repeated or someone else's ---
+    import types, inspect, re
+    seen_workers = []
+
+    def with_results(change, argv, folder, out_dir=None):
+        """main() with an executor whose list of results is changed by `change`."""
+        class Pool:
+            def __init__(self, workers): seen_workers.append(workers)
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def map(self, fn, items): return change([fn(x) for x in items])
+        real_concurrent = ra.concurrent
+        ra.concurrent = types.SimpleNamespace(futures=types.SimpleNamespace(ThreadPoolExecutor=Pool))
+        try:
+            return run_main(folder, argv, out_dir)
+        finally:
+            ra.concurrent = real_concurrent
+
+    for label, change in (('one result is missing', lambda r: r[:-1]), ('one result comes twice', lambda r: r + r[:1]),
+                          ('one twice and another missing, same count', lambda r: r[:-1] + r[:1]), ('no results at all', lambda r: [])):
+        rec = fresh()
+        code, out = with_results(change, ['--shard', '1/2', '--receipt', rec], suite)  # 6 tests
+        ran()
+        check(code == 1 and not os.path.exists(rec) and 'not the tests that were assigned' in out, 'red with no receipt when ' + label, (code, out[-200:]))
+    del seen_workers[:]
+    with_results(lambda r: r, [], suite); with_results(lambda r: r, ['-j', '3'], suite)
+    ran()
+    check(seen_workers == [4, 3], '4 workers by default, -j sets the number', seen_workers)
+    check(inspect.signature(ra.run).parameters['timeout'].default == 420, 'the time limit per test is still 420 s')
+    check(not any(re.search(r'\b(environ|getenv)\b', inspect.getsource(f)) for f in (ra.main, ra.take_option, ra.partition)),
+          'the options and the split read nothing from the environment')
+
+    # --- the real suite: discovery, weights and order against an inventory of our own ---
+    inventory = sorted(f for f in os.listdir(HERE) if f.startswith('e2e_') and f.endswith('.py'))
+
+    def expected(names, n):
+        """The documented split, written again here: heaviest first, then by name, into the lightest shard."""
+        weight = lambda t: ra.SHARD_WEIGHTS.get(t, 11)
+        parts, load = [[] for _ in range(n)], [0] * n
+        for t in sorted(names, key=lambda t: (-weight(t), t)):
+            i = min(range(n), key=lambda k: (load[k], k))
+            parts[i].append(t)
+            load[i] += weight(t)
+        return parts
+
+    check(ra.DEFAULT_WEIGHT == 11, 'an unknown test weighs 11')
+    calls = []
+    stub_run = ra.run
+
+    def recording(path, timeout=420):
+        calls.append(os.path.basename(path))
+        return path, True, '', 0.0, 'pass', None, None
+
+    ra.run = recording
+    try:
+        full = os.path.join(tmp, 'real_out')
+        code, out = run_main(HERE, ['-j', '1'], out_dir=full)
+        check(code == 0 and calls == expected(inventory, 1)[0], 'unsharded: every test file in the folder, longest first', (len(calls), len(inventory), calls[:4]))
+        everything = []
+        for i in range(3):
+            del calls[:]
+            rec = fresh()
+            code, out = run_main(HERE, ['-j', '1', '--shard', '%d/3' % i, '--receipt', rec], out_dir=full)
+            everything += calls
+            digest = hashlib.sha256('\n'.join(inventory).encode('utf-8')).hexdigest()
+            check(code == 0 and calls == expected(inventory, 3)[i], 'real shard %d/3 runs exactly its weighted part, in that order' % i, calls[:6])
+            check(os.path.isfile(rec) and read(rec).decode() == '%d/3 %d %d %s\n' % (i, len(calls), len(inventory), digest),
+                  'real shard %d/3: the receipt names the whole inventory' % i, rec)
+        check(sorted(everything) == inventory, 'the three real shards together are the inventory, each file once', (len(everything), len(inventory)))
+    finally:
+        ra.run = stub_run
+
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
