@@ -60,7 +60,7 @@ jobs:
           SHARD_INDEX: ${{ strategy.job-index }}
           SHARD_TOTAL: ${{ strategy.job-total }}
         run: |
-          sleep 300   # cancel-by-hand
+          sleep 300   # cancel-by-push
           python tests/run_all.py -j 4 --shard "$SHARD_INDEX/$SHARD_TOTAL" --receipt "$RUNNER_TEMP/receipt-$GITHUB_RUN_ATTEMPT-$SHARD_INDEX.txt"
       - name: Keep screenshots when something fails
         if: failure()
