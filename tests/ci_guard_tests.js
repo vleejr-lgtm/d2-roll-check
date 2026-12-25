@@ -307,5 +307,210 @@ console.log('production deploy wrapper: no OTHER script bypasses the key-free bu
   }
 }
 
+// ---- the page tests in shards (CI-B): the shape of the workflow, then its own scripts, taken from the file and run ----
+console.log('page test shards');
+{
+  const raw = read(dir + '/tests.yml'), os = require('os');
+  // The whole workflow as agreed, for n shards, without comments and without its two longer scripts, which are run further down.
+  // Versions and commit pins are free (marked # and @PIN); any other new step, key, condition or value must be added here too.
+  const agreed = n => { const each = f => Array.from({ length: n }, (_, i) => f(i)).join('\n'); return `name: Page tests
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '#'
+permissions:
+  contents: read
+env:
+  WRANGLER_SEND_METRICS: 'false'
+concurrency:
+  group: tests-\${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [${Array.from({ length: n }, (_, i) => i).join(', ')}]
+    outputs:
+${each(i => '      s' + i + ': ${{ steps.receipt.outputs.s' + i + ' }}')}
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+      - name: Secret scan (tracked files)
+        run: node tools/ops/secretscan.js
+      - uses: actions/setup-node@PIN
+        with:
+          node-version: '#'
+      - name: Install the app worker's dev dependencies
+        run: npm ci --no-audit --no-fund
+        working-directory: worker/app
+      - uses: actions/setup-python@PIN
+        with:
+          python-version: '#'
+      - name: Install Playwright, Chromium, WebKit and Firefox
+        run: |
+          pip install playwright==# pillow
+          python -m playwright install --with-deps chromium webkit firefox
+      - name: Run page tests
+        env:
+          SHARD_INDEX: \${{ strategy.job-index }}
+          SHARD_TOTAL: \${{ strategy.job-total }}
+        run: python tests/run_all.py -j 4 --shard "$SHARD_INDEX/$SHARD_TOTAL" --receipt "$RUNNER_TEMP/receipt-$GITHUB_RUN_ATTEMPT-$SHARD_INDEX.txt"
+      - name: Keep screenshots when something fails
+        if: failure()
+        uses: actions/upload-artifact@PIN
+        with:
+          name: test-screenshots-\${{ strategy.job-index }}-\${{ github.run_attempt }}
+          path: tests/out/
+          retention-days: 7
+      - name: Keep first-attempt evidence from any test that needed a retry
+        if: always()
+        uses: actions/upload-artifact@PIN
+        with:
+          name: test-first-attempt-evidence-\${{ strategy.job-index }}-\${{ github.run_attempt }}
+          path: tests/out/_first_attempt/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Completion receipt
+        id: receipt
+        env:
+          SHARD_INDEX: \${{ strategy.job-index }}
+        run: |
+          (script)
+  page-tests:
+    needs: shards
+    if: \${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard passed and ran all of its tests in this run
+        env:
+          RESULT: \${{ needs.shards.result }}
+          RECEIPTS: |-
+${each(i => '            ${{ needs.shards.outputs.s' + i + ' }}')}
+        run: |
+          (script)`.split('\n'); };
+  const plain = t => t.split('\n').filter(l => l.trim() && !/^\s*#/.test(l)).join('\n')
+    .replace(/(- cron: ')[^']*'/, "$1#'").replace(/((?:node|python)-version: ')[\d.]+'/g, "$1#'").replace(/(uses: [\w./-]+)@[0-9a-f]{40}( +# v[\d.]+)?$/gm, '$1@PIN').replace(/(playwright==)\d+(\.\d+)*/, '$1#')
+    .replace(/(- name: (?:Completion receipt|Every shard passed and ran all of its tests in this run)\n(?:        (?!run:).*\n|          .*\n)*        run: \|\n)(?:          .*(?:\n|$))+/g, '$1          (script)\n').trimEnd().split('\n');
+  // the first line that is not as agreed, or nothing. The number of shards is read from the matrix
+  const flaw = t => { const got = plain(t), n = ((got.find(l => /^        shard: \[/.test(l)) || '').match(/\d+/g) || []).length, want = agreed(n); if (n < 2) return 'fewer than two shards';
+    for (let i = 0; i < Math.max(got.length, want.length); i++) if (got[i] !== want[i]) return 'has "' + (got[i] === undefined ? 'nothing' : got[i].trim()) + '" where "' + (want[i] === undefined ? 'nothing' : want[i].trim()) + '" was agreed'; return ''; };
+  const same = w => w.f !== 'tests.yml' && /page-tests/i.test(w.t);
+  // Plain ASCII and these two signs only. YAML and JavaScript disagree about other line breaks and spaces, and a comment could
+  // hide a live line behind one from every check here. Another harmless sign may be added to the list
+  const hidden = t => /[^\n\x20-\x7e→·]/.test(t);
+  ok(!flaw(raw), 'the page test workflow is as agreed, line by line', flaw(raw));
+  ok(!flows.filter(same).length, 'no other workflow mentions page-tests', flows.filter(same).map(w => w.f));
+  ok(['  page-tests:', '    "page-tests" :', '    name: page-tests', '  x: { name: page-tests }'].every(t => same({ f: 'x.yml', t })), 'and one would be seen, however it is written');
+  const odd = flows.filter(w => hidden(read(dir + '/' + w.f))).map(w => w.f); ok(!odd.length, 'every workflow is plain ASCII (and → ·)', odd);
+  ok(['\r', '\u0085', '\u2028', '\u2029', '\t', '\0', '\ufeff', '\u00a0', '\u3000', '\u200b'].every(c => hidden(raw + '# note' + c + '\n')), 'and an unusual line break or space would be seen');
+  const count = (raw.match(/outputs\.s\d+ \}\}\n/g) || []).length / 2, last = count - 1;
+  // each of these was tried on the workflow; most would leave page-tests green without the tests
+  const change = (what, a, b) => { const t = raw.replace(a, b); ok(t !== raw && !!flaw(t), 'seen when changed: ' + what, t === raw ? 'the change did not apply' : ''); };
+  if (!flaw(raw)){
+    const step = '      - name: Every shard passed and ran all of its tests in this run\n', out = i => '            ${{ needs.shards.outputs.s' + i + ' }}\n';
+    change('fail-fast on', 'fail-fast: false', 'fail-fast: true');
+    change('a shard without an output', ', ' + last + ']', ', ' + last + ', ' + count + ']');
+    change('an output the gate does not read', out(last), '');
+    change('one output read twice', out(last), out(0));
+    change('a gate that runs only on success', '    if: ${{ always() }}\n', '');
+    change('a gate that does not wait', '    needs: shards\n', '');
+    change('another name for the required check', '  page-tests:\n    needs', '  page-tests:\n    name: Gate\n    needs');
+    change('the name of the check on the shards', '  shards:\n', '  shards:\n    name: page-tests\n');
+    change('a gate step that is skipped', step, step + '        if: false\n');
+    change('a gate step for some pull requests only', step, step + '        if: github.event.pull_request.draft == false\n');
+    change('a gate script that is only parsed', step, step + '        shell: bash -n {0}\n');
+    change('another shell for the whole file', '\njobs:\n', '\ndefaults:\n  run:\n    shell: bash -n {0}\njobs:\n');
+    change('a second step in the gate', step, '      - run: exit 0\n' + step);
+    change('a result written by hand', 'RESULT: ${{ needs.shards.result }}', 'RESULT: success');
+    change('a permission for the gate', '    permissions: {}\n', '    permissions:\n      contents: write\n');
+    change('a secret for the shards', "  WRANGLER_SEND_METRICS: 'false'\n", "  WRANGLER_SEND_METRICS: 'false'\n  X: ${{ github.token }}\n");
+    change('a step that may fail', '      - name: Run page tests\n', '      - name: Run page tests\n        continue-on-error: true\n');
+    change('shards that can be skipped', '  shards:\n', "  shards:\n    if: github.event_name != 'pull_request'\n");
+    change('a condition as the first line of a step', '      - name: Secret scan (tracked files)\n', "      - if: github.event_name == 'schedule'\n        name: Secret scan (tracked files)\n");
+    change('a secret scan that cannot fail', 'run: node tools/ops/secretscan.js\n', 'run: node tools/ops/secretscan.js; exit 0\n');
+    change('a test removed before the run', '      - name: Run page tests\n', '      - run: rm tests/e2e_cloud_robust.py\n      - name: Run page tests\n');
+    change('a receipt that can be skipped', '        id: receipt\n', '        id: receipt\n        if: always()\n');
+    change('a number written by hand', '$SHARD_INDEX/$SHARD_TOTAL', '$SHARD_INDEX/' + count);
+    change('a receipt that does not name the attempt', 'receipt-$GITHUB_RUN_ATTEMPT-$SHARD_INDEX.txt"\n', 'receipt-$SHARD_INDEX.txt"\n');
+    change('a pull request filter', '  pull_request:\n', "  pull_request:\n    paths: ['**.js']\n");
+    change('another machine', 'runs-on: ubuntu-latest', 'runs-on: self-hosted');
+    change('a third job', '\njobs:\n', '\njobs:\n  extra:\n    runs-on: ubuntu-latest\n');
+    const more = raw.replace(', ' + last + ']', ', ' + last + ', ' + count + ']').replace('      s' + last + ': ${{ steps.receipt.outputs.s' + last + ' }}\n', x => x + x.split('s' + last).join('s' + count)).replace(out(last), x => x + out(count));
+    ok(!flaw(more), 'one more shard is one more matrix entry, output and gate line, nothing else', flaw(more));
+  }
+
+  // the scripts themselves. Git's own bash on Windows: the one on PATH may be another system's
+  let bash = 'bash';
+  if (process.platform === 'win32'){ const g = cp.spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim(); const b = path.resolve(g, '../../../bin/bash.exe'); if (fs.existsSync(b)) bash = b; }
+  ok(cp.spawnSync(bash, ['-c', 'echo ${BASH_VERSINFO[0]}'], { encoding: 'utf8' }).stdout.trim() >= '4', 'bash is there to run the scripts');
+  const script = name => { const at = raw.indexOf('- name: ' + name + '\n'); if (at < 0) return ''; const rest = raw.slice(at), one = /\n        run: (?!\|)(.*)\n/.exec(rest), many = /\n        run: \|\n((?:          .*\n|[ ]*\n)*)/.exec(rest + '\n'); return many && (!one || many.index < one.index) ? many[1].replace(/^          /gm, '') : one ? one[1] : ''; };
+  const GATE = script('Every shard passed and ran all of its tests in this run'), RUN = script('Run page tests'), RECEIPT = script('Completion receipt');
+  ok(GATE.length > 800 && /run_all\.py/.test(RUN) && /GITHUB_OUTPUT/.test(RECEIPT), 'the three scripts are taken from the workflow file');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2rc-shards-')), slash = p => p.replace(/\\/g, '/');
+  const sh = (text, env, cwd) => { const f = path.join(tmp, 'step.sh'); fs.writeFileSync(f, text); const r = cp.spawnSync(bash, ['--noprofile', '--norc', '-eo', 'pipefail', slash(f)], { encoding: 'utf8', cwd: cwd || tmp, env: Object.assign({}, process.env, env) }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
+  try {
+    const H = 'a'.repeat(64), P = 'b'.repeat(64), SHA = 'c'.repeat(40), RUNID = '51754583983';
+    const line = (o = {}) => { const v = Object.assign({ run: RUNID, att: '1', sha: SHA, i: 0, n: 3, ran: 61, all: 183, h: H, p: P }, o); return v.run + ' ' + v.att + ' ' + v.sha + ' ' + v.i + '/' + v.n + ' ' + v.ran + ' ' + v.all + ' ' + v.h + ' ' + v.p; };
+    const good = o => [0, 1, 2].map(i => line(Object.assign({ i }, o)));
+    const gate = (lines, o = {}) => sh(GATE, { RESULT: o.result === undefined ? 'success' : o.result, RECEIPTS: lines.join('\n'), GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: o.attempt || '1', GITHUB_SHA: SHA });
+    const green = (m, l, o) => { const r = gate(l, o); ok(r.code === 0, 'gate green: ' + m, r.out.slice(0, 200)); };
+    const red = (m, l, o) => { const r = gate(l, o); ok(r.code !== 0 && /::error title=page-tests::/.test(r.out), 'gate red: ' + m, [r.code, r.out.slice(0, 200)]); };
+    const swap = (i, o) => { const g = good(); g[i] = line(Object.assign({ i }, o)); return g; }, put = (i, t) => { const g = good(); g[i] = t; return g; };
+    green('three whole shards', good()); green('four whole shards', [46, 46, 46, 45].map((ran, i) => line({ i, n: 4, ran }))); green('uneven shards that add up', [line({ i: 0, ran: 60 }), line({ i: 1, ran: 63 }), line({ i: 2, ran: 60 })]); green('everything run again', good({ att: '2' }), { attempt: '2' });
+    for (const x of ['failure', 'cancelled', 'skipped', '', 'Success', 'success ']) red('the shards ended as ' + JSON.stringify(x) + ', receipts complete', good(), { result: x });
+    for (const [x, says] of [['failure', /Open the red "shards" job/], ['cancelled', /newer push/], ['skipped', /did not run to their end \(skipped\)/]]) ok(says.test(gate(good(), { result: x }).out), 'and the message says what to do: ' + x);
+    ok(/Use "Re-run all jobs"/.test(gate(good(), { attempt: '2' }).out), 'and after a partial rerun: which button to use');
+    for (const i of [0, 1, 2]) red('no receipt from shard ' + i, put(i, ''));
+    red('no receipt at all', ['', '', '']); red('an empty answer', ['']); red('two receipts for three shards', good().slice(0, 2)); red('four receipts for three shards', good().concat(line({ i: 3 })));
+    red('one shard run again alone', swap(1, { att: '2' }), { attempt: '2' }); red('only the gate run again', good(), { attempt: '2' }); red('a receipt of a later attempt', swap(1, { att: '2' }));
+    red('another workflow run', swap(2, { run: '51754583982' })); red('another commit', swap(0, { sha: 'd'.repeat(40) })); red('a short commit', swap(0, { sha: 'ccccccc' }));
+    red('the same shard twice', [line({ i: 0 }), line({ i: 0 }), line({ i: 2 })]); red('shards in the wrong place', [line({ i: 1 }), line({ i: 0 }), line({ i: 2 })]); red('another number of shards', [0, 1, 2].map(i => line({ i, n: 4 })));
+    red('one test too few', swap(1, { ran: 60 })); red('one test too many', swap(1, { ran: 62 })); red('no test in a shard', [line({ i: 0, ran: 0 }), line({ i: 1, ran: 91 }), line({ i: 2, ran: 92 })]); red('nothing ran and nothing expected', good({ ran: 0, all: 0 }));
+    red('another suite', swap(1, { h: 'e'.repeat(64) })); red('another size of the suite', swap(1, { all: 184 })); red('the same suite, split in another way', swap(2, { p: 'e'.repeat(64) }));
+    for (const [m, t] of [['a leading zero', line({ i: 1, ran: '061' })], ['a word for a number', line({ i: 1, ran: 'all' })], ['more text after it', line({ i: 1 }) + ' x'], ['text before it', 'x ' + line({ i: 1 })], ['a cut off receipt', line({ i: 1 }).slice(0, -1)], ['the old format', RUNID + ' 1 ' + SHA + ' 1/3 61 183 ' + H], ['a script', '$(touch ' + slash(path.join(tmp, 'pwned')) + ')'], ['arithmetic', line({ i: 1, ran: 'a[$(id)]' })]]) red('malformed, ' + m, put(1, t));
+    ok(!fs.existsSync(path.join(tmp, 'pwned')), 'a receipt is only ever read as text');
+    ok(sh(GATE, { GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: SHA }).code !== 0, 'gate red: nothing handed over');
+
+    // the real runner on seven small tests, step by step as the workflow does it, with what GitHub would hand on
+    const repo = path.join(tmp, 'repo'), T = path.join(repo, 'tests'), git = (...a) => cp.spawnSync('git', ['-C', repo, '-c', 'user.name=x', '-c', 'user.email=x@x', '-c', 'core.autocrlf=false'].concat(a), { encoding: 'utf8' }).stdout.trim();
+    fs.mkdirSync(T, { recursive: true }); for (const f of ['run_all.py', '_paths.py']) fs.copyFileSync(path.join(root, 'tests', f), path.join(T, f));
+    const test = (n, body) => fs.writeFileSync(path.join(T, 'e2e_' + n + '.py'), body), fine = "print('errors []')\n"; for (const n of 'abcdefg') test(n, fine);
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'tests/out/\n__pycache__/\n'); git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'one');
+    let head = git('rev-parse', 'HEAD'), round = 0; const save = m => { git('add', '-A'); git('commit', '-qm', m); }, commit = m => { save(m); head = git('rev-parse', 'HEAD'); };
+    const world = () => { round++; return { jobs: {}, temp: [0, 1, 2].map(i => { const d = path.join(tmp, 'temp-' + round + '-' + i); fs.mkdirSync(d); return d; }) }; };
+    const shard = (w, i, att, o = {}) => { const file = path.join(w.temp[i], 'output-' + att), env = { SHARD_INDEX: String(i), SHARD_TOTAL: '3', RUNNER_TEMP: slash(w.temp[i]), GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: String(att), GITHUB_OUTPUT: slash(file), GITHUB_STEP_SUMMARY: slash(path.join(w.temp[i], 'summary')) };
+      fs.writeFileSync(file, ''); let good = o.masked || sh(RUN, env, repo).code === 0; if (good && !o.noReceipt) good = sh(RECEIPT, env, repo).code === 0;
+      const m = /^s(\d)=(.*)$/m.exec(fs.readFileSync(file, 'utf8')); w.jobs[i] = { result: o.result || (good ? 'success' : 'failure'), out: m && +m[1] === i ? m[2] : '' }; };
+    // needs.shards.result: failure before cancelled before skipped; an old attempt's outputs stay for jobs that were not run again
+    const finish = (w, att) => { const r = [0, 1, 2].map(i => (w.jobs[i] || { result: 'skipped' }).result), result = ['failure', 'cancelled', 'skipped'].find(x => r.includes(x)) || 'success'; return Object.assign(sh(GATE, { RESULT: result, RECEIPTS: [0, 1, 2].map(i => (w.jobs[i] || {}).out || '').join('\n'), GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: String(att), GITHUB_SHA: head }), { result }); };
+    const all = (w, att, o = {}) => { for (const i of [0, 1, 2]) shard(w, i, att, o[i]); return finish(w, att); }, says = r => [r.result, r.out.trim().slice(-160)];
+    let w = world(), r = all(w, 1); ok(r.code === 0 && /All 7 tests ran once, in 3 shards/.test(r.out), 'workflow: complete successful shards, green', says(r));
+    r = finish(w, 2); ok(r.code !== 0, 'workflow: only the gate run again, red', says(r));
+    test('c', "import os\nprint(\"errors ['broken']\" if os.environ['GITHUB_RUN_ATTEMPT'] == '1' else 'errors []')\n"); commit('fails in attempt 1 only'); w = world(); r = all(w, 1); ok(r.code !== 0 && r.result === 'failure', 'workflow: a failed check in one shard, red', says(r));
+    const again = [0, 1, 2].find(i => w.jobs[i].result === 'failure'); shard(w, again, 2); r = finish(w, 2); ok(r.result === 'success' && r.code !== 0 && /attempt/.test(r.out), 'workflow: "Re-run failed jobs" that all end well, still red', says(r));
+    r = all(w, 3); ok(r.code === 0, 'workflow: "Re-run all jobs", green', says(r));
+    test('c', fine); commit('fine');
+    test('d', "import sys\nprint('part one')\nsys.exit(0)\n"); commit('stops'); r = all(world(), 1); ok(r.code !== 0 && r.result === 'failure', 'workflow: a test that stops before its end, red', says(r)); test('d', fine); commit('fine');
+    for (const res of ['cancelled', 'skipped']){ w = world(); shard(w, 0, 1); shard(w, 1, 1); w.jobs[2] = { result: res, out: '' }; r = finish(w, 1); ok(r.code !== 0 && r.result === res, 'workflow: one shard ' + res + ', red', says(r)); }
+    w = world(); r = finish(w, 1); ok(r.code !== 0, 'workflow: no shard ran, red', says(r));
+    r = all(world(), 1, { 1: { noReceipt: true } }); ok(r.result === 'success' && r.code !== 0, 'workflow: a shard that ends well without a receipt, red', says(r));
+    r = all(world(), 1, { 1: { masked: true } }); ok(r.code !== 0, 'workflow: a test step that did not run, red', says(r));
+    w = world(); fs.writeFileSync(path.join(w.temp[1], 'receipt-1-1.txt'), 'old\n'); r = all(w, 1); ok(r.code !== 0 && fs.readFileSync(path.join(w.temp[1], 'receipt-1-1.txt'), 'utf8') === 'old\n', 'workflow: an old file in the place of a receipt, red and left alone', says(r));
+    w = world(); shard(w, 0, 1); shard(w, 1, 1); test('h', fine); save('two'); shard(w, 2, 1); r = finish(w, 1); ok(r.result === 'success' && r.code !== 0 && /another commit/.test(r.out), 'workflow: a shard on another commit, red', says(r));
+    head = git('rev-parse', 'HEAD'); w = world(); shard(w, 0, 1); shard(w, 1, 1); fs.unlinkSync(path.join(T, 'e2e_h.py')); shard(w, 2, 1); r = finish(w, 1); ok(r.code !== 0, 'workflow: a test missing in one shard only, red', says(r));
+    r = all(world(), 1); ok(r.code !== 0 && r.result === 'failure', 'workflow: a test missing in every shard, red', says(r));
+    test('h', "print('errors []')  # not what was committed\n"); r = all(world(), 1); ok(r.code !== 0, 'workflow: a test changed after the checkout, red', says(r)); test('h', fine);
+    git('rm', '-q', '--cached', 'tests/e2e_h.py'); fs.appendFileSync(path.join(repo, '.gitignore'), 'tests/e2e_h.py\n'); commit('unlisted'); r = all(world(), 1); ok(r.code !== 0, 'workflow: a test file that git does not have, red', says(r));
+    fs.unlinkSync(path.join(T, 'e2e_h.py')); r = all(world(), 1); ok(r.code === 0 && /All 7 tests/.test(r.out), 'workflow: and green again without it', says(r));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); }
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

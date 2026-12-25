@@ -67,7 +67,7 @@ If the owner prefers a different rule, the engine loop stays and only `account()
 
 ### Measured CI duration and budget
 
-`tests.yml`'s `page-tests` job has `timeout-minutes: 30`. Three recent runs on `main`, verified against each run's own GitHub Actions job-step timestamps (`gh run view <id> --json jobs`), not just overall wall-clock:
+`tests.yml`'s `page-tests` job had `timeout-minutes: 30` when this was measured (since CI-B the limit is on each of its three shards). Three recent runs on `main`, verified against each run's own GitHub Actions job-step timestamps (`gh run view <id> --json jobs`), not just overall wall-clock:
 
 | Run | Job total | Setup (checkout → browser install done) | Browser install step alone | `Run page tests` step |
 |---|---|---|---|---|

@@ -19,10 +19,22 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
+# The page tests run in three shards at once; `page-tests` is the gate behind them and the required check. It is green only
+# when every shard ended well and left a receipt of this very run, attempt and commit (docs/operations-runbook.md). "Re-run
+# failed jobs" stays red unless every shard runs again: use "Re-run all jobs". More shards: one more matrix entry, output and
+# gate line. tests/ci_guard_tests.js knows the exact shape of this file and fails on anything else.
 jobs:
-  page-tests:
+  shards:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    outputs:
+      s0: ${{ steps.receipt.outputs.s0 }}
+      s1: ${{ steps.receipt.outputs.s1 }}
+      s2: ${{ steps.receipt.outputs.s2 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +56,15 @@ jobs:
           pip install playwright==1.63.0 pillow
           python -m playwright install --with-deps chromium webkit firefox
       - name: Run page tests
-        run: python tests/run_all.py -j 4
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+        run: python tests/run_all.py -j 4 --shard "$SHARD_INDEX/$SHARD_TOTAL" --receipt "$RUNNER_TEMP/receipt-$GITHUB_RUN_ATTEMPT-$SHARD_INDEX.txt"
       - name: Keep screenshots when something fails
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-screenshots
+          name: test-screenshots-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: tests/out/
           retention-days: 7
       # 05M M07: the first attempt's evidence is preserved before a retry can overwrite it, even on a run
@@ -59,7 +74,64 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-first-attempt-evidence
+          name: test-first-attempt-evidence-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: tests/out/_first_attempt/
           retention-days: 7
           if-no-files-found: ignore
+      # Only a fully green shard has a receipt (run_all.py). A missing file fails this step and with it the shard. The tests must
+      # be those of the commit: no file changed since the checkout, and the suite is the list git has
+      - name: Completion receipt
+        id: receipt
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+        run: |
+          set -euo pipefail
+          receipt=$(cat "$RUNNER_TEMP/receipt-$GITHUB_RUN_ATTEMPT-$SHARD_INDEX.txt")
+          commit=$(git rev-parse HEAD)
+          changed=$(git status --porcelain)
+          [[ -z "$changed" ]] || { echo "::error::Files differ from the commit after the tests:"; echo "$changed" | head -n 20; exit 1; }
+          listed=$(git ls-files ':(glob)tests/e2e_*.py' | sed 's#.*/##' | LC_ALL=C sort)
+          read -r _ _ _ suite _ <<< "$receipt"
+          [[ "$suite" == "$(printf '%s' "$listed" | sha256sum | cut -d' ' -f1)" ]] || { echo "::error::The tests are not the ones in the commit."; exit 1; }
+          echo "s$SHARD_INDEX=$GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT $commit $receipt" >> "$GITHUB_OUTPUT"
+
+  # The required check. Keep this id and give it no name
+  page-tests:
+    needs: shards
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every shard passed and ran all of its tests in this run
+        env:
+          RESULT: ${{ needs.shards.result }}
+          RECEIPTS: |-
+            ${{ needs.shards.outputs.s0 }}
+            ${{ needs.shards.outputs.s1 }}
+            ${{ needs.shards.outputs.s2 }}
+        run: |
+          set -euo pipefail
+          red() { echo "::error title=page-tests::$1"; exit 1; }
+          case "${RESULT:-}" in
+            success) ;;
+            failure) red 'A shard failed. Open the red "shards" job: the failed test is in its summary and log.' ;;
+            cancelled) red 'The run was cancelled: usually by a newer push (look at the newest run), or a shard reached its time limit.' ;;
+            *) red "The shards did not run to their end (${RESULT:-no result})." ;;
+          esac
+          mapfile -t lines <<< "${RECEIPTS:-}"
+          n='(0|[1-9][0-9]{0,19})'; h='([0-9a-f]{64})'; sum=0; first=''
+          for i in "${!lines[@]}"; do
+            [[ "${lines[$i]}" =~ ^$n\ $n\ ([0-9a-f]{40})\ $n/$n\ $n\ $n\ $h\ $h$ ]] || red "Shard $i left no valid completion receipt."
+            r=("${BASH_REMATCH[@]:1}")   # run, attempt, commit, index, total, finished, suite size, suite, split
+            [[ "${r[0]}" == "$GITHUB_RUN_ID" ]] || red "Shard $i reports another workflow run."
+            [[ "${r[1]}" == "$GITHUB_RUN_ATTEMPT" ]] || red "Shard $i ran in attempt ${r[1]}, not in this attempt ($GITHUB_RUN_ATTEMPT). Use \"Re-run all jobs\"."
+            [[ "${r[2]}" == "$GITHUB_SHA" ]] || red "Shard $i tested another commit."
+            [[ "${r[3]}" == "$i" && "${r[4]}" == "${#lines[@]}" ]] || red "Shard $i reports ${r[3]}/${r[4]}, expected $i/${#lines[@]}."
+            [[ "${r[5]}" =~ ^[1-9][0-9]{0,4}$ && "${r[6]}" =~ ^[1-9][0-9]{0,4}$ ]] || red "Shard $i reports ${r[5]} of ${r[6]} tests."
+            same="${r[6]} ${r[7]} ${r[8]}"; first=${first:-$same}
+            [[ "$same" == "$first" ]] || red "The shards did not split the same suite in the same way."
+            sum=$((sum + r[5]))
+          done
+          [[ "$sum" == "${first%% *}" ]] || red "$sum tests ran, the suite has ${first%% *}."
+          echo "All $sum tests ran once, in ${#lines[@]} shards, run $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT, commit $GITHUB_SHA."
