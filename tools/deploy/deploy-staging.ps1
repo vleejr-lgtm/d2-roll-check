@@ -64,7 +64,10 @@ $inventory = Join-Path $PSScriptRoot 'site-inventory.js'
 
 function Say([string]$m) { Write-Host $m }
 function Stop-With([int]$c, [string]$m) { $script:code = $c; Say $m; throw 'D2RC-STOP' }
-function Stop-Pre([string]$m) { Stop-With 10 ("PRE-DEPLOYMENT FAILURE: nothing was deployed. " + $m) }
+function Stop-Pre([string]$m) {
+  if ($Reconcile) { Stop-With 30 ("NOTHING WAS SETTLED, AND THIS RUN SENT NOTHING. An earlier attempt may still be running or may have arrived. " + $m) }
+  Stop-With 10 ("PRE-DEPLOYMENT FAILURE: nothing was deployed. " + $m)
+}
 
 function Quote-Arg([string]$a) {
   if ($a -ne '' -and $a -notmatch '[\s"]') { return $a }
@@ -343,7 +346,7 @@ try {
       $rb = Read-Deployments 'after'
       $own = if ($rb.File) { Invoke-State @('confirm', '--env', $Target, '--id', $Authorization, '--file', $rb.File) } else { $null }
       if ($own -and $own.Ok) { Say ('this run made version ' + $own.Json.versionId + ', and it is live') }
-      $hand = "`nDecide on a redeploy or a rollback by hand; this wrapper does neither."
+      $hand = "`nDecide by hand: a rollback, or a fix as a new build. The same build is refused as already live."
       $wa = Invoke-Guard @('artifact', '--dir', $artDir)
       if (-not $wa.Ok -or $wa.Json.digest -ne $a1) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. The staged upload file or its folder changed while the upload ran, so what was sent cannot be proven to be the verified Worker." + $hand) }
       $rf = Test-Bundle $real
@@ -394,6 +397,7 @@ try {
     Say ('UNEXPECTED ERROR: ' + $_.Exception.Message)
     if ($script:phase -eq 'deploying') { $script:code = 30; Say 'UNKNOWN OUTCOME: the error happened while the real upload was in flight. It was NOT retried.' }
     elseif ($script:phase -eq 'post') { $script:code = 20; Say 'POST-DEPLOYMENT VERIFICATION FAILED after the deployment happened.' }
+    elseif ($Reconcile) { $script:code = 30; Say 'NOTHING WAS SETTLED, AND THIS RUN SENT NOTHING. An earlier attempt may still be running or may have arrived.' }
     else { $script:code = 10; Say 'PRE-DEPLOYMENT FAILURE: nothing was deployed.' }
   }
 } finally {

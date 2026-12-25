@@ -5,6 +5,7 @@ their own records folder. No real wrangler, no Cloudflare, no credential. The re
 Works in Windows PowerShell 5.1 and PowerShell 7. Process handling differs between the two systems: CI shows Linux, a run on Windows shows
 what the owner uses.
 #>
+param([ValidateSet('staging', 'production')][string[]]$Only = @('staging', 'production'))   # two halves, so that each stays far below the time limit of the page test runner
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $psExe = (Get-Process -Id $PID).Path
@@ -47,6 +48,9 @@ function Start-Run([object]$fx, [string[]]$a, [string]$mode = '', [string]$sessi
   $psi.FileName = $psExe; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true
   $psi.Arguments = '-NoProfile -NonInteractive -File "' + $fx.Script + '" ' + ($a -join ' ')
   $psi.EnvironmentVariables['FAKE_WR_STATE'] = $fx.State; $psi.EnvironmentVariables['FAKE_WR_MODE'] = $mode; $psi.EnvironmentVariables['CLAUDE_CODE_SESSION_ID'] = $session
+  # its own folder for temporary files: another suite running beside this one counts what is left in the common one
+  $own = Join-Path (Split-Path -Parent $fx.State) 'temp'; $null = New-Item -ItemType Directory -Force -Path $own
+  foreach ($k in @('TEMP', 'TMP', 'TMPDIR')) { $psi.EnvironmentVariables[$k] = $own }
   foreach ($k in $more.Keys) { $psi.EnvironmentVariables[$k] = $more[$k] }
   $p = [System.Diagnostics.Process]::Start($psi); $p.StandardInput.Close()
   [pscustomobject]@{ P = $p; O = $p.StandardOutput.ReadToEndAsync(); E = $p.StandardError.ReadToEndAsync() }
@@ -67,7 +71,7 @@ function Skip-Quiet([object]$fx, [string]$id) {
 function Wait-For([scriptblock]$what, [int]$sec = 90) { $end = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $end) { if (& $what) { return $true }; Start-Sleep -Milliseconds 200 }; return $false }
 function Alive([int]$id) { return [bool](Get-Process -Id $id -ErrorAction SilentlyContinue) }
 
-foreach ($e in @('staging', 'production')) {
+foreach ($e in $Only) {
   Write-Host "`n== $e =="
   # ---------- 1. a good deployment, and everything that must not follow it ----------
   $fx = New-Fixture $e; $a1 = Authorize $fx
@@ -104,7 +108,8 @@ foreach ($e in @('staging', 'production')) {
   $started = Wait-For { (Uploads $fx) -eq 1 }
   $second = Run $fx (Dep $fx $idB) '' 'test-session-b'
   Check ($started -and $second.Code -eq 10 -and $second.Out -match 'ANOTHER DEPLOYMENT RUN HOLDS THE LOCK' -and (Uploads $fx) -eq 1) "$e 3. while the first session uploads, a second one with its own valid authorization cannot start" $second.Out
-  $q = Run $fx @('-Reconcile'); Check ($q.Code -eq 10 -and $q.Out -match 'HOLDS THE LOCK') "$e 3. nor can anybody settle it meanwhile" $q.Out
+  $q = Run $fx @('-Reconcile'); Check ($q.Code -eq 30 -and $q.Out -match 'HOLDS THE LOCK' -and $q.Out -match 'may still be running' -and $q.Out -notmatch 'nothing was deployed') "$e 3. nor can anybody settle it meanwhile, and it does not claim that nothing was deployed" $q.Out
+  $q = Run $fx @('-Reconcile') '' 'test-session-a' @{ NODE_OPTIONS = '--no-warnings' }; Check ($q.Code -eq 30 -and $q.Out -notmatch 'nothing was deployed') "$e 3. the same when settling cannot even begin" $q.Out
   # the wrapper is killed, wrangler lives on: the operating system frees the lock, the open attempt still blocks
   $pids = @([IO.File]::ReadAllText((Join-Path $fx.State 'pids.json')) | ConvertFrom-Json | ForEach-Object { $_ })
   $first.P.Kill(); $null = $first.P.WaitForExit(10000); Start-Sleep -Milliseconds 500
@@ -161,12 +166,23 @@ foreach ($e in @('staging', 'production')) {
   $r = Run $fx @('-Reconcile', '-Build', $fx.Build); $r2 = Run $fx @('-Build', $fx.Build, '-Authorization', $id)
   Check ($r.Code -eq 2 -and $r2.Code -eq 2) "$e 7. meaningless combinations are usage errors" ($r.Out + $r2.Out)
 
+  # an error of the wrapper itself while the upload may be running (put into the throwaway copy)
+  $fx = New-Fixture $e; $s = [IO.File]::ReadAllText($fx.Script); $mark = '$script:deployRuns++'
+  [IO.File]::WriteAllText($fx.Script, $s.Replace($mark, $mark + "; throw 'simulated error'"), $utf8)
+  $fx.Build = (& node -e @'
+const cp=require('child_process'),[root,env,s,p]=process.argv.slice(1),g=a=>cp.execFileSync('git',['-c','core.autocrlf=false','-c','core.safecrlf=false','-c','user.name=fx','-c','user.email=fx@example.invalid','-c','commit.gpgsign=false',...a],{cwd:root,encoding:'utf8'});
+g(['commit','-qam','x']);const b=g(['rev-parse','--short=8','HEAD']).trim();if(env==='staging')require(s).siteFor(root,b);else require(p).siteForProduction(root,b);console.log(b);
+'@ $fx.Root $e (Join-Path $here 'deploy_staging_fixture.js') (Join-Path $here 'deploy_production_fixture.js')).Trim()
+  $id = Authorize $fx; $r = Run $fx (Dep $fx $id)
+  Check ($r.Code -eq 30 -and $r.Out -match 'simulated error' -and $r.Out -match 'UNKNOWN OUTCOME' -and $r.Out -notmatch 'nothing was deployed' -and (Rec $fx $id).state -eq 'sending') "$e 7. an error during the upload is an unknown outcome, never 'nothing was deployed'" $r.Out
+
   # ---------- 8. the first deployment ----------
   $fx = New-Fixture $e -Empty; $id = Authorize $fx
   $r = Run $fx (Dep $fx $id) 'never-until-first'
   Check ($r.Code -eq 0 -and $r.Out -match 'expected one \(none\)' -and (Uploads $fx) -eq 1 -and (Rec $fx $id).state -eq 'deployed') "$e 8. never deployed before is a known state, not an unreadable one" $r.Out
 }
 
+if ($Only -contains 'production') {
 Write-Host "`n== production only =="
 # ---------- 9. a live version without a build tag, as every secret change makes one ----------
 $V2 = '22222222-2222-4222-8222-222222222222'
@@ -205,6 +221,7 @@ $mod = [IO.File]::ReadAllText((Join-Path $here '../tools/deploy/deploy-lock.psm1
 Check ($mod -notmatch '(?i)Invoke-WebRequest|Invoke-RestMethod|WebClient|CLOUDFLARE_|Remove-Item') '12. the module talks to no network and removes nothing'
 Check (-not $isWin -or (Find-AttemptProcess ('0' * 32) '2020-01-01T00:00:00Z') -eq 'none') '12. a restart since the start proves that nothing is left (Windows)'
 
+}
 foreach ($d in $made) { try { Remove-Item -Recurse -Force -LiteralPath $d -ErrorAction Stop } catch { Write-Host "note: could not remove $d" } }
 if ($errors.Count) { Write-Host ("`n" + $errors.Count + ' check(s) failed'); exit 1 }
 Write-Host "`nall deployment lock checks passed"

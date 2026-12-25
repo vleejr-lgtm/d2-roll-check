@@ -18,7 +18,7 @@ const guard = require('./deploy-guard.js');
 
 // From the operating system, not from an environment variable: setting one must not lead to a second, empty lock folder.
 const root = () => path.join(os.userInfo().homedir, '.d2rc-deploy');
-const V = 1, MAX_LIFE = 2 * 3600e3, SKEW = 120e3;
+const V = 1, MAX_LIFE = 2 * 3600e3, SKEW = 120e3, MAX_LIMIT = 1800;   // MAX_LIMIT: the longest time limit of an upload, in seconds
 const ENVS = ['staging', 'production'], FINISHED = ['deployed', 'not-deployed', 'closed-by-owner', 'void', 'settle-used'];
 const ID = /^[a-z0-9][a-z0-9-]{5,60}$/, UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, SHA256 = /^[0-9a-f]{64}$/, BUILD = /^([0-9a-f]{6,40})(-\d+)?$/;
 const QUIET_DONE = 60e3, QUIET = 300e3   // after wrangler reported success | after everything else: a request may have lost only its answer;
@@ -95,7 +95,7 @@ function readAttempt(f){
   let b; try { b = fs.readFileSync(f); } catch (e){ return { file: f, bad: 'cannot be read (' + e.code + ')', hash: '' }; }
   const o = parse(b), hash = sha(b), name = path.basename(f, '.json');
   if (!o) return { file: f, bad: 'is not readable', hash };
-  if (o.v !== V || typeof o.state !== 'string' || !ENVS.includes(o.environment) || name !== o.environment + '-' + o.id) return { file: f, bad: 'has an unknown format', hash };
+  if (o.v !== V || typeof o.state !== 'string' || !Array.isArray(o.events) || !ENVS.includes(o.environment) || name !== o.environment + '-' + o.id) return { file: f, bad: 'has an unknown format', hash };
   return { file: f, a: o, hash };
 }
 function attempts(env){ return fs.readdirSync(path.join(root(), 'attempts')).filter(n => n.startsWith(env + '-') && n.endsWith('.json')).sort().map(n => readAttempt(path.join(root(), 'attempts', n))); }
@@ -149,7 +149,7 @@ function begin(o){
   prepare(); const a = authorization(o.env, o.id, { action: 'deploy', build: o.build, commit: o.commit }, runnerNow()), l = liveFrom(o);
   unused(o.env, o.id); mustBeFree(o.env); liveOk(a, o.build, l, o.page);
   if (!/^[0-9a-f]{32}$/.test(o.folder || '')) no('bad folder name');
-  if (!(o.limit >= 1 && o.limit <= 1800)) no('bad time limit');
+  if (!(o.limit >= 1 && o.limit <= MAX_LIMIT)) no('bad time limit');
   const t = now(), rec = event({ v: V, id: o.id, environment: o.env, build: o.build, commit: o.commit, runner: a.runner, issuedBy: String(a.issuedBy || ''), expectLive: a.expectLive, liveBuild: a.liveBuild || '',
     previousDeployment: l.none ? '' : l.deploymentId, startedAt: iso(t), folder: o.folder, quietUntil: iso(t + o.limit * 1000 + QUIET), versionId: '', exitCode: null, state: 'sending', served: 'unconfirmed', proof: '', closedBy: '', events: [] }, 'sending');
   if (!create(file('attempts', o.env, o.id), rec)) no('the authorization "' + o.id + '" was used this very moment. Nothing was sent by this run');
@@ -182,7 +182,7 @@ function confirm(o){
 function served(o){
   const m = attempts(envOk(o.env)).filter(x => x.a && x.a.state === 'deployed' && x.a.versionId && x.a.versionId === String(o.version).toLowerCase());
   if (m.length !== 1) return { recorded: false };
-  const a = m[0].a; a.served = sameBuild(o.shown, a.build) ? 'confirmed' : 'mismatch';
+  const a = m[0].a; a.served = o.shown === a.build ? 'confirmed' : 'mismatch';
   save(m[0], event(a, 'served build ' + a.served, { shown: String(o.shown).slice(0, 60) }));
   return { recorded: true, served: a.served };
 }
@@ -194,17 +194,18 @@ function reconcile(o){
   let x = b[0];
   if (auth){ x = b.find(y => y.a ? y.a.id === auth.attempt : y.hash === auth.attempt); if (!x) no('the settle authorization names an attempt that is not open'); }
   else if (b.length > 1) no('more than one attempt is open. Each needs the owner: a settle authorization for each');
-  const a = x.a;
+  const a = x.a; let times = '';
   if (o.processes === 'found') no('STILL RUNNING: a process of this attempt still exists on this computer. Wait until it has ended');
   if (a){
     const start = time(a.startedAt), quiet = time(a.quietUntil);
-    if (!Number.isFinite(start) || !Number.isFinite(quiet)) { if (!auth) no('the record of attempt ' + a.id + ' has no readable times'); }
-    else if (now() < start - SKEW) no('the clock of this computer is before the start of the attempt. Correct it first');
+    // times that cannot be right (the clock was wrong when it started, or is wrong now) must not block for ever: then the owner decides
+    if (!Number.isFinite(start) || !Number.isFinite(quiet) || now() < start - SKEW || quiet - now() > MAX_LIMIT * 1000 + QUIET + SKEW) times = 'its times do not fit the clock of this computer. If the clock is wrong now, correct it first';
     else if (now() < quiet) no('TOO EARLY: something of this attempt could still arrive. Try again after ' + a.quietUntil);
   }
   let seen = {}, l = null, why = '', next = '';
   try { l = liveFrom(o); seen = l.none ? { live: 'none' } : { versionId: l.versionId, deploymentId: l.deploymentId, tag: String(l.tag).slice(0, 60) }; } catch (e){ why = e.message; seen = { unreadable: true }; }
   if (!a) why = 'the record ' + x.bad;
+  else if (times) why = times;
   else if (a.state !== 'sending') why = 'the record has the unknown state "' + String(a.state).slice(0, 30) + '"';
   else if (o.processes !== 'none') why = why || 'it could not be checked whether a process of this attempt still runs';
   if (!why){

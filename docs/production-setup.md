@@ -533,7 +533,7 @@ your own terminal) and an end time, two hours at most. It works once. A run that
 | `AN EARLIER DEPLOYMENT IS NOT SETTLED` | nobody knows yet what became of an attempt | `-Reconcile` |
 | `UNEXPECTED LIVE VERSION` | something else was deployed since the approval | find out who, then approve again |
 | `ALREADY LIVE` | this build is live | nothing to do |
-| `the live version carries no build id` | a secret change made that version, so its build cannot be read | the authorization must also name the live build. In production the public page must show the same one |
+| `the live version carries no build id` | a secret change made that version, so its build cannot be read | the authorization must also name the live build. In production the public page must show the same one. If the page is down, go back first to a version with a build tag (9.7), then fix forward |
 | expired, used already, another session, another build | the authorization does not fit | a new approval |
 
 **After an interruption** (a closed window, a crash, a time limit, an error of wrangler): the attempt stays open and blocks every further deployment to

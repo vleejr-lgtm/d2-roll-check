@@ -13,9 +13,10 @@ const uploaded = !!state && fs.existsSync(path.join(state, 'real.count'));
 const mode = new Set((process.env.FAKE_WR_MODE || '').split(',').filter(m => m && (!m.endsWith('@after') || uploaded)).map(m => m.replace('@after', '')));
 if (!state) { console.error('fake wrangler: FAKE_WR_STATE is not set'); process.exit(99); }
 fs.mkdirSync(state, { recursive: true });
-// like the real one: a first program that only starts a second one with the same arguments and waits for it. The second does the work
+// like the real one: a first program that only starts a second one with the same arguments and waits for it. The second does the work.
+// detached: it does not end by itself with the first one, so a test sees whether the whole tree was really stopped
 if (mode.has('tree') && args[0] === 'deploy' && !args.includes('--dry-run') && !process.env.FAKE_WR_CHILD){
-  const c = cp.spawn(process.execPath, [__filename, ...args], { stdio: 'inherit', env: Object.assign({}, process.env, { FAKE_WR_CHILD: '1' }) });
+  const c = cp.spawn(process.execPath, [__filename, ...args], { stdio: 'inherit', detached: true, windowsHide: true, env: Object.assign({}, process.env, { FAKE_WR_CHILD: '1' }) });
   fs.writeFileSync(path.join(state, 'pids.json'), JSON.stringify([process.pid, c.pid]));
   c.on('exit', x => process.exit(x === null ? 1 : x)); return;
 }
