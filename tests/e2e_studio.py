@@ -625,8 +625,10 @@ async def main():
           const cat = ((OptView.opt().full[9101] || {}).plug || {}).plugCategoryIdentifier || plugCat(9101);
           const list = state.snap.sockets[r.id].slice(), of = h => ((OptView.opt().full[h] || {}).plug || {}).plugCategoryIdentifier || plugCat(h);
           const at = list.findIndex(h => of(h) === cat), to = at === 0 ? 1 : 0; const t = list[to]; list[to] = list[at]; list[at] = t; state.snap.sockets[r.id] = list;
-          chooseCopy('arms', r); return [r.id, to, at, cur.id]; })()""")
-        await pg.wait_for_timeout(200)
+          window.copyChosen = false; chooseCopy('arms', r).then(() => { window.copyChosen = true; }); return [r.id, to, at, cur.id]; })()""")
+        # the change is made once the unread plug's definition has been asked for; when the time is up the check below fails on what the plan holds
+        try: await pg.wait_for_function("window.copyChosen === true", timeout=15000)
+        except PlaywrightTimeout: print('the piece was still being changed after 15 s')
         got = await dr(pg, "lo.items.find(x => x.slot === 'arms').plugs")
         check(third[0] != third[3] and third[2] >= 0 and got == [{'socket': third[1], 'hash': 9101}, {'socket': 5, 'hash': 424242}], 'a planned mod moves to its own kind of socket; an unread plug is kept %s %s' % (third, got))
         check(not writes, 'nothing sent by any of it')
