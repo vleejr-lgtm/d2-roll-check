@@ -35,11 +35,35 @@ export async function bundle(edge){
     conditions: ['workerd', 'worker', 'browser'], mainFields: ['browser', 'module', 'main'] });
   return r.outputFiles[0].text;
 }
-const freePort = () => new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+// The app must know its own address before it starts, so its port has to be known first. Asking for a free port, closing it and
+// opening it again leaves a gap in which any other connection can take it (Page tests run 51736349358). So the port is opened
+// once, by this process, on a number the system chooses, and stays open: it passes the bytes on, TLS and all, to the app, which
+// listens on a port of its own that the system chose as well. No number is ever given back and asked for again.
+export function holdPort(){
+  let target = 0; const open = new Set();
+  const track = x => { open.add(x); x.on('close', () => open.delete(x)); return x; };
+  const srv = net.createServer({ allowHalfOpen: true }, c => {
+    track(c).on('error', () => {});
+    if (!target){ c.destroy(); return; }   // nothing behind it yet: refused, never left waiting
+    const up = track(net.connect({ port: target, host: '127.0.0.1', allowHalfOpen: true }));
+    up.on('error', () => c.destroy()); c.on('close', () => up.destroy());
+    c.pipe(up); up.pipe(c);   // each direction ends by itself, after its last byte, as it would without this in between
+  });
+  return new Promise((res, rej) => { srv.once('error', rej); srv.listen(0, '127.0.0.1', () => res({ port: srv.address().port, forward: p => { target = p; }, connections: () => open.size,
+    close: () => Promise.all([new Promise(done => srv.close(done)), ...[...open].map(x => new Promise(done => { x.once('close', done); x.destroy(); }))]) })); });
+}
+const portOf = url => +new URL(url).port;   // the port a server really got, read after it was opened
 
 export async function start(extra, opts = {}){
+  const undo = [];   // what is running, newest last: also cleaned up when a later step fails
+  const stop = async () => { let bad; while (undo.length){ try { await undo.pop()(); } catch (e){ bad = bad || e; } } if (bad) throw bad; };
+  try { return await startAll(extra, opts, undo, stop); }
+  catch (e){ await stop().catch(() => {}); throw e; }
+}
+async function startAll(extra, opts, undo, stop){
   const { Response: MfResponse } = require('miniflare');
-  const B = fakeBungie(), port = await freePort(), origin = 'https://localhost:' + port;
+  const front = await holdPort(); undo.push(() => front.close());
+  const B = fakeBungie(), origin = 'https://localhost:' + front.port;
   B.user('100');
   const bindings = Object.assign({ APP_ORIGIN: origin, BUNGIE_CLIENT_ID: '4242', BUNGIE_CLIENT_SECRET: 'not-a-real-key', BUNGIE_API_KEY: 'fake-api-key',
     TOKEN_KEY_CURRENT: '1', TOKEN_KEY_V1: key(), HASH_KEY: key(), WRITES_ENABLED: 'false' }, extra);
@@ -53,12 +77,12 @@ export async function start(extra, opts = {}){
   // simulation of one, served by the real worker exactly as a production deployment would.
   let assets;
   if (opts.site){
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2rc-site-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2rc-site-')); undo.push(() => fs.rmSync(dir, { recursive: true, force: true }));
     const { build } = await import('../../worker/app/build-site.mjs');
     build(opts.gatewayReads ? { out: dir, build: 'e2e', gatewayReads: true } : { out: dir, build: 'e2e', local: true });
     assets = { directory: dir, binding: 'ASSETS', run_worker_first: ['/', '/api/*', '/auth/*', '/admin', '/admin/*'], routerConfig: { has_user_worker: true }, assetConfig: { html_handling: 'none', not_found_handling: 'none' } };
   }
-  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(opts.edge), compatibilityDate: '2026-11-01', port, host: '127.0.0.1', https: true,
+  const mf = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, script: await bundle(opts.edge), compatibilityDate: '2026-11-01', port: 0, host: '127.0.0.1', https: true,
     d1Databases: { DB: 'e2e' }, bindings, ...(assets ? { assets } : {}),
     outboundService: async req => {
       const u = new URL(req.url), body = req.method === 'POST' ? await req.text() : undefined;
@@ -68,17 +92,18 @@ export async function start(extra, opts = {}){
       const r = await B.fetch(req.url, { method: req.method, headers: Object.fromEntries(req.headers), body });
       return new MfResponse(await r.text(), { status: r.status, headers: Object.fromEntries(r.headers) });
     } }));
-  await mf.ready;
+  undo.push(() => mf.dispose());
+  front.forward(portOf(await mf.ready));
   await applySchema(await mf.getD1Database('DB'));
   // stands in for www.bungie.net/en/OAuth/Authorize: approves at once and sends the browser back with a code
-  const bungiePort = await freePort();
-  const site = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, port: bungiePort, host: '127.0.0.1', https: true, compatibilityDate: '2026-11-01',
+  const site = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, port: 0, host: '127.0.0.1', https: true, compatibilityDate: '2026-11-01',
     script: `export default { fetch(req){ const u = new URL(req.url);
       if (u.pathname !== '/en/OAuth/Authorize') return new Response('<!doctype html><title>other site</title>', { headers: { 'Content-Type': 'text/html' } });
       const back = '${origin}/auth/callback?code=web-100-' + crypto.randomUUID() + '&state=' + encodeURIComponent(u.searchParams.get('state') || '');
       return new Response(null, { status: 302, headers: { Location: back } }); } }` }));
-  await site.ready;
-  return { origin, bungiePort, B, mf, site, access, enrollCode: bindings.ADMIN_WA_ENROLL_CODE || '', async stop(){ await mf.dispose(); await site.dispose(); if (assets) fs.rmSync(assets.directory, { recursive: true, force: true }); } };
+  undo.push(() => site.dispose());
+  const bungiePort = portOf(await site.ready);
+  return { origin, bungiePort, B, mf, site, access, enrollCode: bindings.ADMIN_WA_ENROLL_CODE || '', front, stop };
 }
 
 if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
