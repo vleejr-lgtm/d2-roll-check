@@ -12,7 +12,7 @@ import json, asyncio, os, sys, copy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
 import _paths
 
 OWNER = 'B1:42'
@@ -133,6 +133,11 @@ async def main():
             await pg.evaluate("Loadouts.store().save('%s', Loadouts.normalize(%s), { mode: 'new' }).then(() => loadBuilds(acctTicket())).then(() => render())" % (OWNER, json.dumps(BUILD)))
             await pg.wait_for_selector('#loMine [data-bact="edit"]')
             return ctx, pg, D
+        # The page has finished reading the planned artifact (its perk sets, then its perks) and drawn it. A fixed wait raced those reads on a
+        # slow runner. This decides nothing: when the time is up the check that follows runs, and fails on whatever the page shows.
+        async def artifact_read(pg):
+            try: await pg.wait_for_function("(() => { const D = state.draft; return !!D && !D.artLoading && !D.artFamLoading; })()", timeout=15000)
+            except PlaywrightTimeout: print('the artifact was still being read after 15 s')
         dr = lambda pg, js: pg.evaluate("(() => { const lo = state.draft.lo; return " + js + "; })()")
 
         # ---- 05L: the current artifact is an item with perk sockets, not only a row of the older definition table ----
@@ -144,7 +149,7 @@ async def main():
         ARTREAD['characterProgressions']['data']['w1']['seasonalArtifact'].update({"artifactHash": 7100, "tiers": [{"tierHash": 71, "items": [{"itemHash": 801, "isActive": True}]}]})
         await pg.evaluate("openEditor(Loadouts.normalize(%s))" % json.dumps(BUILD))
         await pg.wait_for_selector('#lsArtCur', timeout=15000)
-        await pg.click('#lsArtCur'); await pg.wait_for_function("state.draft.lo.artifact && state.draft.lo.artifact.hash === 7100", timeout=15000); await pg.wait_for_timeout(500)
+        await pg.click('#lsArtCur'); await pg.wait_for_function("state.draft.lo.artifact && state.draft.lo.artifact.hash === 7100", timeout=15000); await artifact_read(pg)
         txt = await pg.inner_text('#ls-art')
         check('Item Artifact' in txt and 'Stale Shared Name' not in txt and 'Reading the artifact definition' not in txt, 'Use current artifact: named after the artifact, not the shared row, and loaded %r' % txt[:120])
         await pg.click('#lsArtEdit'); await pg.wait_for_selector('#lsArtSheet .pk-o', timeout=15000)
@@ -280,7 +285,7 @@ async def main():
         ARTREAD['profileProgression']['data']['seasonalArtifact']['pointsAcquired'] = 4
         await pg.evaluate("state.alRead.items['ART1'] = { id: 'ART1', hash: 7300, charId: 'w1', bucket: 1506418338, equipped: true }")   # the account holds this artifact: it is usable, so its limit is enforced
         # an existing plan with four perks on an artifact that takes three: flagged, kept
-        await pg.evaluate("(() => { state.draft.lo.artifact = { hash: 7300, unlocked: [851, 852, 861, 862] }; drawEditor(); })()"); await pg.wait_for_timeout(800)
+        await pg.evaluate("(() => { state.draft.lo.artifact = { hash: 7300, unlocked: [851, 852, 861, 862] }; drawEditor(); })()"); await artifact_read(pg)
         txt = await pg.inner_text('#ls-art'); check('4 perks planned, this artifact takes 3' in txt and 'Needs changes' in await pg.inner_text('#lsSum') and await dr(pg, "lo.artifact.unlocked.length") == 4, 'an existing plan over the limit is flagged for correction and kept as saved (nothing deleted) %r' % txt[-300:])
         # the same plan once the artifact is no longer in the inventory: retired = not usable now. Kept as saved, flagged for review, no error, never deleted
         await pg.evaluate("(() => { delete state.alRead.items.ART1; drawEditor(); })()"); await pg.wait_for_timeout(500)

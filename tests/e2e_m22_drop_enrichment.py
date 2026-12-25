@@ -18,7 +18,7 @@ Chromium and WebKit (dual-engine coverage already standard in this test suite, e
 import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver   # a real http origin: the hidden iframe's storage event must reach the parent, like the hosted site
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeout
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only, on_host, same_origin, host_of
 
@@ -166,11 +166,16 @@ async def run(engine_name, launch_args):
             # Step 5: release the held request so the hidden iframe's own scan can finish and save verdicts.
             release_wl()
 
-            # Step 6: wait for the real label, by explicit polling with a timeout -- never a fixed sleep.
+            # Step 6: wait for the real label, by explicit polling with a timeout -- never a fixed sleep. The label must be in
+            # the item's own row: "New" being gone is not enough, the row says "Rating..." until the page hears that the
+            # verdicts were saved. When the time is up the check below runs, and fails on whatever the row shows.
             await pg.wait_for_function("localStorage.getItem('verdicts:weapons') != null", timeout=20000)
-            await pg.wait_for_function(
-                "document.getElementById('streamList').innerHTML.indexOf('Fresh Hand Cannon') >= 0 && "
-                "!document.getElementById('streamList').innerHTML.includes('>New<')", timeout=20000)
+            try:
+                await pg.wait_for_function(
+                    "labels => { const h = document.getElementById('streamList').innerHTML, i = h.indexOf('Fresh Hand Cannon'); "
+                    "const row = h.slice(Math.max(0, i - 600), i + 600); "
+                    "return i >= 0 && !h.includes('>New<') && labels.some(l => row.includes(l)); }", arg=list(REAL_LABELS), timeout=20000)
+            except PlaywrightTimeout: print('no real label in the row after 20 s')
             html_after = await stream_html(pg)
             row_idx2 = html_after.find('Fresh Hand Cannon')
             row_after = html_after[max(0, row_idx2 - 600):row_idx2 + 600]
