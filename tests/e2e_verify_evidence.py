@@ -151,16 +151,25 @@ async def main():
           localStorage.setItem('stream', JSON.stringify(all)); })()""")
         bungie(20, worn='AW'); await full()
         check(await st('AW') != 'verified' and len(await text('AW')) > 20, 'V5 a card saved before this change is never verified and still has a readable label', await text('AW'))
-        # another tab made the last read, or the change
+        # another tab made the last read, or the change. These two failed twice on GitHub, not explained: when they do, both tabs say what they
+        # have stored and what the other tab's changes answered. Made up data only; nothing is read or printed when a check passes
+        async def tabs(two, answers):
+            for name, q in (('this tab', pg), ('the other tab', two)):
+                try: said = await asyncio.wait_for(q.evaluate("({ at: Date.now(), owner: localStorage.getItem('acctOwner'), signedIn: !!localStorage.getItem('auth'), changesOn: gameChangesOn(), invMint: localStorage.getItem('invMint'), cards: %s.map(e => e.itemId + ' ' + e.status + ' ' + e.ev + ' ' + e.mint) })" % CARDS), 5)
+                except Exception as e: said = type(e).__name__
+                print('       %s: %s' % (name, json.dumps(said)), flush=True)
+            print('       the other tab answered %s; writes seen by Bungie %s' % (answers, W['writes']), flush=True)
         await fresh(10); two = await ctx.new_page()
         await two.goto(_paths.file_uri('vault.html')); await two.wait_for_selector('.vit'); await two.wait_for_timeout(300)
-        bungie(20, worn='AW'); await two.evaluate(FULL)   # only the other tab has seen this one
+        bungie(20, worn='AW'); a = [await two.evaluate(FULL)]   # only the other tab has seen this one
         await equip('AW'); bungie(30, worn='AW'); await full()
         check(await st('AW') == 'accepted', 'V5 another tab has seen a newer answer than this one: nothing to compare with', await cards())
+        if await st('AW') != 'accepted': await tabs(two, a)
         await fresh(10); await two.reload(); await two.wait_for_selector('.vit'); await two.wait_for_timeout(300)
         await two.evaluate("clearTimeout(followT); followPlan = () => {}; 0")
-        await equip('AW', two); await equip('BD', two); await equip('AW'); bungie(20, worn='AW'); await full()
+        a = [await equip('AW', two), await equip('BD', two)]; await equip('AW'); bungie(20, worn='AW'); await full()
         check(await st('AW') == 'accepted', 'V5 equipped a moment ago in another tab: a repeat here too', await cards())
+        if await st('AW') != 'accepted': await tabs(two, a)
         await two.close()
         # a change that makes no card (Postmaster panel, Make room, Apply Loadouts all call bungieAction themselves)
         await fresh(10)
