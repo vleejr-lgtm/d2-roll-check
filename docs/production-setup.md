@@ -295,11 +295,15 @@ OneDrive, after `npm ci` in `worker/app`; the build id is the first 8 characters
 .\tools\deploy\deploy-production.ps1 -LiveCheck                                          # what is live, and is it safe
 .\tools\deploy\build-production-site.ps1 -Build <build id>
 .\tools\deploy\deploy-production.ps1 -Build <build id>                                   # verification only
-.\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id>
+.\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id> -Authorization <id>
 ```
 
+The one-time authorization is issued for exactly this build after your approval (9.9). Finish any `wrangler secret put` before you
+approve: it changes the live version, and the approval names the version that must be live.
+
 1. **Write down the version id** that `-LiveCheck` (and every later step) prints. It is the way back.
-2. The deploy is refused if in-game writes are not `"false"`, if the build carries a key, or if the live version cannot be read.
+2. The deploy is refused without a valid authorization, if another version is live than approved, if the build is live already, if an
+   earlier attempt is not settled (9.9), if in-game writes are not `"false"`, if the build carries a key, or if the live version cannot be read.
 3. Afterwards the wrapper reads from Cloudflare that the deployed version itself has writes off, checks that the public site opens
    and serves exactly this build, and that Access stops `/admin` and `/api/admin`. Then it asks for the build shown in the
    admin console: open that in a private window and **confirm it asks for the second factor**.
@@ -313,7 +317,7 @@ OneDrive, after `npm ci` in `worker/app`; the build id is the first 8 characters
 | 20 | live, but a check failed, or the site fails players | read the lines marked FAIL, then decide: fix forward or roll back (9.7). "Bungie is in maintenance": wait, a rollback does not help |
 | 21 | live and read back; you did not confirm the build shown in the admin console | confirm it |
 | 22 | admin protection or writes off not confirmed | act now: 9.4 |
-| 30 | the outcome of the upload is unknown | never repeat it; `-Build <build id> -ReadBackOnly` |
+| 30 | the outcome of the upload is unknown, or an attempt is still open | never repeat it; look with `-Build <build id> -ReadBackOnly`, settle with `-Reconcile` (9.9) |
 
 **Verified production versions** (add a line after each accepted release):
 
@@ -376,7 +380,7 @@ will say anything succeeded.
 ```powershell
 cd worker/app
 ..\..\tools\deploy\deploy-production.ps1 -Build <build id>                 # verification only (default)
-..\..\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id>
+..\..\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id> -Authorization <id>   # 9.9
 ```
 
 Verification-only is the default, same as staging -- nothing is deployed until `-Deploy` and
@@ -511,3 +515,53 @@ ever shows the owner the raw candidates, or checks an owner-named `-RollbackTarg
 verification claim itself is always the owner's own, never this script's. The one genuine remaining gap is
 a FORMAL, written incident/rollback runbook (escalation, communication) beyond what `-Rollback` and the
 Access-protection check already enforce in code -- its own, separate, not-yet-started piece of work.
+
+### 9.9 The deployment lock
+
+On Dec 24 2026 two sessions deployed the same build 52 seconds apart. Since then both deploy scripts, staging and production, refuse that.
+
+**What a real deployment needs**, besides `-Deploy -AuthorizeDeploy <build id>`: `-Authorization <id>`. That is a small file in
+`<your user folder>\.d2rc-deploy\authorizations`, written by your own release process after you approved, never by the deploy script. It names one
+environment, one build and its full commit, the version that must be live before (`none` for a first deployment), who may use it (one session, or
+your own terminal) and an end time, two hours at most. It works once. A run that stops before the upload (exit 10) does not use it up.
+
+**What stops a run before anything is sent:**
+
+| It says | Meaning | Do |
+|---|---|---|
+| `ANOTHER DEPLOYMENT RUN HOLDS THE LOCK` | a run for this environment is active on this PC | wait. Never delete the lock file |
+| `AN EARLIER DEPLOYMENT IS NOT SETTLED` | nobody knows yet what became of an attempt | `-Reconcile` |
+| `UNEXPECTED LIVE VERSION` | something else was deployed since the approval | find out who, then approve again |
+| `ALREADY LIVE` | this build is live | nothing to do |
+| `the live version carries no build id` | a secret change made that version, so its build cannot be read | the authorization must also name the live build. In production the public page must show the same one |
+| expired, used already, another session, another build | the authorization does not fit | a new approval |
+
+**After an interruption** (a closed window, a crash, a time limit, an error of wrangler): the attempt stays open and blocks every further deployment to
+that environment, also after a restart of the PC. A few minutes later:
+
+```powershell
+.\tools\deploy\deploy-production.ps1 -Reconcile
+```
+
+It sends nothing. It checks that no process of the attempt is left, reads what is live, and settles the attempt as `deployed` or `not-deployed` if that is
+clear. If not (another version is live, a rollback since, a first deployment, an unreadable record), it stays open and you decide: approve closing exactly
+that attempt, then `-Reconcile -Authorization <id>`. That records `closed-by-owner`. It does not deploy and does not roll back.
+
+**Never blocked:** `-LiveCheck`, `-ReadBackOnly`, `-Rollback` and the rollback command it prints. Before you roll back while an attempt is open, make sure that
+its upload has ended. After the rollback, close the attempt as above.
+
+**The records** in `attempts` hold build, commit, version ids, times and the outcome; no key, no login, no wrangler output. Keep them. They cannot be moved with an
+environment variable, and without a writable folder nothing is deployed.
+
+**What it cannot do:**
+
+- Cloudflare has no "deploy only if version X is still live". Between the last look and the change a few seconds remain in which somebody can change production
+  outside these scripts: wrangler by hand, `wrangler secret put`, the dashboard, another PC, a checkout from before this lock. That is noticed right
+  afterwards (exit 20, the attempt stays open), not prevented.
+- It protects against mistakes and double starts, not against somebody who changes the files on purpose. The session name is not a password.
+- It covers one PC and one Windows user.
+
+Taking the lock out again: revert the pull request that added it. The files in `.d2rc-deploy` then have no effect. Settle an open attempt first.
+
+Tests: `tests/deploy_state_tests.js` (records), `tests/deploy_lock_tests.ps1` (both scripts, real processes, fake Wrangler). CI runs them on Linux; what only
+Windows shows (stopping a process tree, a killed window) needs a run there: `powershell -NoProfile -File tests\deploy_lock_tests.ps1`.

@@ -266,10 +266,12 @@ be set for the invited players to actually sign in; the fail-closed default only
   dependency versions against the lockfile, and no deployment-altering environment variable (`NODE_OPTIONS`,
   `CLOUDFLARE_ENV`, `CLOUDFLARE_API_BASE_URL`, `ESBUILD_BINARY_PATH`, any other `WRANGLER_*`; names only are ever shown,
   Cloudflare token variables are allowed and never read). After a deliberate Wrangler bump, regenerate the manifest with
-  `node tools/deploy/deploy-guard.js wrangler-manifest --root . > tools/deploy/wrangler-integrity.json` in a reviewed commit.
+  `node tools/deploy/deploy-guard.js wrangler-manifest --root . > tools/deploy/wrangler-integrity.json` in a reviewed commit, and check that `tests/deploy_state_tests.js` part 7
+  still passes against the new version: the deployment lock reads the version id from Wrangler's own output file.
   It compiles with a dry run (`--outdir`) and checks the compiled Worker for the build id (the same check as
   `verify-deploy.js --check-bundle`). Any failure there exits 10 and nothing was deployed.
-- To deploy for real, add both `-Deploy` and `-AuthorizeDeploy <the same build id>` (or type the id when asked). Right
+- To deploy for real, add `-Deploy`, `-AuthorizeDeploy <the same build id>` (or type the id when asked) and `-Authorization <id>`,
+  the one-time authorization issued after the owner's approval (`docs/production-setup.md` section 9.9; the same for staging). Right
   before the upload it fingerprints every input again, compiles a second time (it must come out byte identical) and refuses
   if anything changed. The compiled Worker is then staged as one file and the real deploy uploads **that file**:
   `wrangler deploy <staged index.js> --config wrangler.toml --no-bundle --env staging --strict --tag <id>`, exactly the
@@ -284,7 +286,7 @@ be set for the invited players to actually sign in; the fail-closed default only
 - Exit codes: 0 done and confirmed, 10 failed before the upload (nothing deployed), 20 deployed but a check afterwards
   failed (decide on a redeploy or rollback by hand), 21 deployed and Wrangler's own read-back is right but the served
   build id was not confirmed by you, 30 unknown outcome (the deploy failed or timed out, it may have uploaded; it is not
-  retried: run `-ReadBackOnly -Build <id>`).
+  retried: look with `-ReadBackOnly -Build <id>`, then settle the attempt with `-Reconcile`; until then no other deployment is possible).
 - After a deploy, the wrapper reads back through Wrangler's own login in two read only steps, because the build tag is on the
   Worker version and not on the deployment (confirmed on a real Wrangler 4.171.0 answer, Dec 15 2026). First
   `wrangler deployments list --env staging --json`: the newest deployment must send exactly one version 100 percent of
@@ -343,7 +345,7 @@ nothing and need no Cloudflare change. Do not run any step as a live deployment 
    by hand, `WRITES_ENABLED = "false"` in `[env.staging.vars]`, the Cloudflare Access application and its second factor
    in place and verified (`docs/admin-operations.md`), the current rollback identifier known
    (`docs/05i-checkpoint-5-review.md` section 7.4), and the build id and revision written down.
-8. **During that separately authorized deployment:** `.\tools\deploy\deploy-staging.ps1 -Build <id> -Deploy -AuthorizeDeploy <id>`.
+8. **During that separately authorized deployment:** `.\tools\deploy\deploy-staging.ps1 -Build <id> -Deploy -AuthorizeDeploy <id> -Authorization <authorization id>`.
    The wrapper no longer prints a separate read-back status line: a read-back that passes prints nothing of its own, and you know it passed because the run goes on to the served build id step (and then `DEPLOYED AND VERIFIED` in the deploy run, or `READ BACK AND VERIFIED` in a later `-ReadBackOnly` run). A failed read-back prints `POST-DEPLOYMENT VERIFICATION FAILED` and exits 20.
    Then open the staging admin console, read Build, and either type it when asked or run
    `.\tools\deploy\deploy-staging.ps1 -Build <id> -ReadBackOnly -ServedBuild <value shown>`. A run is finished only with exit 0, which has two forms: `RESULT: DEPLOYED AND VERIFIED.` (the deploy run itself, when you gave the served build id) or `RESULT: READ BACK AND VERIFIED.` (a `-ReadBackOnly` run after a deploy that ended in exit 21, as happened on Dec 16 2026). Exit 21 means the served build id was not yet confirmed, and is not a finished deployment.
