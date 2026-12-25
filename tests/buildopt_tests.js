@@ -5,6 +5,7 @@
 // to a new build (exact ids, never an update), the stat breakdown of pinned pieces equals the same set from a search,
 // comparisons, sorting, energy left, mod data from definitions (unknown costs stay unknown), suggestions applied only
 // on request, and that the module never scores on its own (no stat arithmetic outside the engine).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const mk = s => ({ getItem: k => (k in s ? s[k] : null), setItem: (k, v) => { s[k] = String(v); }, removeItem: k => { delete s[k]; } });

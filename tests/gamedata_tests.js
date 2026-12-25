@@ -1,6 +1,7 @@
 /* 05K shared game data (gamedata.js) and the local slim release tool (tools/manifest/release.js):
    node tests/gamedata_tests.js. Synthetic definitions only; no network. */
 'use strict';
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const GD = require('../gamedata.js'), R = require('../tools/manifest/release.js'), ModRules = require('../modrules.js');
 let pass = 0, fail = 0;

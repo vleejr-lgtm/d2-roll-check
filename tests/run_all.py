@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Runs every tests/e2e_*.py page test (Playwright, Bungie mocked, pages opened from file://).
 
-Each test prints a final line `errors [...]`; a test fails when that list isn't empty, when the process
-exits nonzero (even if it printed `errors []` anyway), when it crashes (Traceback), when it never prints a
-completion marker at all, or when it times out. A run that discovers or matches zero tests is also a
-failure, never a silent "0 tests, 0 failed" success (05M M01/M02).
+The result line: each test prints `errors [...]` exactly once, as the last line of its stdout, after everything
+it checks. A test passes only when that line is `errors []`. It fails when the list isn't empty, when the line is
+missing, printed more than once, not last or on stderr (a part of a test must never speak for the whole), when a
+line starts with FAIL or "not ok" although the list is empty, when the process exits nonzero (even if it printed
+`errors []` anyway), when it crashes (Traceback), or when it times out. The exit code alone proves nothing: most
+tests exit 0 whatever happened. A run that discovers or matches zero tests is also a failure, never a silent
+"0 tests, 0 failed" success (05M M01/M02).
 
 Retry policy (05M M07/M08), bounded to one retry, ever, for an eligible failure:
-  - a timeout always gets it (infrastructure-shaped: a busy machine, not a product bug);
+  - a timeout never gets it: a check may have failed before the hang, and what was printed (or only noted) until
+    then is mostly lost with the process, so a green second run would hide it;
   - an assertion failure gets it ONLY when every string in its parsed errors list matches one of the named,
     reviewed signatures in ASSERTION_ALLOWLIST below for that exact test file. One unexpected string in an
     otherwise-matching list is enough to refuse the retry.
@@ -77,10 +81,10 @@ def classify(ok, returncode, text, lines, timed_out):
         return 'timeout'
     if 'Traceback' in text:
         return 'crash'
-    if not lines:
-        return 'no-marker'
-    if lines[-1].strip() != 'errors []':
+    if any(l.strip() != 'errors []' for l in lines):
         return 'assertion'
+    if len(lines) != 1:
+        return 'no-marker'  # none, or more than one: no single line speaks for the whole test
     # printed errors [] but still failed: must be the nonzero-exit case (M01)
     return 'exit-code'
 
@@ -102,11 +106,9 @@ def parse_errors_list(line):
 
 def retry_eligible(name, kind, parsed_errors):
     """Whether a failing test gets the one documented retry. Returns (eligible, reason-or-None)."""
-    if kind == 'timeout':
-        return True, None
     if kind != 'assertion':
         return False, None
-    if parsed_errors is None:
+    if not parsed_errors:
         return False, None
     sigs = ASSERTION_ALLOWLIST.get(name)
     if not sigs:
@@ -240,21 +242,34 @@ def run(path, timeout=420):
     if timed_out:
         why = ('timed out after %ds' % timeout) + '\n' + failure_report(stdout, stderr)
         return path, False, why, secs, 'timeout', None, _snapshot_candidates(t0, time.time())
-    lines = [l for l in text.splitlines() if l.startswith('errors')]
-    marker_clean = bool(lines) and lines[-1].strip() == 'errors []'
+    lines = [l for s in (stdout, stderr) for l in s.splitlines() if l.startswith('errors [')]
+    bad = [l for l in lines if l.strip() != 'errors []']
+    said = [l for l in stdout.splitlines() if l.strip()]
+    fails = [l for s in (stdout, stderr) for l in s.splitlines() if CHECK_FAIL.search(l)]
+    marker_clean = len(lines) == 1 and not bad and said[-1:] == ['errors []'] and not fails
     ok = returncode == 0 and 'Traceback' not in text and marker_clean
     kind = classify(ok, returncode, text, lines, timed_out)
-    parsed_errors = parse_errors_list(lines[-1].strip()) if (lines and kind == 'assertion') else None
+    if kind == 'exit-code' and returncode == 0:
+        kind = 'assertion' if fails else 'no-marker'
+    # only a test that ended normally, with its one result line last, can say which checks failed. Anything else wrong
+    # with it (an exit code, a second line, output after the line) leaves no list, so it is never retried
+    parsed_errors = parse_errors_list(bad[0].strip()) if kind == 'assertion' and returncode == 0 and len(lines) == 1 and said[-1:] == bad else None
+    if parsed_errors is not None:  # printed failures that are missing from the list count too, so they refuse a retry
+        parsed_errors += [l.strip() for l in fails if not any(x in l for x in parsed_errors)]
     if ok:
         why = ''
     elif kind == 'exit-code':
         why = 'process exited %d despite printing errors []' % returncode
-    elif kind == 'no-marker':
+    elif kind == 'no-marker' and not lines:
         why = 'no errors [...] completion marker printed (exit %s)' % returncode
+    elif kind == 'no-marker':
+        why = 'errors [] printed %d time(s), not once as the last line of stdout (exit %s)' % (len(lines), returncode)
     elif kind == 'crash':
         why = 'crashed (Traceback), exit %s' % returncode
+    elif bad:
+        why = redact('\n        '.join(bad))
     else:
-        why = redact(lines[-1])
+        why = 'errors [] although a check failed: ' + redact(fails[0].strip()[:MAX_LINE])
     if not ok:
         why = why + '\n' + failure_report(stdout, stderr)
     return path, ok, why, secs, kind, parsed_errors, (None if ok else _snapshot_candidates(t0, time.time()))
@@ -293,7 +308,7 @@ def write_job_summary(tests, hard_failed, retried, blocked_no_retry):
         return
     lines = ['### Page tests\n', '| Test | Result | Reason / eligibility |', '|---|---|---|']
     for name, (kind, reason) in sorted(retried.items()):
-        lines.append('| `%s` | passed on retry | %s: %s |' % (name, kind, reason or '(generic infrastructure retry)'))
+        lines.append('| `%s` | passed on retry | %s: %s |' % (name, kind, reason))
     for name, kind in sorted(blocked_no_retry.items()):
         lines.append('| `%s` | **FAILED (no retry: not eligible)** | %s, not on the reviewed allowlist |' % (name, kind))
     for name in sorted(hard_failed):
@@ -424,8 +439,9 @@ def main():
                 still[name] = (why, kind, parsed_errors, candidates)
                 not_eligible_reason = {
                     'crash': 'a crash is never retried',
+                    'timeout': 'a timeout is never retried, a check may have failed before it',
                     'exit-code': 'a nonzero exit despite a clean marker is never retried',
-                    'no-marker': 'a missing completion marker is never retried',
+                    'no-marker': 'a missing or repeated completion marker is never retried',
                 }.get(kind, 'no approved signature match on the reviewed allowlist')
                 print('FAIL ' + name.ljust(26) + '  [%s] not eligible for retry (%s) -- blocking' % (kind, not_eligible_reason), flush=True)
         if to_retry:
@@ -434,7 +450,7 @@ def main():
                 path, ok, why2, secs, kind2, parsed2, candidates2 = run(os.path.join(HERE, name))
                 if ok:
                     retried_kind[name] = (kind, reason)
-                    print('PASS ' + name.ljust(26) + ('%5.0fs' % secs) + '  (retried: first attempt was %s -- %s)' % (kind, reason or 'bounded infrastructure retry'), flush=True)
+                    print('PASS ' + name.ljust(26) + ('%5.0fs' % secs) + '  (retried: first attempt was %s -- %s)' % (kind, reason), flush=True)
                 else:
                     still[name] = (why2, kind2, parsed2, candidates2)
                     print('FAIL ' + name.ljust(26) + ('%5.0fs' % secs) + '  [%s] %s' % (kind2, why2), flush=True)

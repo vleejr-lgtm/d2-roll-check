@@ -213,9 +213,10 @@ function browser(W){
 }
 
 export function suite(){
+  process.exitCode = 97;   // unfinished: only the suite's own process.exit(done() ? 1 : 0) at its end replaces it
   let pass = 0, fail = 0;
   const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x).slice(0, 600) : ''); } };
-  const done = () => { console.log('\n' + pass + ' passed, ' + fail + ' failed'); return fail; };
+  const done = () => { if (!pass && !fail){ fail++; console.log('  FAIL nothing was checked'); } console.log('\n' + pass + ' passed, ' + fail + ' failed'); return fail; };
   return { ok, done };
 }
 // a gate a test can hold open: wait() blocks the code under test, reached resolves when it got there

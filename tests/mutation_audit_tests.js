@@ -4,6 +4,7 @@
 //  D = direct, one named button or one deliberate gesture on one item (Pull, Vault, Lock, Equip, drag onto a slot); gated by
 //      gameChangesOn through core.js bungie(); never from a selection, load, import or refresh
 //  P = postmaster pull / vault (named buttons, bulk asks first)
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..');
 // 05M Phase 1 acceptance (owner approval, Dec 21 2026): armor.html, character.html and index.html each

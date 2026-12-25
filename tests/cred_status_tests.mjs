@@ -1,3 +1,4 @@
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 import { credStatus } from '../worker/app/src/credstatus.js';
 let f = 0; const ok = (c, m) => { if (!c) { f++; console.log('FAIL', m); } };
 const D = 864e5, now = Date.UTC(2026, 11, 1, 12, 0, 0);

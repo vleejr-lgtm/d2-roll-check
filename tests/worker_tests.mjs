@@ -1,5 +1,6 @@
 // Keepalive worker tests: the cron with GitHub faked, and proof that it answers no web requests (05I removed the token
 // pass-through and the browser triggered admin routes).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 import worker from '../worker/keepalive-worker.js';
 import fs from 'fs';
 let pass = 0, fail = 0;

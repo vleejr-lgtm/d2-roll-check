@@ -1,5 +1,6 @@
 // Unified weapon evaluation tests (weaponeval.js, Task 02B). Run: node tests/eval_tests.js (tests/e2e_eval.py runs it in CI)
 // Real wishlist parser from index.html, real rollengine.js and weaponeval.js, a tiny fake manifest. Fixtures only.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const store = {};

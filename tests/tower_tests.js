@@ -1,6 +1,7 @@
 // Tower notification engine tests (towerintel.js). Run: node tests/tower_tests.js  (e2e_tower.py runs it in CI)
 // Fixtures here are SYNTHETIC: shaped like Bungie's GetVendors answer, built by hand to cover each rule. They are not
 // live data. Real cases come from the Calibration export on the Tower page (Vendor Intelligence Diagnostics).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const T = require('../towerintel.js');
 let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c){ pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };

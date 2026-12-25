@@ -2,6 +2,7 @@
 // downloaded by hand into a folder (never committed: Bungie definitions are not republished here): set D2RC_MANIFEST_DIR to a
 // folder holding DestinyInventoryItemDefinition.json (items.json), DestinySeasonDefinition.json, DestinyPlugSetDefinition.json
 // and DestinyArtifactDefinition.json. Without it the test says so and passes (CI has no such folder).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path');
 const dir = process.env.D2RC_MANIFEST_DIR;
 if (!dir || !fs.existsSync(path.join(dir, 'items.json'))){ console.log('skipped: D2RC_MANIFEST_DIR not set (real manifest tables are not in the repository)'); console.log('errors []'); process.exit(0); }

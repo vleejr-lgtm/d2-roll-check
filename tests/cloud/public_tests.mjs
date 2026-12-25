@@ -91,4 +91,4 @@ console.log('4. public reads carry upstream errors through unchanged, never retr
 }
 
 await W.mf.dispose();
-done();
+process.exit(done() ? 1 : 0);

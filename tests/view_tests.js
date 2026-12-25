@@ -1,5 +1,6 @@
 // Shared weapon search, filters, counts and badges (weaponview.js, Task 02C). Run: node tests/view_tests.js
 // (tests/e2e_view.py runs it in CI). Synthetic records only.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..');
 const store = {}, sstore = {};

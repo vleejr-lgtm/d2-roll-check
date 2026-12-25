@@ -1,5 +1,6 @@
 // 05M M16: tools/deploy/deploy-guard.js (read-back parsing, digests, pin). Synthetic fixtures only; never runs wrangler.
 // Run: node tests/deploy_guard_tests.js (tests/e2e_deploy_guard.py runs it in CI).
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const fx = require('./deploy_staging_fixture.js');
 const guard = path.join(__dirname, '..', 'tools', 'deploy', 'deploy-guard.js');

@@ -1,3 +1,4 @@
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const AO = require('../armoroptimizer.js'); let f = 0;
 const ok = (c, m) => { if (!c) { f++; console.log('FAIL', m); } };
 ok(JSON.stringify(AO.PROFILES) === '["eco","balanced","turbo"]', 'three profiles');
