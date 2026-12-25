@@ -42,8 +42,9 @@ Production-specific, beyond what staging checks:
     ever targets staging.
 
   .\tools\deploy\deploy-production.ps1 -Build <build id>                          verification only (default)
-  .\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id>
+  .\tools\deploy\deploy-production.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id> -Authorization <id>
   .\tools\deploy\deploy-production.ps1 -Build <build id> -ReadBackOnly [-ServedBuild <id>]
+  .\tools\deploy\deploy-production.ps1 -Reconcile [-Authorization <id>]           settle an attempt whose outcome was unknown; sends nothing
   .\tools\deploy\deploy-production.ps1 -Rollback [-RollbackVersion <version id> | -RollbackTarget <build id>]
   .\tools\deploy\deploy-production.ps1 -LiveCheck [-ExpectVersion <version id>] [-ExpectBuild <build id>]
 
@@ -55,13 +56,17 @@ the release inventory; fingerprints every deployment input; dry-run compiles and
 stages the exact file to upload. Stops here unless -Deploy -AuthorizeDeploy <the same build id> was given.
 With -Deploy, immediately before the upload it repeats every check and a fresh compile, refuses if anything
 changed, sends the already-verified compiled file once (never retried), and verifies again afterward.
+Only one run per environment at a time; it needs the owner's one-time authorization, stops when another version is live than the
+owner expects or when the build is live already, and an attempt with an unknown outcome blocks the next one until -Reconcile has
+settled it (deploy-state.js, deploy-lock.psm1; docs/production-setup.md section 9.9). Rollback, live check and read back are never blocked.
 
 Exit codes: 0 done and confirmed (or verification/read-back/rollback-plan passed; on a first deployment,
 served-build confirmation is explicitly deferred -- see below) | 2 usage | 10 pre-deployment failure,
 nothing deployed | 20 DEPLOYED, but a post-deployment check failed (also: the site does not work for players)
 | 21 deployed and read back, served build id not confirmed by you | 22 LIVE, but the admin protection or
 "in-game writes off" could not be confirmed -- act now, do not treat WRITES_ENABLED="false" as sufficient on
-its own for the admin protection | 30 UNKNOWN OUTCOME: do not retry, run -ReadBackOnly.
+its own for the admin protection | 30 UNKNOWN OUTCOME, or an attempt that is still open: do not retry, look with -ReadBackOnly, settle with
+-Reconcile.
 
 Wrangler is run with its own saved login. No Cloudflare credential is read, passed or printed here.
 Wrangler is never run in GitHub CI. This wrapper cannot stop an operator who runs wrangler by hand outside
@@ -76,6 +81,8 @@ param(
   [string]$Build = '',
   [switch]$Deploy,
   [string]$AuthorizeDeploy = '',
+  [string]$Authorization = '',
+  [switch]$Reconcile,
   [switch]$ReadBackOnly,
   [string]$ServedBuild = '',
   [switch]$Rollback,
@@ -86,7 +93,7 @@ param(
   [string]$ExpectBuild = '',
   [string[]]$AcceptMissing = @(),
   [int]$DryRunTimeoutSec = 300,
-  [int]$DeployTimeoutSec = 600,
+  [ValidateRange(1, 1800)][int]$DeployTimeoutSec = 600,
   [int]$ReadTimeoutSec = 90
 )
 $ErrorActionPreference = 'Stop'
@@ -99,11 +106,16 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $app = Join-Path $root 'worker/app'
 $guard = Join-Path $PSScriptRoot 'deploy-guard.js'
 $verify = Join-Path $PSScriptRoot 'verify-deploy.js'
+$records = Join-Path $PSScriptRoot 'deploy-state.js'
+Import-Module (Join-Path $PSScriptRoot 'deploy-lock.psm1') -Force
 $inventory = Join-Path $PSScriptRoot 'site-inventory.js'
 
 function Say([string]$m) { Write-Host $m }
 function Stop-With([int]$c, [string]$m) { $script:code = $c; Say $m; throw 'D2RC-STOP' }
-function Stop-Pre([string]$m) { Stop-With 10 ("PRE-DEPLOYMENT FAILURE: nothing was deployed. " + $m) }
+function Stop-Pre([string]$m) {
+  if ($Reconcile) { Stop-With 30 ("NOTHING WAS SETTLED, AND THIS RUN SENT NOTHING. An earlier attempt may still be running or may have arrived. " + $m) }
+  Stop-With 10 ("PRE-DEPLOYMENT FAILURE: nothing was deployed. " + $m)
+}
 
 # ---- the same small, logic-free process helpers as deploy-staging.ps1 (duplicated, not shared, so that
 # already-accepted script is never touched by this one) ----
@@ -111,7 +123,7 @@ function Quote-Arg([string]$a) {
   if ($a -ne '' -and $a -notmatch '[\s"]') { return $a }
   return '"' + ($a -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
 }
-function Invoke-Bounded([string]$File, [string[]]$ArgList, [string]$WorkDir, [int]$TimeoutSec, [switch]$Wrangler) {
+function Invoke-Bounded([string]$File, [string[]]$ArgList, [string]$WorkDir, [int]$TimeoutSec, [switch]$Wrangler, [string]$Report = '') {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $File
   $psi.Arguments = (($ArgList | ForEach-Object { Quote-Arg $_ }) -join ' ')
@@ -121,13 +133,14 @@ function Invoke-Bounded([string]$File, [string[]]$ArgList, [string]$WorkDir, [in
   $psi.RedirectStandardError = $true
   $psi.CreateNoWindow = $true
   if ($Wrangler) { $psi.EnvironmentVariables['WRANGLER_SEND_METRICS'] = 'false' }
+  if ($Report) { $psi.EnvironmentVariables['WRANGLER_OUTPUT_FILE_PATH'] = $Report }   # only the real deploy: wrangler names the version it made there
   $p = [System.Diagnostics.Process]::Start($psi)
   $so = $p.StandardOutput.ReadToEndAsync()
   $se = $p.StandardError.ReadToEndAsync()
   $timed = $false
   if (-not $p.WaitForExit($TimeoutSec * 1000)) {
     $timed = $true
-    try { $p.Kill() } catch { }
+    Stop-ProcessTree $p
     $null = $p.WaitForExit(5000)
   } else { $p.WaitForExit() }
   $out = ''; $err = ''
@@ -140,8 +153,8 @@ function Invoke-Bounded([string]$File, [string[]]$ArgList, [string]$WorkDir, [in
 function Show-Output($r) {
   foreach ($l in (($r.Out + "`n" + $r.Err) -split "`r?`n")) { if ($l.Trim()) { Say ('  | ' + $l) } }
 }
-function Invoke-Guard([string[]]$GuardArgs) {
-  $r = Invoke-Bounded $node (@($guard) + $GuardArgs) $root 120
+function Invoke-Guard([string[]]$GuardArgs, [string]$Helper = $guard) {
+  $r = Invoke-Bounded $node (@($Helper) + $GuardArgs) $root 120
   $json = $null
   if ($r.ExitCode -eq 0 -and $r.Out.Trim()) { try { $json = $r.Out.Trim() | ConvertFrom-Json } catch { } }
   [pscustomobject]@{ Ok = ($r.ExitCode -eq 0 -and $null -ne $json); Json = $json; Message = ($r.Err.Trim() + ' ' + $(if ($r.ExitCode -ne 0) { $r.Out.Trim() })).Trim() }
@@ -152,6 +165,27 @@ function Test-Bundle([string]$Dir) {
   return ''
 }
 function Test-Interactive { try { return ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) } catch { return $false } }
+
+# ---- the deployment lock: records and decisions in deploy-state.js, the lock itself in deploy-lock.psm1 ----
+function Invoke-State([string[]]$StateArgs) { Invoke-Guard $StateArgs $records }
+function Open-Lock {
+  $rt = Invoke-State @('root')
+  if (-not $rt.Ok) { Stop-Pre $rt.Message }
+  $busy = Enter-DeployLock $rt.Json.root $Target
+  if ($busy) { Stop-Pre $busy }
+}
+function Show-OpenAttempt {
+  $o = Invoke-State @('show', '--env', $Target)
+  if (-not $o.Ok) { Say ('NOTE: the deployment records could not be read: ' + $o.Message); return }
+  foreach ($x in @($o.Json.blocking)) { if ($x) { Say ('NOTE: AN EARLIER DEPLOYMENT IS NOT SETTLED: ' + $x + '. No new deployment is possible until -Reconcile has settled it.') } }
+}
+function Save-Served([string]$versionId, [string]$Shown) {
+  $rt = Invoke-State @('root')
+  $busy = if ($rt.Ok) { Enter-DeployLock $rt.Json.root $Target } else { $rt.Message }
+  if ($busy) { Say ('NOTE: the served build was not added to the record: ' + $busy); return }
+  $null = Invoke-State @('served', '--env', $Target, '--version', $versionId, '--shown', $Shown)
+  Exit-DeployLock
+}
 
 # ---- production-only: gatewayReads/key-free check (PR #160's checkNoBrowserKey), no DPAPI key lookup ----
 function Test-KeyFree {
@@ -259,12 +293,12 @@ function Get-RollbackCandidate([string]$Wrangler) {
 # ---- credential-free: is production exposed exactly as intended? The site public and serving this build, the
 # admin console and its API stopped by Cloudflare Access. verify-production-access.js against this build's own
 # APP_ORIGIN from wrangler.toml. Anything but a clear answer counts as admin protection NOT confirmed. ----
-function Test-Exposure([string]$ForBuild, [switch]$AdminOnly) {
+function Test-Exposure([string]$ForBuild, [switch]$AdminOnly, [switch]$NoWait) {
   $toml = Get-Content -Raw -LiteralPath (Join-Path $app 'wrangler.toml')
   $m = [regex]::Match($toml, '\[env\.production\]([\s\S]*?)(?=\n\[env\.(?!production\.)[a-zA-Z0-9_-]+|\z)')
   $om = if ($m.Success) { [regex]::Match($m.Groups[1].Value, 'APP_ORIGIN\s*=\s*"https://([^"/]+)/?"') } else { $null }
   if (-not $om -or -not $om.Success) { return [pscustomobject]@{ Admin = $false; Site = $false; Maintenance = $false; Detail = '[env.production.vars].APP_ORIGIN is missing or not an https address, so there is nothing to check.' } }
-  $a = @((Join-Path $PSScriptRoot 'verify-production-access.js'), '--host', $om.Groups[1].Value, '--wait', '60')
+  $a = @((Join-Path $PSScriptRoot 'verify-production-access.js'), '--host', $om.Groups[1].Value, '--wait', $(if ($NoWait) { '0' } else { '60' }))
   if ($ForBuild) { $a += @('--build', $ForBuild) }
   if ($AdminOnly) { $a += '--admin-only' }
   $r = Invoke-Bounded $node $a $app ($ReadTimeoutSec + 150)
@@ -286,11 +320,51 @@ function Confirm-Production([string]$VersionFile, [string]$VersionId, [string]$F
   Say ('public site confirmed: it opens without a login, carries no Bungie key' + $(if ($ForBuild) { ' and serves build ' + $ForBuild } else { '. Compare the build it serves (above) with your record' }))
 }
 
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-prod-deploy-' + [guid]::NewGuid().ToString('N'))
+# ---- read only: the deployments, and the live version's tag. "None" only for the one answer that means: never deployed ----
+$NeverDeployed = 'does not exist on your account[\s\S]*\[code:\s*10007\]'
+function Read-Deployments([string]$Name) {
+  $x = Invoke-Bounded $node @($wr, 'deployments', 'list', '--env', $Target, '--json') $app $ReadTimeoutSec -Wrangler
+  if ($x.TimedOut -or $x.ExitCode -ne 0) {
+    if (-not $x.TimedOut -and ($x.Out + ' ' + $x.Err) -match $NeverDeployed) { return [pscustomobject]@{ None = $true; File = ''; Error = ''; Raw = $x } }
+    return [pscustomobject]@{ None = $false; File = ''; Error = $(if ($x.TimedOut) { 'timed out' } else { 'wrangler exited ' + $x.ExitCode }); Raw = $x }
+  }
+  $f = Join-Path $tmp ('deployments-' + $Name + '.json')
+  [IO.File]::WriteAllText($f, $x.Out, (New-Object System.Text.UTF8Encoding($false)))
+  if ($x.Out.Trim() -eq '[]') { return [pscustomobject]@{ None = $true; File = $f; Error = ''; Raw = $x } }
+  return [pscustomobject]@{ None = $false; File = $f; Error = ''; Raw = $x }
+}
+function Read-VersionRaw([string]$versionId) { Invoke-Bounded $node @($wr, 'versions', 'view', $versionId, '--env', $Target, '--json') $app $ReadTimeoutSec -Wrangler }
+# What deploy-state.js needs to know about what is live. Extra: what stays true as long as the same version is live
+function Read-LiveArgs([string]$Name) {
+  $d = Read-Deployments $Name
+  $nothing = Join-Path $tmp 'unreadable.json'; [IO.File]::WriteAllText($nothing, '')
+  if ($d.None) { return [pscustomobject]@{ Error = ''; Args = @('--none'); Extra = @() } }
+  if ($d.Error) { return [pscustomobject]@{ Error = $d.Error; Args = @('--file', $nothing); Extra = @() } }
+  $g = Invoke-Guard @('deployment', '--file', $d.File)
+  if (-not $g.Ok) { return [pscustomobject]@{ Error = $g.Message; Args = @('--file', $nothing); Extra = @() } }
+  $v = Read-VersionRaw ([string]$g.Json.versionId)
+  $j = $null; if (-not $v.TimedOut -and $v.ExitCode -eq 0) { try { $j = $v.Out | ConvertFrom-Json } catch { } }
+  if (-not $j -or [string]$j.id -ne [string]$g.Json.versionId) { return [pscustomobject]@{ Error = 'the live version could not be read'; Args = @('--file', $nothing); Extra = @() } }
+  $extra = @(); $tag = [string]$j.annotations.'workers/tag'
+  if ($tag) { $extra += @('--tag', $tag) }
+  # a secret change makes a live version without a build tag: then the public page has to say which build runs
+  if ($tag -cnotmatch $BuildPattern) { $extra += @('--page', (Read-PageBuild)) }
+  return [pscustomobject]@{ Error = ''; Args = (@('--file', $d.File) + $extra); Extra = $extra }
+}
+# the build the public page is stamped with; '' when that cannot be told
+function Read-PageBuild {
+  $ex = Test-Exposure '' -NoWait
+  $m = [regex]::Match($ex.Detail, '(?m)^ok\s+the page is a stamped build: serves build ([0-9a-f]{6,40}(-\d+)?)(\s|$)')
+  if ($m.Success) { return $m.Groups[1].Value } else { return '' }
+}
+
+$folder = [guid]::NewGuid().ToString('N')
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-prod-deploy-' + $folder)
 try {
   $node = (Get-Command node -ErrorAction SilentlyContinue).Source
   if (-not $node) { Stop-Pre 'node is not on PATH.' }
-  if (@($Rollback, $LiveCheck, ($Deploy -or $ReadBackOnly -or $Build)).Where({ $_ }).Count -gt 1) { $script:code = 2; Say 'Use one of: -Build, -Rollback, -LiveCheck.'; throw 'D2RC-STOP' }
+  if (@($Rollback, $LiveCheck, $Reconcile, ($Deploy -or $ReadBackOnly -or $Build)).Where({ $_ }).Count -gt 1) { $script:code = 2; Say 'Use one of: -Build, -Rollback, -LiveCheck, -Reconcile.'; throw 'D2RC-STOP' }
+  if ($Authorization -and -not ($Deploy -or $Reconcile)) { $script:code = 2; Say '-Authorization belongs to -Deploy or -Reconcile.'; throw 'D2RC-STOP' }
   if (($RollbackTarget -or $RollbackVersion) -and -not $Rollback) { $script:code = 2; Say '-RollbackTarget and -RollbackVersion belong to -Rollback.'; throw 'D2RC-STOP' }
   if ($RollbackTarget -and $RollbackVersion) { $script:code = 2; Say 'Give -RollbackTarget or -RollbackVersion, not both.'; throw 'D2RC-STOP' }
   if (($ExpectVersion -or $ExpectBuild) -and -not $LiveCheck) { $script:code = 2; Say '-ExpectVersion and -ExpectBuild belong to -LiveCheck.'; throw 'D2RC-STOP' }
@@ -307,6 +381,7 @@ try {
     $ev = Invoke-Guard @('env')
     if (-not $ev.Ok) { Stop-Pre $ev.Message }
     New-Item -ItemType Directory -Path $tmp | Out-Null
+    Show-OpenAttempt
     $live = Get-Live $pin.Json.bin
     if (-not $live.Ok) { Stop-With 20 ('LIVE CHECK FAILED: ' + $live.Reason + '. Nothing was changed.') }
     Say ('live in production: version ' + $live.VersionId + ', since ' + $live.Since)
@@ -328,6 +403,7 @@ try {
     if (-not $pin.Ok) { Stop-Pre $pin.Message }
     $wr = $pin.Json.bin
     New-Item -ItemType Directory -Path $tmp | Out-Null
+    Show-OpenAttempt
     $cand = Get-RollbackCandidate $wr
     if ($cand.Unknown) { Stop-With 10 ("ROLLBACK REFUSED: the current state is not clear: " + $cand.Reason + ". Check manually in the Cloudflare dashboard before doing anything by hand.") }
     if ($cand.NoTargetNamed) {
@@ -369,13 +445,14 @@ try {
     throw 'D2RC-STOP'
   }
 
-  if (-not $Build) { $script:code = 2; Say 'Give -Build <build id> (or -Rollback, or -LiveCheck).'; throw 'D2RC-STOP' }
+  if (-not $Build -and -not $Reconcile) { $script:code = 2; Say 'Give -Build <build id> (or -Rollback, -LiveCheck, -Reconcile).'; throw 'D2RC-STOP' }
   if ($Deploy -and $ReadBackOnly) { $script:code = 2; Say 'Use either -Deploy or -ReadBackOnly, not both.'; throw 'D2RC-STOP' }
 
   if ($Deploy) {
     $given = $AuthorizeDeploy
     if (-not $given -and (Test-Interactive)) { try { $given = Read-Host ("Type the build id " + $Build + " to authorize the real PRODUCTION deployment") } catch { $given = '' } }
     if ($given -cne $Build) { Stop-Pre 'a real deployment needs explicit authorization: pass -AuthorizeDeploy with the same build id as -Build (or type it when asked).' }
+    if (-not $Authorization) { Stop-Pre 'a real deployment also needs the one-time authorization that was issued for it: -Authorization <id>.' }
   }
 
   Import-Module (Join-Path $PSScriptRoot 'secret-store.psm1') -Force
@@ -387,6 +464,42 @@ try {
   Say ('wrangler: the repository-pinned version ' + $pin.Json.version + ' (never downloaded)')
   $ev = Invoke-Guard @('env')
   if (-not $ev.Ok) { Stop-Pre $ev.Message }
+  New-Item -ItemType Directory -Path $tmp | Out-Null
+
+  if ($Reconcile) {
+    # ---- reads what is live and settles an attempt whose outcome was unknown. Changes only local records ----
+    Open-Lock
+    $o = Invoke-State @('show', '--env', $Target)
+    if (-not $o.Ok) { Stop-Pre $o.Message }
+    $proc = 'none'
+    foreach ($x in @($o.Json.open)) { if ($x) { $q = Find-AttemptProcess ([string]$x.folder) (Iso $x.startedAt); if ($q -eq 'found' -or ($q -eq 'unknown' -and $proc -eq 'none')) { $proc = $q } } }
+    $lv = Read-LiveArgs 'reconcile'
+    $rc = Invoke-State (@('reconcile', '--env', $Target, '--processes', $proc) + $lv.Args + $(if ($Authorization) { @('--settle', $Authorization) } else { @() }))
+    if (-not $rc.Ok) { Stop-With 30 ('STILL OPEN, NOTHING WAS CHANGED: ' + $rc.Message) }
+    $script:code = 0
+    Say ''
+    if ($rc.Json.state -eq 'nothing open') { Say 'RESULT: NO ATTEMPT IS OPEN.'; throw 'D2RC-STOP' }
+    Say ('RESULT: SETTLED. Attempt ' + $rc.Json.attempt + ': ' + $rc.Json.state + $(if ($rc.Json.proof -eq 'build-tag') { ' (recognized by its build tag, version ' + $rc.Json.versionId + '; that this very attempt made it is not proven)' }) + $(if ($rc.Json.because) { ' (' + $rc.Json.because + ')' }))
+    if ($rc.Json.state -eq 'deployed') { Say ('Now finish the checks: .\tools\deploy\deploy-production.ps1 -Build ' + $rc.Json.build + ' -ReadBackOnly -ServedBuild <the value the admin console shows>') }
+    throw 'D2RC-STOP'
+  }
+
+  if ($Deploy) {
+    # From here to the end of the read-back nobody else deploys. The cheap refusals come first; begin checks everything again.
+    Open-Lock
+    $hd = Invoke-Bounded (Get-Command git).Source @('rev-parse', 'HEAD') $root 30
+    $commit = $hd.Out.Trim()
+    if ($hd.ExitCode -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { Stop-Pre 'the commit of this checkout could not be read.' }
+    $bind = @('--env', $Target, '--id', $Authorization, '--build', $Build, '--commit', $commit)
+    $au = Invoke-State (@('check') + $bind)
+    if (-not $au.Ok) { Stop-Pre $au.Message }
+    $lv = Read-LiveArgs 'first'
+    if ($lv.Error) { Stop-Pre ('what is live could not be read (' + $lv.Error + '), so there would be no known version to go back to.') }
+    $lk = Invoke-State (@('live') + $bind + $lv.Args)
+    if (-not $lk.Ok) { Stop-Pre $lk.Message }
+    Say ('authorized: one deployment of ' + $Build + ', valid until ' + (Iso $au.Json.expiresAt) + '; the live version is the expected one (' + $au.Json.expectLive + ')')
+  }
+  if ($ReadBackOnly) { Show-OpenAttempt }
 
   $existing = Get-ExistingDeployments $wr
   if ($existing.Unknown) { Say ('NOTE: whether a production deployment already exists ' + $existing.Reason + '.') }
@@ -397,7 +510,6 @@ try {
   $wd = Test-WritesDisabled
   if ($wd) { Stop-Pre ('WRITES_ENABLED preflight: ' + $wd + ' Refusing to deploy a production asset while this is not confirmed.') }
 
-  New-Item -ItemType Directory -Path $tmp | Out-Null
   $before = $null
   if ($existing.Exists -and -not $ReadBackOnly) {
     $before = Get-Live $wr
@@ -458,7 +570,7 @@ try {
     if (-not $Deploy) {
       Say ''
       Say 'RESULT: VERIFIED ONLY. NOTHING WAS DEPLOYED.'
-      Say ('To deploy: .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -Deploy -AuthorizeDeploy ' + $Build)
+      Say ('To deploy: .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -Deploy -AuthorizeDeploy ' + $Build + ' -Authorization <id>')
       $script:code = 0
     } else {
       $wd2 = Test-WritesDisabled
@@ -483,20 +595,33 @@ try {
       if (-not $d2b.Ok -or $d2b.Json.digest -ne $d1.Json.digest) { Stop-Pre 'a deployment input changed during the last dry runs.' }
       Say 'last check passed: inputs, the fresh compile and the staged upload file all match what was verified'
 
+      # ---- the last look at what is live, then the authorization is used up and the attempt is open, in one step ----
+      $ls = Read-Deployments 'last'
+      if ($ls.Error) { Stop-Pre ('immediately before the upload, what is live could not be read (' + $ls.Error + ').') }
+      $lastArgs = if ($ls.None) { @('--none') } else { @('--file', $ls.File) + $lv.Extra }
+      $bg = Invoke-State (@('begin') + $bind + $lastArgs + @('--folder', $folder, '--limit', [string]$DeployTimeoutSec))
+      if (-not $bg.Ok) { Stop-Pre $bg.Message }
+      $script:phase = 'deploying'
+
       $real = Join-Path $tmp 'real'
       $since = [DateTime]::UtcNow.ToString('o')
-      $script:phase = 'deploying'
       $script:deployRuns++
       Say 'deploying to PRODUCTION now (one attempt, never retried)'
-      $r = Invoke-Bounded $node (@($wr) + $upArgs + @('--outdir', $real)) $app $DeployTimeoutSec -Wrangler
+      $r = Invoke-Bounded $node (@($wr) + $upArgs + @('--outdir', $real)) $app $DeployTimeoutSec -Wrangler -Report $bg.Json.report
+      $en = Invoke-State (@('ended', '--env', $Target, '--id', $Authorization) + $(if ($r.TimedOut) { @('--how', 'timeout') } else { @('--how', 'exit', '--code', [string]$r.ExitCode) }))
+      if (-not $en.Ok) { Say ('WARNING: the attempt record could not be updated (' + $en.Message + '). It stays open.') }
       Show-Output $r
       if ($r.TimedOut -or $r.ExitCode -ne 0) {
         $why = if ($r.TimedOut) { 'it did not finish within ' + $DeployTimeoutSec + ' seconds and was stopped' } else { 'wrangler exited with code ' + $r.ExitCode }
-        Stop-With 30 ("UNKNOWN OUTCOME: " + $why + ". The upload may or may not have happened. It was NOT retried and must not be retried blindly.`nCheck the real state with: .\tools\deploy\deploy-production.ps1 -Build " + $Build + " -ReadBackOnly")
+        Stop-With 30 ("UNKNOWN OUTCOME: " + $why + ". The upload may or may not have happened. It was NOT retried and must not be retried blindly. The attempt stays open and blocks every other deployment to production.`nLook at the real state with: .\tools\deploy\deploy-production.ps1 -Build " + $Build + " -ReadBackOnly`nSettle it, a few minutes later, with: .\tools\deploy\deploy-production.ps1 -Reconcile")
       }
       $script:phase = 'post'
       Say 'wrangler reports the deployment finished. Verifying what was really uploaded...'
-      $hand = $(if (-not $existing.Exists -and -not $existing.Unknown) { "`nThis was the FIRST production deployment -- there is no previous version to roll back to. See docs/production-setup.md section 9.6 (disable/pause, fix forward, never invent a rollback target)." } else { "`nDecide on a redeploy, or go back: .\tools\deploy\deploy-production.ps1 -Rollback -RollbackVersion " + $before.VersionId + " (it prints the command; this wrapper does neither on its own)." })
+      # whose deployment is live? Recorded before anything else is looked at, so a later finding leaves no open attempt behind
+      $rb = Read-Deployments 'after'
+      $own = if ($rb.File) { Invoke-State @('confirm', '--env', $Target, '--id', $Authorization, '--file', $rb.File) } else { $null }
+      if ($own -and $own.Ok) { Say ('this run made version ' + $own.Json.versionId + ', and it is live') }
+      $hand = $(if (-not $existing.Exists -and -not $existing.Unknown) { "`nThis was the FIRST production deployment -- there is no previous version to roll back to. See docs/production-setup.md section 9.6 (disable/pause, fix forward, never invent a rollback target)." } else { "`nFix forward with a new build (the same one is refused as already live), or go back: .\tools\deploy\deploy-production.ps1 -Rollback -RollbackVersion " + $before.VersionId + " (it prints the command; this wrapper does neither on its own)." })
       $wa = Invoke-Guard @('artifact', '--dir', $artDir)
       if (-not $wa.Ok -or $wa.Json.digest -ne $a1) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED. THE DEPLOYMENT HAPPENED. The staged upload file or its folder changed while the upload ran, so what was sent cannot be proven to be the verified Worker." + $hand) }
       $rf = Test-Bundle $real
@@ -511,16 +636,16 @@ try {
 
   if ($Deploy -or $ReadBackOnly) {
     $script:phase = 'post'
-    $rb = Invoke-Bounded $node @($wr, 'deployments', 'list', '--env', $Target, '--json') $app $ReadTimeoutSec -Wrangler
-    $rbFile = Join-Path $tmp 'deployments.json'
-    if ($rb.TimedOut -or $rb.ExitCode -ne 0) { Show-Output $rb; Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: wrangler could not read the deployments back. " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED.' } else { '' })) }
-    [IO.File]::WriteAllText($rbFile, $rb.Out, (New-Object System.Text.UTF8Encoding($false)))
+    if (-not $Deploy) { $rb = Read-Deployments 'history' }
+    $rbFile = $rb.File
+    if (-not $rbFile) { Show-Output $rb.Raw; Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: wrangler could not read the deployments back. " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED.' } else { '' })) }
     $depArgs = @('deployment', '--file', $rbFile)
     if ($Deploy) { $depArgs += @('--since', $since) }
     $dv = Invoke-Guard $depArgs
     if (-not $dv.Ok) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: " + $dv.Message + $(if ($Deploy) { "`nTHE DEPLOYMENT HAPPENED." } else { '' })) }
+    if ($Deploy -and -not $own.Ok) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: " + $own.Message + "`nTHE DEPLOYMENT HAPPENED. Check now with -LiveCheck. Settle the attempt, a few minutes later, with -Reconcile.") }
     $versionId = [string]$dv.Json.versionId
-    $vr = Invoke-Bounded $node @($wr, 'versions', 'view', $versionId, '--env', $Target, '--json') $app $ReadTimeoutSec -Wrangler
+    $vr = Read-VersionRaw $versionId
     $vrFile = Join-Path $tmp 'version.json'
     if ($vr.TimedOut -or $vr.ExitCode -ne 0) { Show-Output $vr; Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: wrangler could not read the deployed version back. " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED. ' } else { '' }) + 'Check the Workers dashboard.') }
     [IO.File]::WriteAllText($vrFile, $vr.Out, (New-Object System.Text.UTF8Encoding($false)))
@@ -535,6 +660,7 @@ try {
     $firstDeployment = $Deploy -and -not $existing.Exists -and -not $existing.Unknown
     Confirm-Production $vrFile $versionId $Build -AdminOnly:$firstDeployment -Happened $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED. ' } else { '' }) -Back $(if ($Deploy) { $hand } else { '' })
 
+    Exit-DeployLock   # the automatic part is over: a question to the owner has no time limit
     # ---- served build, via the admin console -- skipped on the FIRST deployment (the admin console is
     # not reliably reachable before Access secrets are entered, since worker/app/src/access.js validates
     # the Access JWT using ACCESS_TEAM_DOMAIN/ACCESS_AUD; asking for it here would be a deadlock, not a
@@ -553,7 +679,8 @@ try {
       Say 'code. Do not deploy anything else until all ten secrets are entered. Then run:'
       Say ('  .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -ReadBackOnly -ServedBuild <the value the admin console now shows>')
       Say 'to complete served-build confirmation -- only now possible, with secrets in place.'
-      Say 'If that says the version shows no tag: each secret makes a version without one. Deploy the same build once more.'
+      Say 'If that says the version shows no tag: each secret makes a version without one. The build is live, so it is not deployed again. Confirm it with'
+      Say ('  .\tools\deploy\deploy-production.ps1 -LiveCheck -ExpectBuild ' + $Build)
     } else {
       $served = $ServedBuild
       if (-not $served -and (Test-Interactive)) { try { $served = Read-Host 'Open the production admin console in a private window, confirm it asks for the second factor, read its Build value and type it here (Enter to skip)' } catch { $served = '' } }
@@ -563,6 +690,7 @@ try {
       # later deployment's own equivalent failure would get.
       $onlyDeployment = -not $existing.Unknown -and $existing.Exists -and $existing.Count -le 1
       $firstAcceptanceHint = if ($onlyDeployment) { "`nThis is still the only production deployment ever made -- there is no other known-good state to fall back to. DISABLE EXPOSURE NOW (remove the Worker's route, or pause it, from the Cloudflare dashboard) rather than leaving unconfirmed code live and reachable." } else { '' }
+      if ($served) { Save-Served $versionId $served }
       if ($served -and $served -cne $Build) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: the admin console shows build ""$served"", not ""$Build"". " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED.' } else { '' }) + $firstAcceptanceHint) }
       if (-not $served) { Stop-With 21 ("DEPLOYED AND READ BACK, SERVED BUILD NOT CONFIRMED.`nWrangler shows the right deployment, but nobody confirmed the build id the Worker actually serves. Read it in the production admin console, then run:`n  .\tools\deploy\deploy-production.ps1 -Build $Build -ReadBackOnly -ServedBuild <the value shown>" + $firstAcceptanceHint) }
       Say 'served build id confirmed by you'
@@ -580,9 +708,11 @@ try {
     Say ('UNEXPECTED ERROR: ' + $_.Exception.Message)
     if ($script:phase -eq 'deploying') { $script:code = 30; Say 'UNKNOWN OUTCOME: the error happened while the real upload was in flight. It was NOT retried.' }
     elseif ($script:phase -eq 'post') { $script:code = 20; Say 'POST-DEPLOYMENT VERIFICATION FAILED after the deployment happened.' }
+    elseif ($Reconcile) { $script:code = 30; Say 'NOTHING WAS SETTLED, AND THIS RUN SENT NOTHING. An earlier attempt may still be running or may have arrived.' }
     else { $script:code = 10; Say 'PRE-DEPLOYMENT FAILURE: nothing was deployed.' }
   }
 } finally {
+  Exit-DeployLock
   if (Test-Path -LiteralPath $tmp) {
     try { Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction Stop }
     catch { Say ('WARNING: cleanup of the temporary directory failed: ' + $_.Exception.Message); $script:cleanupFailed = $true }

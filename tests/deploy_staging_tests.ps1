@@ -24,7 +24,15 @@ function New-Fixture([string]$subdir = '') {
   $null = $made.Add($state)
   [pscustomobject]@{ Root = $j.root; Build = $j.build; State = $state; Script = (Join-Path $j.root 'tools/deploy/deploy-staging.ps1') }
 }
+# the owner's one-time authorization for this fixture, as the owner's own process would write it. $over changes single fields
+function Authorize([object]$fx, [string]$over = '{}') {
+  $f = [IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($f, $over)
+  $id = & node -e "const f=require(process.argv[1]); console.log(f.authorize(process.argv[2],'staging',process.argv[3],JSON.parse(require('fs').readFileSync(process.argv[4],'utf8'))))" (Join-Path $here 'deploy_staging_fixture.js') $fx.Root $fx.State $f
+  Remove-Item -LiteralPath $f; return ([string]$id).Trim()
+}
+$env:CLAUDE_CODE_SESSION_ID = 'test-session-a'   # the runner the test authorizations are for
 function Run([object]$fx, [string[]]$ScriptArgs, [string]$mode = '', [hashtable]$extraEnv = @{}) {
+  if ($ScriptArgs -contains '-Deploy' -and $ScriptArgs -contains '-AuthorizeDeploy' -and $ScriptArgs -notcontains '-Authorization') { $ScriptArgs += @('-Authorization', (Authorize $fx)) }
   $env:FAKE_WR_STATE = $fx.State; $env:FAKE_WR_MODE = $mode
   foreach ($k in $extraEnv.Keys) { Set-Item -LiteralPath ('Env:' + $k) -Value $extraEnv[$k] }
   $ErrorActionPreference = 'Continue'
@@ -146,7 +154,8 @@ $real = @($calls | Where-Object { $_.args[0] -eq 'deploy' -and ($_.args -notcont
 function Strip([string[]]$a) { $o = @(); for ($i = 0; $i -lt $a.Count; $i++) { if ($a[$i] -eq '--dry-run') { continue }; if ($a[$i] -eq '--outdir') { $i++; continue }; $o += $a[$i] }; $o -join ' ' }
 Check ((Strip $dryA) -ceq (Strip $real)) 'the real deploy has exactly the arguments of the last dry run (apart from the output directory)' ((Strip $dryA) + ' | ' + (Strip $real))
 Check (($real -contains '--no-bundle') -and ($real -contains '--config') -and ($real -contains '--strict') -and ($real -notcontains '--define') -and ($real[1] -match 'art[\\/]index\.js$')) 'the real deploy uploads the staged compiled file with --no-bundle, --config and --strict, and rebuilds nothing' ($real -join ' ')
-Check (@($calls | Where-Object { $_.args[0] -eq 'deployments' }).Count -eq 1) 'authorized deploy: one authenticated deployments read' $r.Out
+$kinds = @($calls | ForEach-Object { if ($_.args[0] -eq 'deploy') { if ($_.args -contains '--dry-run') { 'dry' } else { 'REAL' } } else { $_.args[0] } }) -join ' '
+Check ($kinds -ceq 'deployments dry dry dry dry deployments REAL deployments versions') 'authorized deploy: what is live is read first, once more straight before the upload, and right after it' $kinds
 $vcalls = @($calls | Where-Object { $_.args[0] -eq 'versions' })
 Check ($vcalls.Count -eq 1 -and ($vcalls[0].args -join ' ') -match '^versions view [0-9a-f-]{36} --env staging --json$') 'authorized deploy: then one read of that exact version, read only, with --env staging' ($vcalls | ForEach-Object { $_.args -join ' ' })
 $r2 = Run $fx @('-Build', $b, '-ReadBackOnly', '-ServedBuild', $b)
@@ -157,7 +166,7 @@ Check ((RealDeploys $fx) -eq 1) '-ReadBackOnly never deploys' $r2.Out
 function Post([object]$r, [string]$text) { ($r.Code -eq 20) -and ($r.Out -match 'POST-DEPLOYMENT VERIFICATION FAILED') -and ($r.Out -notmatch 'PRE-DEPLOYMENT FAILURE') -and ($r.Out -match $text) }
 $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) 'rb-mismatch'
 Check ((Post $r 'THE DEPLOYMENT HAPPENED') -and (RealDeploys $fx) -eq 1) 'a read-back that shows a different tag is a post-deployment failure' $r.Out
-$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) 'rb-fail'
+$fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) 'rb-fail@after'
 Check ((Post $r 'THE DEPLOYMENT HAPPENED') -and (RealDeploys $fx) -eq 1) 'a read-back that cannot run is a post-deployment failure' $r.Out
 function RB([string]$mode, [string]$text, [string]$label) {
   $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b) $mode
@@ -171,7 +180,7 @@ RB 'rb-badid' 'not a Worker version id' 'a version id that is not a Worker versi
 RB 'rb-novers' 'exactly one version' 'a deployment answer with no versions is refused'
 RB 'rb-notime' 'no readable time' 'a deployment answer with no time is refused'
 RB 'rb-tie' 'ambiguous' 'two newest deployments with the same time are refused as ambiguous'
-RB 'rb-notjson' 'not JSON' 'a deployments answer that is not JSON is refused'
+RB 'rb-notjson@after' 'not JSON' 'a deployments answer that is not JSON is refused'
 RB 'rbv-fail' 'could not read the deployed version' 'a version read that fails is a post-deployment failure'
 RB 'rbv-otherid' 'different version' 'an answer for a different version is refused'
 RB 'rbv-stale' 'older than this run' 'a deployed version older than this run is refused'

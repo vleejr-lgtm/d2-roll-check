@@ -29,7 +29,15 @@ function New-Fixture([hashtable]$opts = @{}) {
   $null = $made.Add($state)
   [pscustomobject]@{ Root = $j.root; Build = $j.build; State = $state; Script = (Join-Path $j.root 'tools/deploy/deploy-production.ps1') }
 }
+# the owner's one-time authorization for this fixture, as the owner's own process would write it. $over changes single fields
+function Authorize([object]$fx, [string]$over = '{}') {
+  $f = [IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($f, $over)
+  $id = & node -e "const f=require(process.argv[1]); console.log(f.authorize(process.argv[2],'production',process.argv[3],JSON.parse(require('fs').readFileSync(process.argv[4],'utf8'))))" (Join-Path $here 'deploy_staging_fixture.js') $fx.Root $fx.State $f
+  Remove-Item -LiteralPath $f; return ([string]$id).Trim()
+}
+$env:CLAUDE_CODE_SESSION_ID = 'test-session-a'   # the runner the test authorizations are for
 function Run([object]$fx, [string[]]$ScriptArgs, [string]$mode = '', [hashtable]$extraEnv = @{}) {
+  if ($ScriptArgs -contains '-Deploy' -and $ScriptArgs -contains '-AuthorizeDeploy' -and $ScriptArgs -notcontains '-Authorization') { $ScriptArgs += @('-Authorization', (Authorize $fx)) }
   $env:FAKE_WR_STATE = $fx.State; $env:FAKE_WR_MODE = $mode
   foreach ($k in $extraEnv.Keys) { Set-Item -LiteralPath ('Env:' + $k) -Value $extraEnv[$k] }
   $ErrorActionPreference = 'Continue'
@@ -146,6 +154,12 @@ $r = Run $fx5 @('-Rollback')
 Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'only 1 deployment') '5c. -Rollback refuses with exactly one deployment -- nothing distinct exists to restore' $r.Out
 Check ($r.Out -notmatch "'wrangler.*rollback") '5c. no rollback command is printed with only one deployment' $r.Out
 
+# ---------- 5d. the same build again: it is live already, so nothing is sent, whatever is authorized ----------
+$r = Run $fx5 @('-Build', $b5, '-Deploy', '-AuthorizeDeploy', $b5, '-ServedBuild', $b5)
+Check ($r.Code -eq 10 -and $r.Out -match 'ALREADY LIVE' -and (RealDeploys $fx5) -eq 1) '5d. a build that is live already is not deployed again' $r.Out
+# from here on the first version counts as an older build
+$vf = Join-Path $fx5.State 'versions.json'; [IO.File]::WriteAllText($vf, ([IO.File]::ReadAllText($vf)).Replace(('"workers/tag":"' + $b5 + '"'), '"workers/tag":"aaaaaaaa"'))
+
 # ---------- 6. a SECOND deploy (secrets now presumed entered, per the documented sequence) makes the
 # served-build check run inline again, as before, and -Rollback can now identify a genuine prior version ----
 $r = Run $fx5 @('-Build', $b5, '-Deploy', '-AuthorizeDeploy', $b5, '-ServedBuild', $b5)
@@ -158,7 +172,7 @@ Check ($ac -contains '--build' -and $ac -contains $b5 -and $ac -notcontains '--a
 Check ($r.Out -match 'in-game writes off \(read back from Cloudflare\)' -and $r.Out -match 'second factor cannot be seen from outside') '6. writes off is read from the live version, and the second factor is honestly left to the owner' $r.Out
 $r = Run $fx5 @('-Rollback')
 Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'no -RollbackTarget was named') '6b. -Rollback with a distinct previous deployment existing STILL refuses without a named target -- a count alone never qualifies one' $r.Out
-Check ($r.Out -match 'current deployment: version' -and $r.Out -match 'Candidates on record' -and $r.Out -match ('tag: ' + $b5)) '6b. the refusal lists the real candidates (version id + tag) for the owner to judge themselves' $r.Out
+Check ($r.Out -match 'current deployment: version' -and $r.Out -match 'Candidates on record' -and $r.Out -match 'tag: aaaaaaaa') '6b. the refusal lists the real candidates (version id + tag) for the owner to judge themselves' $r.Out
 Check ($r.Out -notmatch "'wrangler.*rollback --env production'") '6b. no rollback command is printed when no target was named' $r.Out
 Check ((Calls $fx5 | Where-Object { $_.args -contains 'rollback' }).Count -eq 0) '6b. -Rollback never actually calls wrangler rollback'
 
@@ -167,11 +181,9 @@ $r = Run $fx5 @('-Rollback', '-RollbackTarget', 'nonexistent-build-tag-zzz')
 Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'no deployment carries build tag "nonexistent-build-tag-zzz"') '6c. -RollbackTarget naming an unknown tag is refused, never invented' $r.Out
 Check ($r.Out -notmatch "'wrangler.*rollback --env production'") '6c. no rollback command is printed for an unidentifiable target' $r.Out
 
-# ---------- 6d. -RollbackTarget naming the EARLIER deployment's own real tag (both deploys in this
-# fixture happen to share build id $b5 -- the first deployment's version still carries it, distinct from
-# the current, SECOND deployment's version, which is excluded as "current") succeeds and identifies it ----------
-$r = Run $fx5 @('-Rollback', '-RollbackTarget', $b5)
-Check ($r.Code -eq 0 -and $r.Out -match 'current deployment: version' -and $r.Out -match ('identified rollback target: version .* build tag "' + $b5 + '"')) '6d. an owner-named, explicitly identified target is accepted and distinguished from the current deployment' $r.Out
+# ---------- 6d. -RollbackTarget naming the EARLIER deployment's own real tag succeeds and identifies it ----------
+$r = Run $fx5 @('-Rollback', '-RollbackTarget', 'aaaaaaaa')
+Check ($r.Code -eq 0 -and $r.Out -match 'current deployment: version' -and $r.Out -match ('identified rollback target: version .* build tag "aaaaaaaa"')) '6d. an owner-named, explicitly identified target is accepted and distinguished from the current deployment' $r.Out
 Check ($r.Out -match 'wrangler\.js" rollback [0-9a-f-]{36} --env production') '6d. -Rollback prints the exact command, with the version id, once a target is explicitly identified' $r.Out
 Check ($r.Out -match 'named by you, not inferred by this script') '6d. the script is explicit that naming the target is the owner''s own claim, not its own inference' $r.Out
 Check ((Calls $fx5 | Where-Object { $_.args -contains 'rollback' }).Count -eq 0) '6d. -Rollback still never actually calls wrangler rollback'
@@ -197,7 +209,9 @@ Set-History $fx7c @(@{ id = '11111111-1111-4111-8111-111111111111'; tag = 'aaaaa
 $r = Run $fx7c @('-Build', $b7c, '-Deploy', '-AuthorizeDeploy', $b7c, '-ServedBuild', $b7c) 'live-writes-on'
 Check ($r.Code -eq 22 -and $r.Out -match 'IN-GAME WRITES OFF NOT CONFIRMED' -and $r.Out -notmatch 'RESULT:') '7. a deployed version with writes on is exit 22, whatever wrangler.toml says' $r.Out
 
-$r = Run $fx7c @('-Build', $b7c, '-Deploy', '-AuthorizeDeploy', $b7c, '-ServedBuild', 'deadbeef')
+$fx7d = New-Fixture; $b7d = $fx7d.Build
+Set-History $fx7d @(@{ id = '11111111-1111-4111-8111-111111111111'; tag = 'aaaaaaaa' })
+$r = Run $fx7d @('-Build', $b7d, '-Deploy', '-AuthorizeDeploy', $b7d, '-ServedBuild', 'deadbeef')
 Check ($r.Code -eq 20 -and $r.Out -match 'the admin console shows build "deadbeef"' -and $r.Out -notmatch 'RESULT:') '7. another build in the admin console than the deployed one fails' $r.Out
 
 # ---------- 8. a deploy that cannot name what it replaces is refused before the upload ----------
