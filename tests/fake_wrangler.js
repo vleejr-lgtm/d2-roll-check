@@ -67,7 +67,7 @@ if (args[0] === 'deploy'){
   const tag = val('--tag');
   // Shapes copied from real wrangler 4.171.0 answers (sanitized): the deployment has versions[] and no build tag, the version has the tag.
   const record = () => {
-    const d = readDeps(), vs = readVers(), vid = crypto.randomUUID(), now = Date.now();
+    const d = readDeps(), vs = readVers(), vid = crypto.randomUUID(), now = Math.max(Date.now(), ...d.map(x => Date.parse(x.created_on) + 1));   // two in the same millisecond only where a test wants that (rb-tie)
     // resources.bindings as real wrangler 4.173.1 lists them (Dec 23 2026): variables with text, secrets by name only
     const envName = val('--env') || 'staging', sf = path.join(state, 'secrets.json'), secrets = fs.existsSync(sf) ? JSON.parse(fs.readFileSync(sf, 'utf8')) : [];
     const resources = { bindings: [{ type: 'plain_text', name: 'ENVIRONMENT', text: envName }, { type: 'plain_text', name: 'WRITES_ENABLED', text: mode.has('live-writes-on') ? 'true' : 'false' },
