@@ -22,7 +22,7 @@ d(500, "Mail Gun", 3, 5, KIN); d(501, "Locked Gun", 3, 6, KIN); d(502, "Good Gun
 d(600, "Enhancement Core", 0, 3, CONS); d(601, "Alloy", 0, 3, CONS)
 W = {}
 def reset():
-    W.clear(); W.update({'actions': [], 'tok': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False, 'k2': 'char', 'k2lock': 0, 'plug': 10})
+    W.clear(); W.update({'actions': [], 'tok': [], 'at': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False, 'k2': 'char', 'k2lock': 0, 'plug': 10})
 reset()
 def profile():
     inv = [{"itemHash": 501, "itemInstanceId": "K1", "bucketHash": KIN, "state": 1}, {"itemHash": 502, "itemInstanceId": "K2", "bucketHash": KIN}, {"itemHash": 503, "itemInstanceId": "K3", "bucketHash": KIN}]
@@ -108,7 +108,7 @@ async def route(rt):
     if '127.0.0.1' in u: return await rt.continue_()
     if '/Actions/' in u:
         b = json.loads(rt.request.post_data or '{}'); name = u.rstrip('/').split('/')[-1]; W['actions'].append((name, b))
-        W['tok'].append(rt.request.headers.get('authorization') or '')   # which account's token this attempt actually carried (05M M28 Batch C)
+        W['at'].append(time.time()); W['tok'].append(rt.request.headers.get('authorization') or '')   # which account's token this attempt actually carried (05M M28 Batch C)
         f = W['fail'].get(len(W['actions']), W['fail'].get('all'))
         if f == 'abort': return await rt.abort()
         if f == 'html': return await rt.fulfill(status=502, body='<html>Bad gateway</html>', headers={"access-control-allow-origin": "*", "content-type": "text/html"})
@@ -742,6 +742,10 @@ async def main():
             # no await between them on a single attempt, so there is no token-swap gap within one attempt; the only
             # gap in writeAttempts' loop is the throttle sleep between attempts, and actLive runs again, synchronously,
             # before the next attempt is ever placed. That is what this phase exercises and confirms empirically. ----
+            # the second tab is open before the request: opened during the two second wait it could be ready too late, on a slow machine
+            tabB = await wctx3.new_page()
+            await tabB.goto(BASE + 'shaders.html')
+            await tabB.wait_for_function("typeof bungieAction === 'function'")
             W['fail'] = {1: (36, 'Throttled', 2)}
             job = asyncio.ensure_future(tabA.evaluate(SEND, lock2))
             for _ in range(100):
@@ -750,10 +754,8 @@ async def main():
             tok_after_first = W['tok'][-1] if W['tok'] else ''
             check('T' in tok_after_first and 'T2' not in tok_after_first, E + " batch C: X's first attempt carried X's own token, not Y's, before Y exists yet (%r)" % tok_after_first)
 
-            tabB = await wctx3.new_page()
-            await tabB.goto(BASE + 'shaders.html')
-            await tabB.wait_for_function("typeof bungieAction === 'function'")
             gen_before = await tabA.evaluate("acctGen")
+            sent_before = n(); signed_in = time.time()
             await tabB.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2', exp: Date.now()+3600e3, bnetId:'B2'}))")   # Y genuinely signs in, while X's retry is still pending
             try:
                 await tabA.wait_for_function("acctGen > %d" % gen_before, timeout=5000); gen_bumped = True
@@ -763,6 +765,7 @@ async def main():
             check(await tabA.evaluate("ticketLive({gen: %d, bnet: 'B1'})" % gen_before) is False, E + " batch C: Tab A's ticket for X is no longer live once Y's token is the current one (checked directly by Bungie id, not only by acctGen -- a second, independent guard)")
             r = await job
             check(n() == 1 and r[0] == 'error' and r[5] is True, E + " batch C: Y genuinely signing in during the throttle wait stops X's retry before it is ever sent (%d requests) %s" % (n(), r[3:4]))
+            if n() != 1: print('       sent before Y signed in: %d, in all: %d; each one: seconds from the sign in, end of the made up token: %s' % (sent_before, n(), [('%+.2f' % (t - signed_in), x[-2:]) for t, x in zip(W['at'][-n():], W['tok'][-n():])]), flush=True)
 
             # ---- Y resolves for real: reload against the new token, run myAccount() against route()'s B2:77 answer.
             # X's seeded account data must not be visible to Y (switchOwner puts it away, it does not leak forward). ----
