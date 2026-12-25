@@ -225,7 +225,8 @@ function deploymentRead(text, sinceIso){
     if (!Number.isFinite(since)) return { ok: false, reason: 'bad --since value' };
     if (t < since - SKEW_MS) return { ok: false, reason: 'the newest deployment is older than this run, so it is not the one this run made' };
   }
-  return { ok: true, versionId: v.version_id.toLowerCase(), createdOn: new Date(t).toISOString() };
+  const name = r => !r ? '' : typeof r.d.id === 'string' && /^[\w-]{1,100}$/.test(r.d.id) ? r.d.id : '?', before = rows[1];   // '': there is none, '?': it has no usable id
+  return { ok: true, versionId: v.version_id.toLowerCase(), createdOn: new Date(t).toISOString(), deploymentId: name(rows[0]), previousId: name(before) };
 }
 
 function versionRead(text, versionId, build, sinceIso, deploymentIso){
