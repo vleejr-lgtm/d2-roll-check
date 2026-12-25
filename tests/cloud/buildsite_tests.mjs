@@ -81,4 +81,4 @@ out = tmp(); c = cli(['--api-key', KEY, '--out', out, '--build', 't', '--staging
 ok(c.status === 0 && /staging: true/.test(written(out)), 'command line: --staging builds and writes staging: true');
 out = tmp(); c = cli(['--api-key', KEY, '--out', out, '--build', 't']);
 ok(c.status === 0 && !/staging/.test(written(out)), 'command line: without --staging, nothing staging-related is written at all');
-done();
+process.exit(done() ? 1 : 0);

@@ -2,6 +2,7 @@
 // (tests/e2e_optimizer_unit.py runs it in CI). Synthetic inventories (tests/fixtures/optimizer_gen.js); mod costs in
 // them are test values. The exhaustive oracle below shares no search code with the engine: it enumerates every
 // combination of every candidate (no pruning, no bounds) and ranks them with the documented keys.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const path = require('path');
 const root = path.join(__dirname, '..');
 const MR = require(path.join(root, 'modrules.js')), A = require(path.join(root, 'armoroptimizer.js')), G = require('./fixtures/optimizer_gen.js');

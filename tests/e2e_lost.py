@@ -117,11 +117,13 @@ async def run(scn):
       await pg.screenshot(path=_paths.out('today_week_phone_%s.png') % scn)
     else:
       print('anchor saved:', await pg.evaluate("localStorage.getItem('lsAnchor')"))
-    print('errors', errs); await b.close()
+    await b.close(); return ['%s: %s' % (scn, e) for e in errs]
 import copy
 base = copy.deepcopy(prof)
 async def main():
   global prof
+  errs = []
   for scn in ['api', 'mot', 'none', 'signedout']:
-    prof = copy.deepcopy(base); await run(scn)
+    prof = copy.deepcopy(base); errs += await run(scn)
+  print('errors', errs)   # once, after every scenario
 asyncio.run(main())

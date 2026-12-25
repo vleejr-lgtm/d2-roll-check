@@ -1,4 +1,5 @@
 // inventory.js (05M Phase 1): the display model for accepted changes. Pure: fake storage, clock and account.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const make = require('../inventory.js');
 let fails = 0, n = 0;
 const check = (c, m, x) => { n++; if (!c){ fails++; console.log('FAIL ' + m + (x === undefined ? '' : '  ' + JSON.stringify(x))); } else console.log('ok   ' + m); };

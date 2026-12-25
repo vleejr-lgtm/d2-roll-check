@@ -4,6 +4,7 @@
 // (tests/e2e_sw_cache.py covers the parts that need a real browser: offline navigation, cross-cache isolation
 // in a live fetch, and the private-route exclusion.)
 'use strict';
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 let pass = 0, fail = 0;
 const ok = (c, m, x) => { if (c) { pass++; console.log('  ok  ', m); } else { fail++; console.log('  FAIL', m, x !== undefined ? JSON.stringify(x) : ''); } };

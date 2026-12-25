@@ -1,3 +1,4 @@
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const SV = require('../statview.js'), MR = require('../modrules.js'); let f = 0;
 const ok = (c, m) => { if (!c) { f++; console.log('FAIL', m); } };
 // Every one of the six hashes maps to its own name, taken from the authoritative ModRules table (no second copy)

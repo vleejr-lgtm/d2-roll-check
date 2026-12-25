@@ -153,7 +153,8 @@ try:
     for secret in (fake_key, fake_env, 'abcdefgh12345678', 'onetimecode99', 'sessionvalue1', 'csrfvalue1', 'eyJ'):
         check(secret not in why, 'redacted from the reason: ' + secret[:6], why)
     check('status 401' in why and 'view=home' in why, 'the rest of a redacted line is kept', why)
-    check(parsed == ['headers ' + fake_key], 'the retry decision still reads the real, unredacted errors list')
+    check(parsed[:1] == ['headers ' + fake_key] and len(parsed) == 5 and all(x.startswith('FAIL ') for x in parsed[1:]) and parsed[-1] == 'FAIL env ' + fake_env,
+          'the retry decision still reads the real, unredacted errors list, and the printed failures missing from it', len(parsed or []))
     plain = 'apiKey: missing, cookie: must be Secure, item 6917529000000000701, build a80e03eedab606daa8561e7cc862fb3fe33429ec'
     check(ra.redact(plain) == plain, 'ordinary diagnostics are not redacted', ra.redact(plain))
     for keep in ('Basic authentication required', 'url ?state=open&x=1', "{'un': True, 'turnon': False}", 'token: missing'):
@@ -284,8 +285,8 @@ try:
     eligible, reason = ra.retry_eligible('e2e_build_creator.py', 'assertion', None)
     check(not eligible, 'an unparseable errors line is never eligible, even in an allowlisted test')
 
-    eligible, reason = ra.retry_eligible('e2e_block.py', 'timeout', None)
-    check(eligible, 'a timeout keeps the generic, bounded infrastructure retry regardless of allowlisting (M08)')
+    for name in ('e2e_block.py', 'e2e_build_creator.py'):
+        check(not ra.retry_eligible(name, 'timeout', None)[0], 'a timeout is never retried: a check may have failed before it (%s)' % name)
 
     # --- end to end through main(): allowlisted assertion really retries and can recover; unexpected
     #     kinds block immediately, with no retry attempt made at all ---
@@ -548,16 +549,34 @@ try:
     # no receipt after any kind of failed test
     for label, body in (('assertion', "print(\"errors ['broken']\")\n"), ('crash', "raise RuntimeError('x')\n"),
                         ('no marker', "print('nothing')\n"), ('exit code', "import sys\nprint('errors []')\nsys.exit(3)\n"),
-                        ('timeout', "import time\ntime.sleep(30)\n")):
+                        ('timeout', "import time\ntime.sleep(30)\n"),
+                        # a part of a test must not speak for the whole, and the exit code (0 in all of these) proves nothing
+                        ('earlier part failed', "print(\"errors ['part 1']\")\nprint('errors []')\n"),
+                        ('marker per part', "print('errors []')\nprint('errors []')\n"),
+                        ('stopped after a part', "import sys\nprint('errors []')\nprint('part 2 starts')\nsys.exit(0)\n"),
+                        ('marker on stderr', "import sys\nprint(\"errors ['x']\")\nprint('errors []', file=sys.stderr)\n"),
+                        ('only on stderr', "import sys\nprint('errors []', file=sys.stderr)\n"),
+                        ('malformed', "print('errors [')\n"), ('trailing words', "print('errors [] or so')\n"), ('other word', "print('errors: 0')\n"),
+                        ('glued marker', "import sys\nsys.stdout.write('half a line')\nprint('errors []')\n"),
+                        ('unlisted FAIL', "print('ok   one')\nprint('FAIL two')\nprint('errors []')\n"),
+                        ('unlisted not ok', "print('not ok 2 - x')\nprint('errors []')\n"),
+                        # recovers on a second run: without a retry the first failure stands
+                        ('silent failure, then a hang once', "import os, time\nif os.path.exists('second'): print('errors []')\nelse:\n    open('second', 'w').close(); errs = ['noted, not printed']; time.sleep(30)\n"),
+                        ('printed failure, then a hang once', "import os, time\nif os.path.exists('second'): print('errors []')\nelse:\n    open('second', 'w').close(); print('FAIL x', flush=True); time.sleep(30)\n")):
         failing = make_suite('fail_' + label.replace(' ', '_'), {'e2e_ok.py': "print('errors []')\n", 'e2e_bad.py': body})
-        if label == 'timeout':
+        if label == 'timeout' or 'hang' in label:
             ra.run = lambda p, timeout=1.5: real_run(p, timeout)
         try:
             rec = fresh()
             code, out = run_main(failing, ['--shard', '0/1', '--receipt', rec])
         finally:
             ra.run = real_run
-        check(code == 1 and not os.path.exists(rec), 'no receipt after a failed test: ' + label, (code, out[-200:]))
+        check(code == 1 and not os.path.exists(rec) and '1 failed: e2e_bad.py' in out and 'passed on retry' not in out,
+              'red, no retry and no receipt after a failed test: ' + label, (code, out[-200:]))
+    # and a whole, clean test stays green, also with noise around it
+    good = make_suite('good', {'e2e_a.py': "import sys\nprint('ok   one')\nprint('0 failed')\nprint('errors: 0')\nprint('a warning', file=sys.stderr)\nprint('errors', [])\n"})
+    rec = fresh(); code, out = run_main(good, ['--shard', '0/1', '--receipt', rec])
+    check(code == 0 and os.path.exists(rec), 'a complete clean test passes', (code, out[-300:]))
 
     # the one permitted retry still works inside a shard, and then the receipt is written
     flag = os.path.join(tmp, 'retried.flag')
@@ -568,6 +587,26 @@ try:
     code, out = run_main(retrying, ['--shard', '0/1', '--receipt', rec])
     check(code == 0 and 'passed on retry' in out and os.path.exists(rec) and read(rec).startswith(b'0/1 1 1 '),
           'an eligible retry that passes gives a receipt', (code, out[-300:]))
+
+    # but not when the test also printed a failure that is missing from its list: the retry would hide that one
+    # and not when anything else was wrong with that run. Every second run here is clean
+    sig = 'page stays responsive during the run (longest timer gap 213 ms over 540 ticks)'
+    said = "print('errors', [%r])" % sig
+    for i, (label, first, want) in enumerate((
+            ('alone', said, 0), ('with its own FAIL line', "print('FAIL ' + %r); " % sig + said, 0),
+            ('with another FAIL line', "print('FAIL something else'); " + said, 1),
+            ('with another error in the list', "print('errors', [%r, 'something else'])" % sig, 1),
+            ('then a nonzero exit', said + '; sys.exit(3)', 1), ('then killed', said + '; sys.stdout.flush(); os._exit(139)', 1),
+            ('then more output', said + "; print('one more thing')", 1), ('then a clean line', said + "; print('errors []')", 1),
+            ('then a crash', said + "; raise RuntimeError('x')", 1), ('then a hang', said + '; sys.stdout.flush(); time.sleep(30)', 1),
+            ('as an empty list', "print('errors [ ]')", 1))):
+        flag = os.path.join(tmp, 'retried-%d.flag' % i)
+        two = make_suite('retry_with_%d' % i, {'e2e_build_creator.py': (
+            "import os, sys, time\nif os.path.exists(%r): print('errors []')\nelse:\n    open(%r, 'w').close(); %s\n") % (flag, flag, first)})
+        if 'hang' in label: ra.run = lambda p, timeout=1.5: real_run(p, timeout)
+        try: rec = fresh(); code, out = run_main(two, ['--shard', '0/1', '--receipt', rec])
+        finally: ra.run = real_run
+        check(code == want and os.path.exists(rec) == (not want), 'the approved failure %s: %s' % (label, 'retried' if not want else 'red, no retry'), (code, out[-300:]))
 
     # --- results that are missing, repeated or someone else's ---
     import types, inspect, re

@@ -1,6 +1,7 @@
 // Portable builds, DIM interoperability and sharing (loadoutio.js, Task 05B). Run: node tests/interop_tests.js
 // (tests/e2e_interop_unit.py runs it in CI). DIM fixtures in tests/fixtures/interop are DIM's own test links at a
 // pinned revision and one live public share answer, sanitized (instance ids replaced). Everything else is synthetic.
+process.exitCode = 97;   // unfinished: only the process.exit at the end of this suite replaces it (tests/e2e_result_integrity.py)
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..'), FX = path.join(__dirname, 'fixtures', 'interop');
 const mk = s => ({ getItem: k => (k in s ? s[k] : null), setItem: (k, v) => { s[k] = String(v); }, removeItem: k => { delete s[k]; } });
