@@ -19,10 +19,11 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
-# The page tests run in three shards at once; `page-tests` is the gate behind them and the required check. It is green only
+# The page tests run in shards at once; `page-tests` is the gate behind them and the required check. It is green only
 # when every shard ended well and left a receipt of this very run, attempt and commit (docs/operations-runbook.md). "Re-run
-# failed jobs" stays red unless every shard runs again: use "Re-run all jobs". More shards: one more matrix entry, output and
-# gate line. tests/ci_guard_tests.js knows the exact shape of this file and fails on anything else.
+# failed jobs" stays red unless every shard runs again: use "Re-run all jobs". The matrix
+# list is the one place that says how many there are: the runner gets its total from it, the gate compares every receipt with
+# it, and the outputs and gate lines must match it. tests/ci_guard_tests.js knows the exact shape of this file and fails on anything else.
 jobs:
   shards:
     runs-on: ubuntu-latest
@@ -30,11 +31,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: [0, 1, 2, 3]
     outputs:
       s0: ${{ steps.receipt.outputs.s0 }}
       s1: ${{ steps.receipt.outputs.s1 }}
       s2: ${{ steps.receipt.outputs.s2 }}
+      s3: ${{ steps.receipt.outputs.s3 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,6 +112,7 @@ jobs:
             ${{ needs.shards.outputs.s0 }}
             ${{ needs.shards.outputs.s1 }}
             ${{ needs.shards.outputs.s2 }}
+            ${{ needs.shards.outputs.s3 }}
         run: |
           set -euo pipefail
           red() { echo "::error title=page-tests::$1"; exit 1; }

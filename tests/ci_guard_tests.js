@@ -401,6 +401,7 @@ ${each(i => '            ${{ needs.shards.outputs.s' + i + ' }}')}
   // the first line that is not as agreed, or nothing. The number of shards is read from the matrix
   const flaw = t => { const got = plain(t), n = ((got.find(l => /^        shard: \[/.test(l)) || '').match(/\d+/g) || []).length, want = agreed(n); if (n < 2) return 'fewer than two shards';
     for (let i = 0; i < Math.max(got.length, want.length); i++) if (got[i] !== want[i]) return 'has "' + (got[i] === undefined ? 'nothing' : got[i].trim()) + '" where "' + (want[i] === undefined ? 'nothing' : want[i].trim()) + '" was agreed'; return ''; };
+  const S = ((plain(raw).find(l => /^        shard: \[/.test(l)) || '').match(/\d+/g) || []).length, ids = Array.from({ length: S }, (_, i) => i), end = S - 1;   // as many shards as the workflow has, for every check below
   const same = w => w.f !== 'tests.yml' && /page-tests/i.test(w.t);
   // Plain ASCII and these two signs only. YAML and JavaScript disagree about other line breaks and spaces, and a comment could
   // hide a live line behind one from every check here. Another harmless sign may be added to the list
@@ -457,24 +458,24 @@ ${each(i => '            ${{ needs.shards.outputs.s' + i + ' }}')}
   const sh = (text, env, cwd) => { const f = path.join(tmp, 'step.sh'); fs.writeFileSync(f, text); const r = cp.spawnSync(bash, ['--noprofile', '--norc', '-eo', 'pipefail', slash(f)], { encoding: 'utf8', cwd: cwd || tmp, env: Object.assign({}, process.env, env) }); return { code: r.status, out: (r.stdout || '') + (r.stderr || '') }; };
   try {
     const H = 'a'.repeat(64), P = 'b'.repeat(64), SHA = 'c'.repeat(40), RUNID = '51754583983';
-    const line = (o = {}) => { const v = Object.assign({ run: RUNID, att: '1', sha: SHA, i: 0, n: 3, ran: 61, all: 183, h: H, p: P }, o); return v.run + ' ' + v.att + ' ' + v.sha + ' ' + v.i + '/' + v.n + ' ' + v.ran + ' ' + v.all + ' ' + v.h + ' ' + v.p; };
-    const good = o => [0, 1, 2].map(i => line(Object.assign({ i }, o)));
+    const line = (o = {}) => { const v = Object.assign({ run: RUNID, att: '1', sha: SHA, i: 0, n: S, ran: 61, all: 61 * S, h: H, p: P }, o); return v.run + ' ' + v.att + ' ' + v.sha + ' ' + v.i + '/' + v.n + ' ' + v.ran + ' ' + v.all + ' ' + v.h + ' ' + v.p; };
+    const good = o => ids.map(i => line(Object.assign({ i }, o)));
     const gate = (lines, o = {}) => sh(GATE, { RESULT: o.result === undefined ? 'success' : o.result, RECEIPTS: lines.join('\n'), GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: o.attempt || '1', GITHUB_SHA: SHA });
     const green = (m, l, o) => { const r = gate(l, o); ok(r.code === 0, 'gate green: ' + m, r.out.slice(0, 200)); };
     const red = (m, l, o) => { const r = gate(l, o); ok(r.code !== 0 && /::error title=page-tests::/.test(r.out), 'gate red: ' + m, [r.code, r.out.slice(0, 200)]); };
     const swap = (i, o) => { const g = good(); g[i] = line(Object.assign({ i }, o)); return g; }, put = (i, t) => { const g = good(); g[i] = t; return g; };
-    green('three whole shards', good()); green('four whole shards', [46, 46, 46, 45].map((ran, i) => line({ i, n: 4, ran }))); green('uneven shards that add up', [line({ i: 0, ran: 60 }), line({ i: 1, ran: 63 }), line({ i: 2, ran: 60 })]); green('everything run again', good({ att: '2' }), { attempt: '2' });
+    green('every shard of the workflow whole (' + S + ')', good()); for (const n of [2, 3, 4, 5, 6]) green(n + ' whole shards', Array.from({ length: n }, (_, i) => line({ i, n, all: 61 * n }))); green('uneven shards that add up', ids.map(i => line({ i, ran: i === 0 ? 60 : i === 1 ? 62 : 61 }))); green('everything run again', good({ att: '2' }), { attempt: '2' });
     for (const x of ['failure', 'cancelled', 'skipped', '', 'Success', 'success ']) red('the shards ended as ' + JSON.stringify(x) + ', receipts complete', good(), { result: x });
     for (const [x, says] of [['failure', /Open the red "shards" job/], ['cancelled', /newer push/], ['skipped', /did not run to their end \(skipped\)/]]) ok(says.test(gate(good(), { result: x }).out), 'and the message says what to do: ' + x);
     ok(/Use "Re-run all jobs"/.test(gate(good(), { attempt: '2' }).out), 'and after a partial rerun: which button to use');
-    for (const i of [0, 1, 2]) red('no receipt from shard ' + i, put(i, ''));
-    red('no receipt at all', ['', '', '']); red('an empty answer', ['']); red('two receipts for three shards', good().slice(0, 2)); red('four receipts for three shards', good().concat(line({ i: 3 })));
+    for (const i of ids) red('no receipt from shard ' + i, put(i, ''));
+    red('no receipt at all', ids.map(() => '')); red('an empty answer', ['']); red('one receipt too few', good().slice(0, end)); red('one receipt too many', good().concat(line({ i: S })));
     red('one shard run again alone', swap(1, { att: '2' }), { attempt: '2' }); red('only the gate run again', good(), { attempt: '2' }); red('a receipt of a later attempt', swap(1, { att: '2' }));
-    red('another workflow run', swap(2, { run: '51754583982' })); red('another commit', swap(0, { sha: 'd'.repeat(40) })); red('a short commit', swap(0, { sha: 'ccccccc' }));
-    red('the same shard twice', [line({ i: 0 }), line({ i: 0 }), line({ i: 2 })]); red('shards in the wrong place', [line({ i: 1 }), line({ i: 0 }), line({ i: 2 })]); red('another number of shards', [0, 1, 2].map(i => line({ i, n: 4 })));
-    red('one test too few', swap(1, { ran: 60 })); red('one test too many', swap(1, { ran: 62 })); red('no test in a shard', [line({ i: 0, ran: 0 }), line({ i: 1, ran: 91 }), line({ i: 2, ran: 92 })]); red('nothing ran and nothing expected', good({ ran: 0, all: 0 }));
-    red('another suite', swap(1, { h: 'e'.repeat(64) })); red('another size of the suite', swap(1, { all: 184 })); red('the same suite, split in another way', swap(2, { p: 'e'.repeat(64) }));
-    for (const [m, t] of [['a leading zero', line({ i: 1, ran: '061' })], ['a word for a number', line({ i: 1, ran: 'all' })], ['more text after it', line({ i: 1 }) + ' x'], ['text before it', 'x ' + line({ i: 1 })], ['a cut off receipt', line({ i: 1 }).slice(0, -1)], ['the old format', RUNID + ' 1 ' + SHA + ' 1/3 61 183 ' + H], ['a script', '$(touch ' + slash(path.join(tmp, 'pwned')) + ')'], ['arithmetic', line({ i: 1, ran: 'a[$(id)]' })]]) red('malformed, ' + m, put(1, t));
+    red('another workflow run', swap(end, { run: '51754583982' })); red('another commit', swap(0, { sha: 'd'.repeat(40) })); red('a short commit', swap(0, { sha: 'ccccccc' }));
+    for (const i of ids.slice(1)) red('shard ' + (i - 1) + ' twice, shard ' + i + ' missing', put(i, line({ i: i - 1 }))); red('shards in the wrong place', good().reverse()); for (const n of [S - 1, S + 1]) red('receipts that speak of ' + n + ' shards', ids.map(i => line({ i, n })));
+    red('one test too few', swap(1, { ran: 60 })); red('one test too many', swap(1, { ran: 62 })); red('no test in a shard', ids.map(i => line({ i, ran: i === 0 ? 0 : i === 1 ? 122 : 61 }))); red('nothing ran and nothing expected', good({ ran: 0, all: 0 }));
+    red('another suite', swap(1, { h: 'e'.repeat(64) })); red('another size of the suite', swap(1, { all: 61 * S + 1 })); red('the same suite, split in another way', swap(end, { p: 'e'.repeat(64) }));
+    for (const [m, t] of [['a leading zero', line({ i: 1, ran: '061' })], ['a word for a number', line({ i: 1, ran: 'all' })], ['more text after it', line({ i: 1 }) + ' x'], ['text before it', 'x ' + line({ i: 1 })], ['a cut off receipt', line({ i: 1 }).slice(0, -1)], ['the old format', RUNID + ' 1 ' + SHA + ' 1/' + S + ' 61 ' + 61 * S + ' ' + H], ['a script', '$(touch ' + slash(path.join(tmp, 'pwned')) + ')'], ['arithmetic', line({ i: 1, ran: 'a[$(id)]' })]]) red('malformed, ' + m, put(1, t));
     ok(!fs.existsSync(path.join(tmp, 'pwned')), 'a receipt is only ever read as text');
     ok(sh(GATE, { GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: SHA }).code !== 0, 'gate red: nothing handed over');
 
@@ -484,27 +485,27 @@ ${each(i => '            ${{ needs.shards.outputs.s' + i + ' }}')}
     const test = (n, body) => fs.writeFileSync(path.join(T, 'e2e_' + n + '.py'), body), fine = "print('errors []')\n"; for (const n of 'abcdefg') test(n, fine);
     fs.writeFileSync(path.join(repo, '.gitignore'), 'tests/out/\n__pycache__/\n'); git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'one');
     let head = git('rev-parse', 'HEAD'), round = 0; const save = m => { git('add', '-A'); git('commit', '-qm', m); }, commit = m => { save(m); head = git('rev-parse', 'HEAD'); };
-    const world = () => { round++; return { jobs: {}, temp: [0, 1, 2].map(i => { const d = path.join(tmp, 'temp-' + round + '-' + i); fs.mkdirSync(d); return d; }) }; };
-    const shard = (w, i, att, o = {}) => { const file = path.join(w.temp[i], 'output-' + att), env = { SHARD_INDEX: String(i), SHARD_TOTAL: '3', RUNNER_TEMP: slash(w.temp[i]), GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: String(att), GITHUB_OUTPUT: slash(file), GITHUB_STEP_SUMMARY: slash(path.join(w.temp[i], 'summary')) };
+    const world = () => { round++; return { jobs: {}, temp: ids.map(i => { const d = path.join(tmp, 'temp-' + round + '-' + i); fs.mkdirSync(d); return d; }) }; };
+    const shard = (w, i, att, o = {}) => { const file = path.join(w.temp[i], 'output-' + att), env = { SHARD_INDEX: String(i), SHARD_TOTAL: String(S), RUNNER_TEMP: slash(w.temp[i]), GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: String(att), GITHUB_OUTPUT: slash(file), GITHUB_STEP_SUMMARY: slash(path.join(w.temp[i], 'summary')) };
       fs.writeFileSync(file, ''); let good = o.masked || sh(RUN, env, repo).code === 0; if (good && !o.noReceipt) good = sh(RECEIPT, env, repo).code === 0;
-      const m = /^s(\d)=(.*)$/m.exec(fs.readFileSync(file, 'utf8')); w.jobs[i] = { result: o.result || (good ? 'success' : 'failure'), out: m && +m[1] === i ? m[2] : '' }; };
+      const m = /^s(\d+)=(.*)$/m.exec(fs.readFileSync(file, 'utf8')); w.jobs[i] = { result: o.result || (good ? 'success' : 'failure'), out: m && +m[1] === i ? m[2] : '' }; };
     // needs.shards.result: failure before cancelled before skipped; an old attempt's outputs stay for jobs that were not run again
-    const finish = (w, att) => { const r = [0, 1, 2].map(i => (w.jobs[i] || { result: 'skipped' }).result), result = ['failure', 'cancelled', 'skipped'].find(x => r.includes(x)) || 'success'; return Object.assign(sh(GATE, { RESULT: result, RECEIPTS: [0, 1, 2].map(i => (w.jobs[i] || {}).out || '').join('\n'), GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: String(att), GITHUB_SHA: head }), { result }); };
-    const all = (w, att, o = {}) => { for (const i of [0, 1, 2]) shard(w, i, att, o[i]); return finish(w, att); }, says = r => [r.result, r.out.trim().slice(-160)];
-    let w = world(), r = all(w, 1); ok(r.code === 0 && /All 7 tests ran once, in 3 shards/.test(r.out), 'workflow: complete successful shards, green', says(r));
+    const finish = (w, att) => { const r = ids.map(i => (w.jobs[i] || { result: 'skipped' }).result), result = ['failure', 'cancelled', 'skipped'].find(x => r.includes(x)) || 'success'; return Object.assign(sh(GATE, { RESULT: result, RECEIPTS: ids.map(i => (w.jobs[i] || {}).out || '').join('\n'), GITHUB_RUN_ID: RUNID, GITHUB_RUN_ATTEMPT: String(att), GITHUB_SHA: head }), { result }); };
+    const all = (w, att, o = {}) => { for (const i of ids) shard(w, i, att, o[i]); return finish(w, att); }, but = w => { for (const i of ids.slice(0, end)) shard(w, i, 1); }, says = r => [r.result, r.out.trim().slice(-160)];
+    let w = world(), r = all(w, 1); ok(r.code === 0 && r.out.includes('All 7 tests ran once, in ' + S + ' shards'), 'workflow: complete successful shards, green', says(r));
     r = finish(w, 2); ok(r.code !== 0, 'workflow: only the gate run again, red', says(r));
     test('c', "import os\nprint(\"errors ['broken']\" if os.environ['GITHUB_RUN_ATTEMPT'] == '1' else 'errors []')\n"); commit('fails in attempt 1 only'); w = world(); r = all(w, 1); ok(r.code !== 0 && r.result === 'failure', 'workflow: a failed check in one shard, red', says(r));
-    const again = [0, 1, 2].find(i => w.jobs[i].result === 'failure'); shard(w, again, 2); r = finish(w, 2); ok(r.result === 'success' && r.code !== 0 && /attempt/.test(r.out), 'workflow: "Re-run failed jobs" that all end well, still red', says(r));
+    const again = ids.find(i => w.jobs[i].result === 'failure'); shard(w, again, 2); r = finish(w, 2); ok(r.result === 'success' && r.code !== 0 && /attempt/.test(r.out), 'workflow: "Re-run failed jobs" that all end well, still red', says(r));
     r = all(w, 3); ok(r.code === 0, 'workflow: "Re-run all jobs", green', says(r));
     test('c', fine); commit('fine');
     test('d', "import sys\nprint('part one')\nsys.exit(0)\n"); commit('stops'); r = all(world(), 1); ok(r.code !== 0 && r.result === 'failure', 'workflow: a test that stops before its end, red', says(r)); test('d', fine); commit('fine');
-    for (const res of ['cancelled', 'skipped']){ w = world(); shard(w, 0, 1); shard(w, 1, 1); w.jobs[2] = { result: res, out: '' }; r = finish(w, 1); ok(r.code !== 0 && r.result === res, 'workflow: one shard ' + res + ', red', says(r)); }
+    for (const res of ['cancelled', 'skipped']){ w = world(); but(w); w.jobs[end] = { result: res, out: '' }; r = finish(w, 1); ok(r.code !== 0 && r.result === res, 'workflow: one shard ' + res + ', red', says(r)); }
     w = world(); r = finish(w, 1); ok(r.code !== 0, 'workflow: no shard ran, red', says(r));
     r = all(world(), 1, { 1: { noReceipt: true } }); ok(r.result === 'success' && r.code !== 0, 'workflow: a shard that ends well without a receipt, red', says(r));
     r = all(world(), 1, { 1: { masked: true } }); ok(r.code !== 0, 'workflow: a test step that did not run, red', says(r));
     w = world(); fs.writeFileSync(path.join(w.temp[1], 'receipt-1-1.txt'), 'old\n'); r = all(w, 1); ok(r.code !== 0 && fs.readFileSync(path.join(w.temp[1], 'receipt-1-1.txt'), 'utf8') === 'old\n', 'workflow: an old file in the place of a receipt, red and left alone', says(r));
-    w = world(); shard(w, 0, 1); shard(w, 1, 1); test('h', fine); save('two'); shard(w, 2, 1); r = finish(w, 1); ok(r.result === 'success' && r.code !== 0 && /another commit/.test(r.out), 'workflow: a shard on another commit, red', says(r));
-    head = git('rev-parse', 'HEAD'); w = world(); shard(w, 0, 1); shard(w, 1, 1); fs.unlinkSync(path.join(T, 'e2e_h.py')); shard(w, 2, 1); r = finish(w, 1); ok(r.code !== 0, 'workflow: a test missing in one shard only, red', says(r));
+    w = world(); but(w); test('h', fine); save('two'); shard(w, end, 1); r = finish(w, 1); ok(r.result === 'success' && r.code !== 0 && /another commit/.test(r.out), 'workflow: a shard on another commit, red', says(r));
+    head = git('rev-parse', 'HEAD'); w = world(); but(w); fs.unlinkSync(path.join(T, 'e2e_h.py')); shard(w, end, 1); r = finish(w, 1); ok(r.code !== 0, 'workflow: a test missing in one shard only, red', says(r));
     r = all(world(), 1); ok(r.code !== 0 && r.result === 'failure', 'workflow: a test missing in every shard, red', says(r));
     test('h', "print('errors []')  # not what was committed\n"); r = all(world(), 1); ok(r.code !== 0, 'workflow: a test changed after the checkout, red', says(r)); test('h', fine);
     git('rm', '-q', '--cached', 'tests/e2e_h.py'); fs.appendFileSync(path.join(repo, '.gitignore'), 'tests/e2e_h.py\n'); commit('unlisted'); r = all(world(), 1); ok(r.code !== 0, 'workflow: a test file that git does not have, red', says(r));
