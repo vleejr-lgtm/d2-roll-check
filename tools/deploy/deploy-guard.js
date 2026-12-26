@@ -18,7 +18,7 @@
 
    Exit 0 = ok, 1 = refused or a finding, 2 = bad usage. */
 'use strict';
-const fs = require('fs'), path = require('path'), crypto = require('crypto'), cp = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), cp = require('child_process');
 const { buildArgs, BUILD_ID, WORKER_BUILD_LIMIT } = require('./verify-deploy.js');
 
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
@@ -88,10 +88,45 @@ function pin(root){
 // ---- environment variables that change what wrangler builds, loads or talks to. Names only: no value is read out ----
 const ENV_REFUSE = ['CLOUDFLARE_ENV', 'CLOUDFLARE_API_BASE_URL', 'CLOUDFLARE_API_ENVIRONMENT', 'NODE_OPTIONS', 'NODE_PATH', 'ESBUILD_BINARY_PATH', 'NODE_TLS_REJECT_UNAUTHORIZED'];
 const ENV_WRANGLER_OK = ['WRANGLER_SEND_METRICS', 'WRANGLER_LOG', 'WRANGLER_LOG_PATH', 'WRANGLER_HIDE_BANNER'];
+// Only wrangler's own saved login may be used. A token, key, e-mail or account in a variable (CLOUDFLARE_*, the older CF_*) would go around it,
+// and would still work after `wrangler logout`: every such name is refused, also ones wrangler does not know today.
+const ENV_CREDENTIAL = /^(CLOUDFLARE|CF)_/i;
+// The saved login lies in the user's own folder. A variable that moves that folder would quietly use another login. `me`: tests only
+function loginMoved(env, me = { home: os.userInfo().homedir, win: process.platform === 'win32' }){
+  const P = me.win ? path.win32 : path.posix, norm = x => { const y = P.resolve(x); return me.win ? y.toLowerCase() : y; }, get = n => { const k = Object.keys(env).find(k => me.win ? k.toUpperCase() === n : k === n); return k === undefined ? undefined : env[k]; };
+  const want = me.win ? { XDG_CONFIG_HOME: null, APPDATA: P.join(me.home, 'AppData', 'Roaming'), USERPROFILE: me.home } : { XDG_CONFIG_HOME: P.join(me.home, '.config') };
+  return Object.keys(want).filter(n => get(n) && (want[n] === null || norm(get(n)) !== norm(want[n])));
+}
+// Files in worker/app that wrangler reads by itself, for EVERY command, also for a read or a rollback: a .env there can hold a login.
+function strayFiles(root){
+  const app = path.join(root, APP);
+  for (const e of fs.readdirSync(app)){
+    if (/\.(example|sample)$/i.test(e)) continue;   // a documented template that wrangler never reads
+    if (/^\.env(\..*)?$/i.test(e) || /^\.dev\.vars(\..*)?$/i.test(e)) throw new Error('refused: worker/app/' + e + ' exists. Wrangler would read it, and it is not part of the reviewed commit. Move it away first.');
+    if (/^wrangler\.(json|jsonc)$/i.test(e)) throw new Error('refused: worker/app/' + e + ' exists next to wrangler.toml. Wrangler could prefer it. Only the reviewed wrangler.toml may configure a deploy.');
+  }
+  if (fs.existsSync(path.join(app, '.wrangler', 'deploy'))) throw new Error('refused: worker/app/.wrangler/deploy exists. It can redirect wrangler to another configuration file.');
+}
 function envCheck(env){
+  const login = Object.keys(env).filter(k => ENV_CREDENTIAL.test(k) && !ENV_REFUSE.includes(k.toUpperCase()));
+  if (login.length) throw new Error('refused: Cloudflare settings or credentials in environment variables are not supported here, only the saved login of wrangler. Remove them from this terminal: ' + login.sort().join(', '));
+  const moved = loginMoved(env);
+  if (moved.length) throw new Error('refused: these variables move the folder in which wrangler keeps its login, so another login could be used. Remove or correct them in this terminal: ' + moved.join(', '));
   const bad = Object.keys(env).filter(k => ENV_REFUSE.includes(k.toUpperCase()) || (/^WRANGLER_/i.test(k) && !ENV_WRANGLER_OK.includes(k.toUpperCase())));
   if (bad.length) throw new Error('refused: these environment variables change what wrangler builds or where it talks, unset them for the deploy: ' + bad.sort().join(', '));
   return { checked: true };
+}
+
+// ---- only what was merged may be deployed: the commit is main, or an ancestor of it, as this checkout last fetched it. Without a network: an
+// old copy of main refuses too much, never too little. Whether its tests passed is not in git: the authorization names that run. ----
+function onMain(root, commit){
+  if (!/^[0-9a-f]{40}$/.test(commit || '')) throw new Error('refused: the commit of this checkout is not known');
+  const g = a => cp.spawnSync('git', a, { cwd: root, encoding: 'utf8', env: Object.assign({}, process.env, { GIT_NO_REPLACE_OBJECTS: '1' }) });
+  const m = g(['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main^{commit}']), main = (m.stdout || '').trim();
+  if (m.status !== 0 || !/^[0-9a-f]{40}$/.test(main)) throw new Error('refused: this checkout does not know origin/main. Run `git fetch origin` first.');
+  const r = g(['merge-base', '--is-ancestor', commit, main]);
+  if (r.status !== 0) throw new Error('refused: commit ' + commit.slice(0, 12) + ' is not on main (origin/main is ' + main.slice(0, 12) + ' here). Only merged commits are deployed. If it was merged just now, run `git fetch origin`.');
+  return { main };
 }
 
 // ---- the staging key in the built config.js (fingerprint only, never printed) ----
@@ -119,12 +154,7 @@ function walk(dir, base, out){
 }
 function digest(root){
   const app = path.join(root, APP);
-  for (const e of fs.readdirSync(app)){
-    if (/\.(example|sample)$/i.test(e)) continue;   // a documented template that wrangler never reads
-    if (/^\.env(\..*)?$/.test(e) || /^\.dev\.vars(\..*)?$/.test(e)) throw new Error('refused: worker/app/' + e + ' exists. Wrangler would read it, and it is not part of the reviewed commit. Move it away for the deploy.');
-    if (/^wrangler\.(json|jsonc)$/i.test(e)) throw new Error('refused: worker/app/' + e + ' exists next to wrangler.toml. Wrangler could prefer it. Only the reviewed wrangler.toml may configure a deploy.');
-  }
-  if (fs.existsSync(path.join(app, '.wrangler', 'deploy'))) throw new Error('refused: worker/app/.wrangler/deploy exists. It can redirect wrangler to another configuration file.');
+  strayFiles(root);
   const h = crypto.createHash('sha256');
   const head = git(root, ['rev-parse', 'HEAD']).trim();
   h.update('head ' + head + '\n');
@@ -269,14 +299,22 @@ function settingsOf(text, id){
 // The one-time admin enrollment code exists only for minutes (docs/production-setup.md). The site never needs it, and going back to a
 // version that still holds one would bring an old code back to life.
 const TEMPORARY = 'secret_text ADMIN_WA_ENROLL_CODE';
+// Which versions received all traffic here before, newest first, without the live one. For a rollback: nothing else is a way back.
+function history(text){
+  const d = deploymentRead(text); if (!d.ok) return d;
+  const rows = parseJson(text).slice().sort((a, b) => when(b.created_on) - when(a.created_on)), earlier = [];
+  for (const r of rows) for (const v of Array.isArray(r.versions) ? r.versions : []) if (v && v.percentage === 100 && VERSION_ID.test(v.version_id || '')){ const id = v.version_id.toLowerCase(); if (id !== d.versionId && !earlier.includes(id)) earlier.push(id); }
+  return { ok: true, live: d.versionId, earlier };
+}
 // In-game writes are off in what is DEPLOYED, not only in wrangler.toml. With the live version given, also: may this one replace
 // it? A version keeps the secrets it was made with, so an early one can lack secrets the site needs now. `accepted` holds names the
 // owner knowingly does without (a release that added a secret the older build never used).
-function productionVersion(text, id, liveText, liveId, accepted){
+// Staging (env 'staging') has writes on by decision, so there the setting is only reported.
+function productionVersion(text, id, liveText, liveId, accepted, env = 'production'){
   const s = settingsOf(text, id);
   if (!s) return { ok: false, reason: 'the settings of version ' + String(id).slice(0, 40) + ' could not be read' };
-  if (s.text('ENVIRONMENT') !== 'production') return { ok: false, reason: 'version ' + id + ' is not a production version (ENVIRONMENT)' };
-  if (s.text('WRITES_ENABLED') !== 'false') return { ok: false, reason: 'version ' + id + ' does not have in-game writes off (WRITES_ENABLED is not "false")' };
+  if (s.text('ENVIRONMENT') !== env) return { ok: false, reason: 'version ' + id + ' is not a ' + env + ' version (ENVIRONMENT)' };
+  if (env === 'production' && s.text('WRITES_ENABLED') !== 'false') return { ok: false, reason: 'version ' + id + ' does not have in-game writes off (WRITES_ENABLED is not "false")' };
   if (liveId === undefined) return { ok: true, tag: s.tag };
   const l = settingsOf(liveText, liveId);
   if (!l) return { ok: false, reason: 'the settings of the live version could not be read, so the two cannot be compared' };
@@ -285,7 +323,7 @@ function productionVersion(text, id, liveText, liveId, accepted){
   if (s.names.includes(TEMPORARY) && !l.names.includes(TEMPORARY)) return { ok: false, reason: 'version ' + id + ' still holds a one-time admin enrollment code (ADMIN_WA_ENROLL_CODE). Going back would make that old code valid again' };
   const lacks = l.names.filter(n => n !== TEMPORARY && !s.names.includes(n)), known = new Set(accepted || []), missing = lacks.filter(n => !known.has(n.split(' ')[1]));
   if (missing.length) return { ok: false, reason: 'version ' + id + ' lacks what the live version has: ' + missing.join(', ') + '. If the older build is known not to need it, name it: -AcceptMissing ' + lacks.map(n => n.split(' ')[1]).join(',') };
-  return { ok: true, tag: s.tag, accepted: lacks, extra: s.names.filter(n => !l.names.includes(n)) };
+  return { ok: true, tag: s.tag, accepted: lacks, extra: s.names.filter(n => !l.names.includes(n)), writes: String(s.text('WRITES_ENABLED')).slice(0, 20), liveWrites: String(l.text('WRITES_ENABLED')).slice(0, 20) };
 }
 
 function main(){
@@ -298,7 +336,8 @@ function main(){
     else if (cmd === 'pin'){ if (!val('root')) { console.error('usage: pin --root <repo>'); process.exit(2); } say(pin(val('root'))); }
     else if (cmd === 'key'){ if (!val('root')) { console.error('usage: key --root <repo>'); process.exit(2); } say({ key: keyKind(val('root')) }); }
     else if (cmd === 'digest'){ if (!val('root')) { console.error('usage: digest --root <repo>'); process.exit(2); } say(digest(val('root'))); }
-    else if (cmd === 'env'){ say(envCheck(process.env)); }
+    else if (cmd === 'env'){ if (!val('root')) { console.error('usage: env --root <repo>'); process.exit(2); } const r = envCheck(process.env); strayFiles(val('root')); say(r); }
+    else if (cmd === 'main'){ if (!val('root') || !val('commit')) { console.error('usage: main --root <repo> --commit <full commit>'); process.exit(2); } say(onMain(val('root'), val('commit'))); }
     else if (cmd === 'stage'){ if (!val('from') || !val('to')) { console.error('usage: stage --from <outdir> --to <dir>'); process.exit(2); } say(stage(val('from'), val('to'))); }
     else if (cmd === 'artifact'){ if (!val('dir')) { console.error('usage: artifact --dir <dir>'); process.exit(2); } say(artifact(val('dir'))); }
     else if (cmd === 'wrangler-manifest'){ if (!val('root')) { console.error('usage: wrangler-manifest --root <repo>'); process.exit(2); }
@@ -315,14 +354,19 @@ function main(){
       const r = versionRead(fs.readFileSync(val('file'), 'utf8'), val('id'), val('build'), val('since'), val('deployment'));
       if (!r.ok) { console.error(r.reason); process.exit(1); }
       say(r);
-    } else if (cmd === 'production-version'){
-      if (!val('file') || !val('id')) { console.error('usage: production-version --file <json> --id <version id> [--live-file <json> --live-id <version id> [--accept-missing <NAME,NAME>]]'); process.exit(2); }
-      const live = val('live-file') || val('live-id') ? [fs.readFileSync(val('live-file') || '', 'utf8'), val('live-id') || ''] : [];
-      const r = productionVersion(fs.readFileSync(val('file'), 'utf8'), val('id'), ...live, ...(live.length && val('accept-missing') ? [val('accept-missing').split(',')] : []));
+    } else if (cmd === 'history'){
+      if (!val('file')) { console.error('usage: history --file <json>'); process.exit(2); }
+      const r = history(fs.readFileSync(val('file'), 'utf8'));
       if (!r.ok) { console.error(r.reason); process.exit(1); }
       say(r);
-    } else { console.error('usage: deploy-guard.js plan|id|pin|env|key|digest|bundle|stage|artifact|wrangler-manifest|deployment|version|production-version'); process.exit(2); }
+    } else if (cmd === 'production-version' || cmd === 'staging-version'){
+      if (!val('file') || !val('id') || (cmd === 'staging-version' && !val('live-file'))) { console.error('usage: ' + cmd + ' --file <json> --id <version id> [--live-file <json> --live-id <version id> [--accept-missing <NAME,NAME>]]'); process.exit(2); }
+      const live = val('live-file') || val('live-id') ? [fs.readFileSync(val('live-file') || '', 'utf8'), val('live-id') || ''] : [];
+      const r = productionVersion(fs.readFileSync(val('file'), 'utf8'), val('id'), live[0], live[1], live.length && val('accept-missing') ? val('accept-missing').split(',') : [], cmd.split('-')[0]);
+      if (!r.ok) { console.error(r.reason); process.exit(1); }
+      say(r);
+    } else { console.error('usage: deploy-guard.js plan|id|pin|env|main|key|digest|bundle|stage|artifact|wrangler-manifest|deployment|version|history|production-version|staging-version'); process.exit(2); }
   } catch (e) { console.error(e.message); process.exit(1); }
 }
 if (require.main === module) main();
-module.exports = { plan, pin, envCheck, keyKind, digest, bundle, stage, artifact, installedIntegrity, deploymentRead, versionRead, productionVersion, INTEGRITY };
+module.exports = { plan, pin, envCheck, loginMoved, onMain, history, keyKind, digest, bundle, stage, artifact, installedIntegrity, deploymentRead, versionRead, productionVersion, INTEGRITY };

@@ -62,4 +62,48 @@ function Find-AttemptProcess([string]$Folder, [string]$StartedAt) {
     return 'none'
   } catch { return 'unknown' }
 }
-Export-ModuleMember -Function Enter-DeployLock, Exit-DeployLock, Stop-ProcessTree, Find-AttemptProcess
+
+# For a rollback: does a program on this computer change this environment right now, started by hand or by a checkout from before the lock?
+# Such an upload has no attempt record. Seen are wrangler commands that change something and the deploy scripts with -Deploy, as long as their
+# command line says so; not a script typed into an open terminal before its wrangler runs, another computer, or the dashboard.
+function Test-Counts([string]$CommandLine) { return $true }
+function Test-ChangeCommand([string]$CommandLine, [string]$EnvName) {
+  $c = $CommandLine.Replace([string][char]0, ' ')
+  $scripts = @([regex]::Matches($c, '(?i)deploy-(staging|production)\.ps1') | ForEach-Object { $_.Groups[1].Value })
+  if ($scripts.Count) { return ($scripts -contains $EnvName -and $c -match '(?i)\s[-\u2013\u2014\u2015]Deploy([\s:"'']|$)') }
+  if ($c -match '(?i)\s--dry-run([\s=]|$)' -and $c -notmatch '(?i)\s--dry-run[\s=]+["'']?false') { return $false }
+  if ($c -notmatch '(?i)wrangler.*?[\s"''](deploy|publish|rollback|delete|(d1["'']?\s+["'']?migrations["'']?\s+["'']?apply)|(versions["'']?\s+["'']?(upload|deploy))|(triggers["'']?\s+["'']?deploy)|(secret["'']?\s+["'']?(put|delete|bulk)))(["''\s]|$)') { return $false }
+  # a command that names another environment is not ours; one that names none could be
+  $named = @([regex]::Matches(($c -replace '(?i)^.*?wrangler', ''), '(?i)\s(?:--env|-e)[\s=]+["'']?([\w-]+)') | ForEach-Object { $_.Groups[1].Value })
+  return ($named.Count -eq 0 -or $named -contains $EnvName)
+}
+# '' = nothing found; otherwise what was found, or why it cannot be told. Only an empty answer means free
+function Find-Change([string]$EnvName) {
+  try {
+    $found = @()
+    if (Test-OnWindows) {
+      $all = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ProcessId -ne $PID })
+      if ($all.Count -lt 5) { return 'the programs that run on this computer could not be listed' }
+      foreach ($x in ($all | Where-Object { $_.Name -match '^(node|powershell|pwsh)(\.exe)?$' })) {
+        $line = [string]$x.CommandLine
+        # one that starts or ends at this moment shows none: followed until it is gone or can be read
+        for ($i = 0; $i -lt 25 -and -not $line; $i++) {
+          Start-Sleep -Milliseconds 200
+          $p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $x.ProcessId) -ErrorAction Stop
+          if (-not $p -or $p.CreationDate -ne $x.CreationDate) { $line = '-' } else { $line = [string]$p.CommandLine }
+        }
+        if (-not $line) { if ($x.Name -match '^node') { return ('what the program ' + $x.Name + ' (process ' + $x.ProcessId + ') does could not be read, so it could be an upload. If it stays, it belongs to another user or to Windows: run this once in an administrator terminal') } }
+        elseif ((Test-ChangeCommand $line $EnvName) -and (Test-Counts $line)) { $found += ($x.Name + ' (process ' + $x.ProcessId + ')') }
+      }
+    } else {
+      foreach ($d in (Get-ChildItem -LiteralPath '/proc' -Directory -ErrorAction Stop | Where-Object { $_.Name -match '^\d+$' -and $_.Name -ne [string]$PID })) {
+        try { $line = [IO.File]::ReadAllText('/proc/' + $d.Name + '/cmdline') } catch { if (Test-Path -LiteralPath ('/proc/' + $d.Name)) { return ('what process ' + $d.Name + ' does could not be read') }; continue }
+        $exe = ($line -split [char]0)[0] -replace '^.*/', ''
+        if ($exe -match '^(node|pwsh)$' -and (Test-ChangeCommand $line $EnvName) -and (Test-Counts $line)) { $found += ($exe + ' (process ' + $d.Name + ')') }
+      }
+    }
+    if ($found.Count) { return ('a program that changes ' + $EnvName + ' is running on this computer: ' + ($found -join ', ')) }
+    return ''
+  } catch { return ('the programs that run on this computer could not be read (' + $_.Exception.Message + ')') }
+}
+Export-ModuleMember -Function Enter-DeployLock, Exit-DeployLock, Stop-ProcessTree, Find-AttemptProcess, Test-ChangeCommand, Find-Change

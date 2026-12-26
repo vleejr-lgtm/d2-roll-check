@@ -137,8 +137,26 @@ try {
   ok(run(['pin', '--root', f.root], f.root).code === 1, 'installed wrangler bytes that differ from the manifest are refused (same version)');
   fs.writeFileSync(wb, wOrig);
   ok(run(['pin', '--root', f.root], f.root).code === 0, 'and accepted again once restored');
-  const envOf = e => cp.spawnSync(process.execPath, [guard, 'env'], { cwd: f.root, encoding: 'utf8', env: Object.assign({}, process.env, e) });
-  ok(envOf({}).status === 0 && envOf({ CLOUDFLARE_API_TOKEN: 'SYNTHETIC-TOKEN-VALUE', WRANGLER_SEND_METRICS: 'false' }).status === 0, 'authentication and telemetry variables are allowed');
+  const envOf = e => cp.spawnSync(process.execPath, [guard, 'env', '--root', f.root], { cwd: f.root, encoding: 'utf8', env: Object.assign({}, process.env, e) });
+  ok(envOf({}).status === 0 && envOf({ WRANGLER_SEND_METRICS: 'false' }).status === 0, 'a clean terminal and the telemetry variable are allowed');
+  for (const n of ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_KEY', 'CLOUDFLARE_EMAIL', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_USER_SERVICE_KEY', 'CF_API_TOKEN', 'CF_API_KEY', 'CF_EMAIL', 'CF_ACCOUNT_ID', 'cloudflare_api_token', 'CLOUDFLARE_SOMETHING_NEW']){ const r = envOf({ [n]: 'SYNTHETIC-TOKEN-VALUE' }); ok(r.status === 1 && r.stderr.includes(n) && !/SYNTHETIC/.test(r.stderr + r.stdout), 'only the saved login: ' + n + ' is refused by name, its value is never shown', r.stderr); }
+  for (const n of ['.env', '.env.staging', '.env.local', '.ENV', '.dev.vars', 'wrangler.jsonc']){ const p = path.join(f.root, 'worker/app', n); fs.writeFileSync(p, 'CLOUDFLARE_API_TOKEN=SYNTHETIC\n'); const r = envOf({}); fs.rmSync(p); ok(r.status === 1 && r.stderr.includes(n) && !/SYNTHETIC/.test(r.stderr), 'a file wrangler reads by itself is refused for every command, also a read: ' + n, r.stderr); }
+  { const W = { home: 'C:\\Users\\me', win: true }, L = { home: '/home/me', win: false }, mv = require(guard).loginMoved;
+    ok(!mv({ APPDATA: 'c:\\users\\ME\\AppData\\Roaming', USERPROFILE: 'C:\\Users\\me' }, W).length && !mv({}, W).length && !mv({ XDG_CONFIG_HOME: '/home/me/.config' }, L).length && !mv({ HOME: '/x' }, L).length, 'the usual folders are fine');
+    ok(mv({ xdg_config_home: 'C:\\Users\\me\\.config' }, W)[0] === 'XDG_CONFIG_HOME' && mv({ AppData: 'D:\\x' }, W)[0] === 'APPDATA' && mv({ USERPROFILE: 'D:\\x' }, W)[0] === 'USERPROFILE' && mv({ XDG_CONFIG_HOME: '/tmp/x' }, L).length === 1, 'a variable that moves the saved login is refused');
+    const r = envOf({ XDG_CONFIG_HOME: path.join(tmp, 'elsewhere') }); ok(r.status === 1 && /XDG_CONFIG_HOME/.test(r.stderr) && !/elsewhere/.test(r.stderr), 'also by the command, without showing where', r.stderr); }
+  { const r = envOf({ CLOUDFLARE_API_TOKEN: '' }); ok(r.status === 1, 'also when it is empty'); }
+  { const G = a => cp.execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: f.root, encoding: 'utf8' }).trim(), head = G(['rev-parse', 'HEAD']), on = c => run(['main', '--root', f.root, '--commit', c], f.root), tree = G(['rev-parse', 'HEAD^{tree}']);
+    try { G(['update-ref', '-d', 'refs/remotes/origin/main']); } catch {}
+    ok(on(head).code === 1 && /git fetch origin/.test(on(head).err), 'a checkout that does not know origin/main deploys nothing', on(head));
+    const next = G(['commit-tree', tree, '-p', head, '-m', 'later on main']), side = G(['commit-tree', tree, '-p', head, '-m', 'a branch']);
+    G(['update-ref', 'refs/remotes/origin/main', next]);
+    ok(on(next).code === 0 && on(head).code === 0, 'main itself and what was merged before it are accepted', on(head));
+    ok(on(side).code === 1 && /is not on main/.test(on(side).err), 'a commit of a branch is refused, also with the same files', on(side));
+    G(['update-ref', 'refs/remotes/origin/main', head]); ok(on(next).code === 1, 'an old copy of main refuses too much, never too little');
+    const alone = G(['commit-tree', tree, '-m', 'never merged']), fake = G(['commit-tree', tree, '-p', alone, '-m', 'pretends']); G(['replace', head, fake]);
+    ok(cp.spawnSync('git', ['merge-base', '--is-ancestor', alone, head], { cwd: f.root }).status === 0 && on(alone).code === 1, 'a git replacement that makes a commit look merged does not count'); G(['replace', '-d', head]);
+    ok(on('main').code === 1 && on('0'.repeat(40)).code === 1, 'a name or an unknown commit is refused'); }
   const bad = envOf({ CLOUDFLARE_ENV: 'production-SECRETISH', WRANGLER_API_ENVIRONMENT: 'x' });
   ok(bad.status === 1 && /CLOUDFLARE_ENV/.test(bad.stderr) && /WRANGLER_API_ENVIRONMENT/.test(bad.stderr) && !/SECRETISH/.test(bad.stderr + bad.stdout), 'deployment altering variables are refused by name, never by value');
   const out1 = path.join(tmp, 'o1'), art = path.join(tmp, 'art');

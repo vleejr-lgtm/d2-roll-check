@@ -57,7 +57,7 @@ What it does **not** do:
 - A copy left in place is used again if the switch is turned back on, while the item table path is unchanged. If its contents were the problem, it has to be removed in each browser.
 - It covers the plug copy only. The shared item names download and the small whole tables stay.
 
-A code rollback is separate: production by reverting the merge (Pages redeploys), staging by `wrangler rollback`. Neither cleans a browser.
+A code rollback is separate: see `production-setup.md` 9.7 (both environments; the check comes first, never raw Wrangler). Neither cleans a browser.
 
 ## Bungie notice (applied, owner approved Dec 4 2026)
 Source: Bungie.net Terms of Use, "Game Content Usage Rules", https://www.bungie.net/7/en/Legal/terms (read Dec 4 2026, body dated April 1, 2024). Shared content must include this notice, which Settings, About & Credits now carries word for word:

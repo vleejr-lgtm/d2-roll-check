@@ -180,6 +180,65 @@ g(['commit','-qam','x']);const b=g(['rev-parse','--short=8','HEAD']).trim();if(e
   $fx = New-Fixture $e -Empty; $id = Authorize $fx
   $r = Run $fx (Dep $fx $id) 'never-until-first'
   Check ($r.Code -eq 0 -and $r.Out -match 'expected one \(none\)' -and (Uploads $fx) -eq 1 -and (Rec $fx $id).state -eq 'deployed') "$e 8. never deployed before is a known state, not an unreadable one" $r.Out
+
+  # ---------- 8b. no rollback command while a deployment runs, is interrupted, open or unclear ----------
+  $GO = ' rollback [0-9a-f]{8}-'; $B2 = '22222222-2222-4222-8222-222222222222'; $cmd = 'rollback ' + $B2 + ' --env ' + $e
+  $fx = New-Fixture $e; Add-Foreign $fx $B2 'bbbbbbbb' 60; Add-Foreign $fx $OLD 'aaaaaaaa' 30; $id = Authorize $fx
+  $back = @('-Rollback', '-RollbackVersion', $B2)
+  function No($r, [string]$why) { return ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match $why -and $r.Out -notmatch $GO) }
+  $r = Run $fx $back
+  Check ($r.Code -eq 0 -and $r.Out -match [regex]::Escape($cmd) -and $r.Out -match 'true only now') "$e 8b. nothing open: the exact command is shown" $r.Out
+  $first = Start-Run $fx (Dep $fx $id) 'tree,hang'; $null = Wait-For { Test-Path -LiteralPath (Join-Path $fx.State 'real.count') }
+  $r = Run $fx $back; Check (No $r 'HOLDS THE LOCK') "$e 8b. during an upload: refused" $r.Out
+  $pids = @([IO.File]::ReadAllText((Join-Path $fx.State 'pids.json')) | ConvertFrom-Json | ForEach-Object { $_ })
+  $first.P.Kill(); $null = $first.P.WaitForExit(10000); Start-Sleep -Milliseconds 500
+  $r = Run $fx $back; Check ((Alive $pids[1]) -and (No $r 'NOT SETTLED')) "$e 8b. the wrapper was killed and the upload lives on: refused" $r.Out
+  Skip-Quiet $fx $id; $r = Run $fx $back; Check (No $r 'NOT SETTLED') "$e 8b. the waiting time is over: still refused" $r.Out
+  # the record is gone or was closed too early, the upload still runs: the programs themselves are looked at
+  $rec = Join-Path $fx.Home "attempts/$e-$id.json"; $keep = [IO.File]::ReadAllText($rec); Remove-Item -LiteralPath $rec
+  $r = Run $fx $back; Check (No $r 'is running on this computer') "$e 8b. an upload without any record (an old checkout, wrangler by hand): refused" $r.Out
+  [IO.File]::WriteAllText($rec, $keep, $utf8)
+  foreach ($p in $pids) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }; $null = Wait-For { -not (Alive $pids[1]) } 15
+  $r = Run $fx $back; Check (No $r 'NOT SETTLED') "$e 8b. the upload is gone, as after a restart of the PC: still refused, nobody has looked yet" $r.Out
+  foreach ($x in @('-Force', '-Emergency', '-UploadMayStillRun')) { $r = Run $fx ($back + $x); Check ($r.Code -ne 0 -and $r.Out -notmatch $GO) "$e 8b. there is no switch $x" $r.Out }
+  $r = Run $fx ($back + @('-Authorization', $id)); Check ($r.Code -ne 0 -and $r.Out -notmatch $GO) "$e 8b. a deploy authorization opens nothing either" $r.Out
+  $q = Run $fx @('-Reconcile'); $r = Run $fx $back
+  Check ($q.Code -eq 0 -and $r.Code -eq 0 -and $r.Out -match [regex]::Escape($cmd)) "$e 8b. settled from what is live: the command is shown" ($q.Out + $r.Out)
+  [IO.File]::WriteAllText((Join-Path $fx.Home "attempts/$e-broken-one.json"), '{'); $r = Run $fx $back; Check (No $r 'not readable') "$e 8b. an unreadable record: refused" $r.Out
+  Remove-Item -LiteralPath (Join-Path $fx.Home "attempts/$e-broken-one.json")
+  foreach ($m in @('rb-fail', 'rb-notjson', 'rb-split', 'rbv-fail')) { $r = Run $fx $back $m; Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -notmatch $GO) "$e 8b. what is live is unclear ($m): refused" $r.Out }
+  foreach ($v in @('CLOUDFLARE_API_TOKEN', 'CF_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID')) { $r = Run $fx $back '' 'test-session-a' @{ $v = 'SYNTHETIC-VALUE' }; Check ((No $r $v) -and $r.Out -notmatch 'SYNTHETIC-VALUE') "$e 8b. a login in the variable $v`: refused, its value is not shown" $r.Out }
+  $dot = Join-Path $fx.Root 'worker/app/.env'; [IO.File]::WriteAllText($dot, "CLOUDFLARE_API_TOKEN=SYNTHETIC-VALUE`n"); $calls = [IO.File]::ReadAllText((Join-Path $fx.State 'log.jsonl')).Length
+  $r = Run $fx $back; $q = Run $fx @('-Reconcile'); $w = Run $fx @('-Build', $fx.Build, '-ReadBackOnly'); [IO.File]::Delete($dot)   # Remove-Item refuses a dot file on Linux
+  Check ((No $r '\.env') -and $q.Code -ne 0 -and $w.Code -ne 0 -and ($r.Out + $q.Out + $w.Out) -notmatch 'SYNTHETIC-VALUE' -and [IO.File]::ReadAllText((Join-Path $fx.State 'log.jsonl')).Length -eq $calls) "$e 8b. a login in worker/app/.env: refused for every command, before wrangler is called" ($r.Out + $q.Out + $w.Out)
+  $r = Run $fx $back '' 'test-session-a' @{ XDG_CONFIG_HOME = (Join-Path $fx.Home 'other') }; Check (No $r 'XDG_CONFIG_HOME') "$e 8b. a variable that moves the saved login: refused" $r.Out
+  $r = Run $fx @('-Rollback'); Check ($r.Code -eq 10 -and $r.Out -match $B2 -and $r.Out -notmatch $GO) "$e 8b. without a named version: what was live is listed, nothing is chosen" $r.Out
+  foreach ($v in @($OLD, '99999999-9999-4999-8999-999999999999')) { $r = Run $fx @('-Rollback', '-RollbackVersion', $v); Check ($r.Code -eq 10 -and $r.Out -notmatch $GO) "$e 8b. refused: the live version, and one that was never live" $r.Out }
+  # the records are gone, with an attempt open in them: no way of asking creates an empty folder that would say yes
+  $id = Authorize $fx; $null = Run $fx (Dep $fx $id) 'deployfail'; $away = $fx.Home + '-away'; Move-Item -LiteralPath $fx.Home -Destination $away
+  $sent = Uploads $fx; $new = @('-Build', $fx.Build, '-Deploy', '-AuthorizeDeploy', $fx.Build, '-Authorization', 'auth-gone-1')
+  $rs = @((Run $fx $back), (Run $fx @('-Build', $fx.Build, '-ReadBackOnly')), (Run $fx $back), (Run $fx @('-Build', 'aaaaaaaa', '-ReadBackOnly', '-ServedBuild', 'aaaaaaaa')), (Run $fx $new)) + @($(if ($e -eq 'production') { Run $fx @('-LiveCheck') })) + @(Run $fx $back)
+  Check ((No $rs[0] 'NO DEPLOYMENT RECORDS') -and $rs[1].Out -match 'NO DEPLOYMENT RECORDS' -and (No $rs[2] 'NO DEPLOYMENT RECORDS') -and (No $rs[-1] 'NO DEPLOYMENT RECORDS') -and $rs[4].Code -eq 10 -and $rs[4].Out -match 'NO DEPLOYMENT RECORDS' -and $sent -eq (Uploads $fx) -and $rs[3].Code -eq 0 -and $rs[3].Out -match 'served build was not added' -and -not (Test-Path -LiteralPath $fx.Home)) "$e 8b. the records folder is gone: a rollback is refused, also after a look, a confirmed read back and a deploy attempt, which is refused too" (($rs | ForEach-Object { $_.Out }) -join "`n---`n")
+  $r = Run $fx @('-Reconcile'); Check ($r.Code -eq 0 -and $r.Out -match 'THERE WERE NO DEPLOYMENT RECORDS') "$e 8b. only -Reconcile starts an empty one, and says so" $r.Out
+  Remove-Item -Recurse -Force -LiteralPath $fx.Home; Move-Item -LiteralPath $away -Destination $fx.Home
+  $r = Run $fx $back; Check (No $r 'NOT SETTLED') "$e 8b. the records are back: the open attempt still refuses" $r.Out
+  Skip-Quiet $fx $id; $null = Run $fx @('-Reconcile')
+  # several at the same moment, and one beside a deployment
+  $rs = @(1..3 | ForEach-Object { Start-Run $fx $back }) | ForEach-Object { Wait-Run $_ }
+  Check (@($rs | Where-Object { $_.Code -eq 0 -and $_.Out -match $GO }).Count -ge 1 -and @($rs | Where-Object { $_.Code -ne 0 -and -not (No $_ 'HOLDS THE LOCK|could not be read') }).Count -eq 0) "$e 8b. three at the same moment: each gets the whole check or is refused, never something between" (($rs | ForEach-Object { [string]$_.Code + ' ' + $_.Out }) -join "`n---`n")
+  $id = Authorize $fx; $d = Start-Run $fx (Dep $fx $id); $b = Start-Run $fx $back; $d = Wait-Run $d; $b = Wait-Run $b
+  Check (($d.Code -eq 0 -or ($d.Code -eq 10 -and $d.Out -match 'HOLDS THE LOCK')) -and ($b.Code -eq 0 -or $b.Code -eq 10) -and -not ($b.Code -eq 0 -and $b.Out -notmatch $GO)) "$e 8b. a deployment and a rollback check at the same moment do not run into each other" ($d.Out + "`n---`n" + $b.Out)
+  $log = [IO.File]::ReadAllText((Join-Path $fx.State 'log.jsonl')); Check ($log -notmatch '"args":\["rollback"') "$e 8b. wrangler was never told to roll back"
+
+  # ---------- 8c. only a merged commit ----------
+  $fx = New-Fixture $e; $id = Authorize $fx '{"notOnMain":true}'
+  & git -C $fx.Root update-ref -d refs/remotes/origin/main; $r = Run $fx (Dep $fx $id)
+  Check ($r.Code -eq 10 -and $r.Out -match 'does not know origin/main' -and (Uploads $fx) -eq 0 -and $null -eq (Rec $fx $id)) "$e 8c. a checkout that does not know main deploys nothing" $r.Out
+  $other = (& git -C $fx.Root -c user.name=t -c user.email=t@example.invalid commit-tree 'HEAD^{tree}' -m other).Trim(); & git -C $fx.Root update-ref refs/remotes/origin/main $other
+  $r = Run $fx (Dep $fx $id)
+  Check ($r.Code -eq 10 -and $r.Out -match 'is not on main' -and (Uploads $fx) -eq 0 -and $null -eq (Rec $fx $id)) "$e 8c. a commit that was not merged is refused, and the authorization stays unused" $r.Out
+  $id = Authorize $fx '{"accepted":null}'; $r = Run $fx (Dep $fx $id)
+  Check ($r.Code -eq 10 -and $r.Out -match 'accepted on main' -and (Uploads $fx) -eq 0) "$e 8c. merged, but the authorization names no passed page tests: refused" $r.Out
 }
 
 if ($Only -contains 'production') {
@@ -192,12 +251,12 @@ foreach ($t in @(@('{}', 'aaaaaaaa', 0, 'deployed', 'the owner and the public pa
   $r = Run $fx (Dep $fx (Authorize $fx $t[0])) '' 'test-session-a' @{ FAKE_ACCESS_BUILD = ([string]$t[1]).Replace('SELF', $fx.Build) }
   Check ($r.Code -eq $t[2] -and $r.Out -match $t[3] -and (Uploads $fx) -eq $(if ($t[2]) { 0 } else { 1 })) ('9. no build tag: ' + $t[4]) $r.Out
 }
-# ---------- 10. the way back is never blocked ----------
+# ---------- 10. the way back while an attempt is open: looking works, the command waits until it is settled ----------
 $fx = New-Fixture 'production'; Add-Foreign $fx $V2 'bbbbbbbb' 60; $id = Authorize $fx
 $null = Run $fx (Dep $fx $id) 'deploy-then-fail'
-$r = Run $fx @('-Rollback', '-RollbackVersion', $V2); Check ($r.Code -eq 0 -and $r.Out -match ('rollback ' + $V2) -and $r.Out -match 'NOT SETTLED') '10. with an open attempt the rollback command is still given' $r.Out
+$r = Run $fx @('-Rollback', '-RollbackVersion', $V2); Check ($r.Code -eq 10 -and $r.Out -match 'ROLLBACK REFUSED' -and $r.Out -match 'NOT SETTLED' -and $r.Out -notmatch ' rollback [0-9a-f]{8}-') '10. with an open attempt no rollback command is given' $r.Out
 $r = Run $fx @('-LiveCheck'); Check ($r.Code -eq 0 -and $r.Out -match 'NOT SETTLED') '10. and the live check still works' $r.Out
-Add-Foreign $fx $V2 'bbbbbbbb'; Skip-Quiet $fx $id   # the owner rolled back
+Add-Foreign $fx $V2 'bbbbbbbb'; Skip-Quiet $fx $id   # somebody went back in the dashboard all the same
 $r = Run $fx @('-Reconcile'); Check ($r.Code -eq 30 -and $r.Out -match 'NOT CLEAR') '10. after a rollback the owner settles the attempt' $r.Out
 $r = Run $fx @('-Reconcile', '-Authorization', (Authorize $fx ('{"action":"settle","attempt":"' + $id + '"}'))); $r2 = Run $fx (Dep $fx (Authorize $fx))
 Check ($r.Code -eq 0 -and $r2.Code -eq 0) '10. then the same build can be released again with a new approval' ($r.Out + $r2.Out)
@@ -217,6 +276,18 @@ Check (@($ans | Where-Object { $_ -ne 'none' }).Count -eq 0) '12. other programs
 $noise.Arguments = '-e "setTimeout(()=>{},20000)" ' + ('a1' * 16); $lp = [System.Diagnostics.Process]::Start($noise); Start-Sleep -Milliseconds 500
 Check ((Find-AttemptProcess ('a1' * 16) $t0) -eq 'found') '12. a process of the attempt is found among them'
 foreach ($p in @($lp, $np)) { try { $p.Kill() } catch { } }
+# which programs count as a change of an environment
+foreach ($t in @(@('node C:\x\wrangler.js deploy a.js --env production', 1, 0), @('node C:\x\wrangler\cli.js deploy a.js --env=staging', 0, 1), @('node wrangler.js deploy', 1, 1), @('node wrangler.js rollback x -e production', 1, 0), @('node wrangler.js versions upload --env production', 1, 0), @('node wrangler.js secret put X --env production', 1, 0),
+    @('node wrangler.js deploy a.js --env production --dry-run --outdir x', 0, 0), @('node wrangler.js deploy --env production --dry-run=false', 1, 0), @('node wrangler.js deploy --env production --dry-run false', 1, 0), @('node wrangler.js delete --env production', 1, 0), @('node wrangler.js d1 migrations apply DB --remote --env production', 1, 0), @('node wrangler.js d1 migrations list DB --env production', 0, 0),
+    @('powershell -Command .\deploy-staging.ps1 -Build a; .\deploy-production.ps1 -Build a -Deploy', 1, 1), @(('powershell -File deploy-production.ps1 ' + [char]0x2013 + 'Deploy'), 1, 0),
+    @('node wrangler.js deployments list --env production --json', 0, 0), @('node wrangler.js versions view x --env production', 0, 0), @('node wrangler.js tail --env production', 0, 0), @('node D:\deploy\server.js', 0, 0),
+    @('powershell -File C:\r\tools\deploy\deploy-production.ps1 -Build a -Deploy -AuthorizeDeploy a', 1, 0), @('powershell -File C:\r\tools\deploy\deploy-production.ps1 -Build a', 0, 0), @('pwsh -File /r/tools/deploy/deploy-staging.ps1 -Build a -DeployTimeoutSec 5 -Deploy', 0, 1), @('powershell -File deploy-production.ps1 -Rollback', 0, 0),
+    @(('node' + [char]0 + '/x/wrangler/bin/wrangler.js' + [char]0 + 'deploy' + [char]0 + '--env' + [char]0 + 'staging'), 0, 1))) {
+  Check ((Test-ChangeCommand $t[0] 'production') -eq [bool]$t[1] -and (Test-ChangeCommand $t[0] 'staging') -eq [bool]$t[2]) ('12. counts for production ' + $t[1] + ', staging ' + $t[2] + ': ' + $t[0].Replace([string][char]0, ' '))
+}
+$noise.Arguments = '-e "setTimeout(()=>{},20000)" wrangler.js deploy --env staging'; $lp = [System.Diagnostics.Process]::Start($noise); Start-Sleep -Milliseconds 500
+$sees = Find-Change 'staging'; try { $lp.Kill() } catch { }
+Check ($sees -match ('process ' + $lp.Id)) '12. the real search finds such a program on this computer' $sees
 $mod = [IO.File]::ReadAllText((Join-Path $here '../tools/deploy/deploy-lock.psm1'))
 Check ($mod -notmatch '(?i)Invoke-WebRequest|Invoke-RestMethod|WebClient|CLOUDFLARE_|Remove-Item') '12. the module talks to no network and removes nothing'
 Check (-not $isWin -or (Find-AttemptProcess ('0' * 32) '2020-01-01T00:00:00Z') -eq 'none') '12. a restart since the start proves that nothing is left (Windows)'

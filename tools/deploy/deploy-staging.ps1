@@ -6,6 +6,7 @@ by default it deploys nothing.
   .\tools\deploy\deploy-staging.ps1 -Build <build id> -Deploy -AuthorizeDeploy <build id> -Authorization <id>
   .\tools\deploy\deploy-staging.ps1 -Build <build id> -ReadBackOnly [-ServedBuild <id>]
   .\tools\deploy\deploy-staging.ps1 -Reconcile [-Authorization <id>]           settle an attempt whose outcome was unknown; sends nothing
+  .\tools\deploy\deploy-staging.ps1 -Rollback [-RollbackVersion <version id>]  only shows the command to go back, never runs it
 
 What it does, in order (any failure before the real upload is a PRE-DEPLOYMENT failure, exit 10, nothing deployed):
   1. refuses a synchronized checkout, a missing or wrong wrangler (only the version pinned in worker/app, never a
@@ -22,7 +23,8 @@ compiled Worker changed. The real deploy then sends the already verified compile
 upload. It runs ONCE, is never retried, and afterwards the staged file and the uploaded bundle are compared again.
 Only one run per environment at a time; it needs the owner's one-time authorization, stops when another version is live than the
 owner expects or when the build is live already, and an attempt with an unknown outcome blocks the next one until -Reconcile has
-settled it (deploy-state.js, deploy-lock.psm1; docs/production-setup.md section 9.9).
+settled it (deploy-state.js, deploy-lock.psm1; docs/production-setup.md section 9.9). -Rollback gives no command while such an attempt is
+open, while an upload runs or when that cannot be told; no switch changes that.
 
 Exit codes: 0 done and confirmed (or verification only passed) | 2 usage | 10 pre-deployment failure, nothing deployed |
 20 DEPLOYED, but a post-deployment check failed | 21 deployed and Wrangler's read-back agrees, but the served build id was
@@ -44,6 +46,9 @@ param(
   [string]$Authorization = '',
   [switch]$Reconcile,
   [switch]$ReadBackOnly,
+  [switch]$Rollback,
+  [string]$RollbackVersion = '',
+  [string[]]$AcceptMissing = @(),
   [string]$ServedBuild = '',
   [int]$DryRunTimeoutSec = 300,
   [ValidateRange(1, 1800)][int]$DeployTimeoutSec = 600,
@@ -65,6 +70,7 @@ $inventory = Join-Path $PSScriptRoot 'site-inventory.js'
 function Say([string]$m) { Write-Host $m }
 function Stop-With([int]$c, [string]$m) { $script:code = $c; Say $m; throw 'D2RC-STOP' }
 function Stop-Pre([string]$m) {
+  if ($Rollback) { Stop-With 10 ('ROLLBACK REFUSED, no command is given and nothing was changed: ' + $m) }
   if ($Reconcile) { Stop-With 30 ("NOTHING WAS SETTLED, AND THIS RUN SENT NOTHING. An earlier attempt may still be running or may have arrived. " + $m) }
   Stop-With 10 ("PRE-DEPLOYMENT FAILURE: nothing was deployed. " + $m)
 }
@@ -120,15 +126,17 @@ function Test-Interactive { try { return ([Environment]::UserInteractive -and -n
 # ---- the deployment lock: records and decisions in deploy-state.js, the lock itself in deploy-lock.psm1 ----
 function Invoke-State([string[]]$StateArgs) { Invoke-Guard $StateArgs $records }
 function Open-Lock {
-  $rt = Invoke-State @('root')
+  $rt = Invoke-State $(if ($Reconcile) { @('root', '--start', 'yes') } else { @('root') })
   if (-not $rt.Ok) { Stop-Pre $rt.Message }
+  if ($rt.Json.started) { Say ('NOTE: THERE WERE NO DEPLOYMENT RECORDS ON THIS COMPUTER. An empty folder was started: ' + $rt.Json.root + '. If a deployment was made from here before, stop and find the old records first.') }
   $busy = Enter-DeployLock $rt.Json.root $Target
   if ($busy) { Stop-Pre $busy }
 }
 function Show-OpenAttempt {
   $o = Invoke-State @('show', '--env', $Target)
   if (-not $o.Ok) { Say ('NOTE: the deployment records could not be read: ' + $o.Message); return }
-  foreach ($x in @($o.Json.blocking)) { if ($x) { Say ('NOTE: AN EARLIER DEPLOYMENT IS NOT SETTLED: ' + $x + '. No new deployment is possible until -Reconcile has settled it.') } }
+  if ($o.Json.missing) { Say ('NOTE: THERE ARE NO DEPLOYMENT RECORDS ON THIS COMPUTER (' + $o.Json.root + '). If a deployment was made from here before, find out where they went.') }
+  foreach ($x in @($o.Json.blocking)) { if ($x) { Say ('NOTE: AN EARLIER DEPLOYMENT IS NOT SETTLED: ' + $x + '. No new deployment and no rollback command is possible until -Reconcile has settled it.') } }
 }
 # ---- read only: the deployments, and the live version's tag. "None" only for the one answer that means: never deployed ----
 $NeverDeployed = 'does not exist on your account[\s\S]*\[code:\s*10007\]'
@@ -160,6 +168,13 @@ function Read-LiveArgs([string]$Name) {
   if ($tag) { $extra += @('--tag', $tag) }
   return [pscustomobject]@{ Error = ''; Args = (@('--file', $d.File) + $extra); Extra = $extra }
 }
+# No rollback command while a deployment here runs, is open or is unclear. There is no switch around this, on purpose.
+function Assert-NothingOpen {
+  $c = Invoke-State @('settled', '--env', $Target)
+  if (-not $c.Ok) { Stop-Pre $c.Message }
+  $u = Find-Change $Target
+  if ($u) { Stop-Pre ($u + '. Wait until it has ended, then look at what is live before you decide again') }
+}
 function Save-Served([string]$versionId, [string]$Shown) {
   $rt = Invoke-State @('root')
   $busy = if ($rt.Ok) { Enter-DeployLock $rt.Json.root $Target } else { $rt.Message }
@@ -173,7 +188,12 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ('d2rc-deploy-' + $folder)
 try {
   if ($Reconcile -and ($Build -or $Deploy -or $ReadBackOnly)) { $script:code = 2; Say '-Reconcile stands alone (with -Authorization only when the owner settles it).'; throw 'D2RC-STOP' }
   if ($Authorization -and -not ($Deploy -or $Reconcile)) { $script:code = 2; Say '-Authorization belongs to -Deploy or -Reconcile.'; throw 'D2RC-STOP' }
-  if (-not $Build -and -not $Reconcile) { $script:code = 2; Say 'Give -Build <build id> (or -Reconcile).'; throw 'D2RC-STOP' }
+  if ($Rollback -and ($Build -or $Deploy -or $ReadBackOnly -or $Reconcile)) { $script:code = 2; Say '-Rollback stands alone (with -RollbackVersion).'; throw 'D2RC-STOP' }
+  if ($RollbackVersion -and -not $Rollback) { $script:code = 2; Say '-RollbackVersion belongs to -Rollback.'; throw 'D2RC-STOP' }
+  if ($RollbackVersion -and $RollbackVersion -notmatch '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') { $script:code = 2; Say 'That is not a Worker version id (8-4-4-4-12 hexadecimal characters).'; throw 'D2RC-STOP' }
+  $AcceptMissing = (@($AcceptMissing | ForEach-Object { [string]$_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ',')
+  if ($AcceptMissing -and (-not $RollbackVersion -or [string]$AcceptMissing -cnotmatch '^[A-Z][A-Z0-9_]*(,[A-Z][A-Z0-9_]*)*$')) { $script:code = 2; Say '-AcceptMissing takes names only, separated by commas, and belongs to -Rollback with -RollbackVersion.'; throw 'D2RC-STOP' }
+  if (-not $Build -and -not $Reconcile -and -not $Rollback) { $script:code = 2; Say 'Give -Build <build id> (or -Reconcile, -Rollback).'; throw 'D2RC-STOP' }
   if ($Deploy -and $ReadBackOnly) { $script:code = 2; Say 'Use either -Deploy or -ReadBackOnly, not both.'; throw 'D2RC-STOP' }
   if ($Target -ne 'staging') { Stop-Pre ('the target is "' + $Target + '". This wrapper only ever deploys staging; there is no production path here.') }
   $node = (Get-Command node -ErrorAction SilentlyContinue).Source
@@ -194,10 +214,54 @@ try {
   if (-not $pin.Ok) { Stop-Pre $pin.Message }
   $wr = $pin.Json.bin
   Say ('wrangler: the repository-pinned version ' + $pin.Json.version + ' (never downloaded)')
-  $ev = Invoke-Guard @('env')
+  $ev = Invoke-Guard @('env', '--root', $root)
   if (-not $ev.Ok) { Stop-Pre $ev.Message }
 
   New-Item -ItemType Directory -Path $tmp | Out-Null
+
+  if ($Rollback) {
+    # ---- a preview: it reads, checks and prints. The command itself is never run here ----
+    Open-Lock
+    Assert-NothingOpen
+    $d = Read-Deployments 'before'
+    if ($d.None) { Stop-Pre 'nothing was ever deployed to staging, so there is nothing to go back to.' }
+    if ($d.Error) { Stop-Pre ('what is live could not be read (' + $d.Error + ').') }
+    $h = Invoke-Guard @('history', '--file', $d.File)
+    if (-not $h.Ok) { Stop-Pre ('what is live could not be told: ' + $h.Message) }
+    $earlier = @($h.Json.earlier | Where-Object { $_ })
+    if (-not $RollbackVersion) {
+      Say ('live in staging: version ' + $h.Json.live)
+      foreach ($x in $earlier) { Say ('  was live before: version ' + $x) }
+      Stop-Pre 'name the version you know was good: -Rollback -RollbackVersion <version id>. This script never picks one.'
+    }
+    $want = $RollbackVersion.ToLowerInvariant()
+    if ($want -eq $h.Json.live) { Stop-Pre ('version ' + $want + ' IS the live version already.') }
+    if ($earlier -notcontains $want) { Stop-Pre ('version ' + $want + ' was not live in staging in the deployments that are still listed.') }
+    $files = @()
+    foreach ($x in @($want, [string]$h.Json.live)) {
+      $v = Read-VersionRaw $x
+      if ($v.TimedOut -or $v.ExitCode -ne 0) { Stop-Pre ('version ' + $x + ' could not be read.') }
+      $f = Join-Path $tmp ('version-' + $x + '.json'); [IO.File]::WriteAllText($f, $v.Out, (New-Object System.Text.UTF8Encoding($false))); $files += $f
+    }
+    $sv = Invoke-Guard (@('staging-version', '--file', $files[0], '--id', $want, '--live-file', $files[1], '--live-id', [string]$h.Json.live) + $(if ($AcceptMissing) { @('--accept-missing', [string]$AcceptMissing) } else { @() }))
+    if (-not $sv.Ok) { Stop-Pre $sv.Message }
+    Assert-NothingOpen
+    Say ('live in staging: version ' + $h.Json.live)
+    Say ('to go back to: version ' + $want + ', build tag "' + $(if ($sv.Json.tag) { $sv.Json.tag } else { 'none' }) + '" (named by you, not chosen by this script)')
+    Say 'checked: it was live here before, uses the same database and address, and holds what the live version has'
+    $acc = @($sv.Json.accepted | Where-Object { $_ }); if ($acc.Count) { Say ('  EXCEPT, accepted by you: ' + ($acc -join ', ')) }
+    if ($sv.Json.writes -ne $sv.Json.liveWrites) { Say ('NOTE: in-game writes differ: "' + $sv.Json.writes + '" there, "' + $sv.Json.liveWrites + '" in the live version.') }
+    Say 'The database is NOT rolled back. If the release you are leaving applied a migration, stop and read docs/production-setup.md section 9.7.'
+    Say 'This check is true only now. Run the command at once, or start this again: it does not see a deployment that begins later.'
+    Say 'A rollback needs its own approval. This script never runs it. The command:'
+    Say ('  cd "' + $app + '"')
+    Say ('  node "' + $wr + '" rollback ' + $want + ' --env staging')
+    Say 'Afterwards look at what is really live: .\tools\deploy\deploy-staging.ps1 -Build <its build tag> -ReadBackOnly'
+    Say ''
+    Say 'RESULT: PREVIEW ONLY. NOTHING WAS CHANGED.'
+    $script:code = 0
+    throw 'D2RC-STOP'
+  }
 
   if ($Reconcile) {
     # ---- reads what is live and settles an attempt whose outcome was unknown. Changes only local records ----
@@ -223,6 +287,8 @@ try {
     $hd = Invoke-Bounded (Get-Command git).Source @('rev-parse', 'HEAD') $root 30
     $commit = $hd.Out.Trim()
     if ($hd.ExitCode -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { Stop-Pre 'the commit of this checkout could not be read.' }
+    $mn = Invoke-Guard @('main', '--root', $root, '--commit', $commit)
+    if (-not $mn.Ok) { Stop-Pre $mn.Message }
     $bind = @('--env', $Target, '--id', $Authorization, '--build', $Build, '--commit', $commit)
     $au = Invoke-State (@('check') + $bind)
     if (-not $au.Ok) { Stop-Pre $au.Message }
@@ -299,7 +365,7 @@ try {
     } else {
       # Last look before the upload: same checks, a fresh compile (it must come out identical), and the exact upload
       # command dry run once more against the staged file.
-      $ev2 = Invoke-Guard @('env')
+      $ev2 = Invoke-Guard @('env', '--root', $root)
       if (-not $ev2.Ok) { Stop-Pre ('before the upload: ' + $ev2.Message) }
       $pl2 = Invoke-Guard @('plan', '--root', $root, '--build', $Build, '--env', $Target)
       if (-not $pl2.Ok) { Stop-Pre ('before the upload: ' + $pl2.Message) }

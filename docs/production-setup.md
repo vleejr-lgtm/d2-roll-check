@@ -471,6 +471,13 @@ for this step.
 .\tools\deploy\deploy-production.ps1 -Rollback -RollbackVersion <version id>     # checks it, prints the exact command
 ```
 
+It gives a command only when nothing here is open: no other run holds the lock, every earlier attempt is settled, no program on this PC is
+changing production, and all of that could be read, the records folder included. Otherwise it says `ROLLBACK REFUSED` (exit 10). There is no switch around it, and waiting alone
+settles nothing: `-Reconcile` first, and if that says `NOT CLEAR`, you decide (9.9). An unfinished upload could arrive after your rollback and replace it,
+also when the rollback is done in the dashboard. If the site has to be stopped before that, take its address offline there (9.4).
+For staging, `.\tools\deploy\deploy-staging.ps1 -Rollback -RollbackVersion <version id>` is the same kind of preview. In-game writes may be on there; a
+difference is shown.
+
 **When**: sign-in or reading gear fails for players, pages do not load, or error 1102 appears clearly more often than before, and it
 cannot be explained within minutes. For an open admin console, close it first (9.4).
 
@@ -522,7 +529,7 @@ On Dec 24 2026 two sessions deployed the same build 52 seconds apart. Since then
 
 **What a real deployment needs**, besides `-Deploy -AuthorizeDeploy <build id>`: `-Authorization <id>`. That is a small file in
 `<your user folder>\.d2rc-deploy\authorizations`, written by your own release process after you approved, never by the deploy script. It names one
-environment, one build and its full commit, the version that must be live before (`none` for a first deployment), who may use it (one session, or
+environment, one build and its full commit, the page test run that passed on that commit on `main`, the version that must be live before (`none` for a first deployment), who may use it (one session, or
 your own terminal) and an end time, two hours at most. It works once. A run that stops before the upload (exit 10) does not use it up.
 
 **What stops a run before anything is sent:**
@@ -532,8 +539,12 @@ your own terminal) and an end time, two hours at most. It works once. A run that
 | `ANOTHER DEPLOYMENT RUN HOLDS THE LOCK` | a run for this environment is active on this PC | wait. Never delete the lock file |
 | `AN EARLIER DEPLOYMENT IS NOT SETTLED` | nobody knows yet what became of an attempt | `-Reconcile` |
 | `UNEXPECTED LIVE VERSION` | something else was deployed since the approval | find out who, then approve again |
+| `NO DEPLOYMENT RECORDS` | the records folder is missing. Missing records do not mean that nothing was deployed | find it. Only if this PC never deployed (a new PC): `-Reconcile` starts an empty one. Until then nothing is deployed and no rollback command is given |
 | `ALREADY LIVE` | this build is live | nothing to do |
 | `the live version carries no build id` | a secret change made that version, so its build cannot be read | the authorization must also name the live build. In production the public page must show the same one. If the page is down, go back first to a version with a build tag (9.7), then fix forward |
+| `is not on main`, `does not know origin/main` | the commit was not merged, or this checkout is behind | deploy only merged commits; `git fetch origin` |
+| `only the saved login of wrangler`, `move the folder in which wrangler keeps its login` | a `CLOUDFLARE_*` or `CF_*` variable is set, or `XDG_CONFIG_HOME`, `APPDATA` or `USERPROFILE` points elsewhere | remove or correct it in that terminal |
+| `worker/app/.env exists` | Wrangler would read that file by itself | move it away |
 | expired, used already, another session, another build | the authorization does not fit | a new approval |
 
 **After an interruption** (a closed window, a crash, a time limit, an error of wrangler): the attempt stays open and blocks every further deployment to
@@ -544,11 +555,11 @@ that environment, also after a restart of the PC. A few minutes later:
 ```
 
 It sends nothing. It checks that no process of the attempt is left, reads what is live, and settles the attempt as `deployed` or `not-deployed` if that is
-clear. If not (another version is live, a rollback since, a first deployment, an unreadable record), it stays open and you decide: approve closing exactly
+clear. An unreadable record does not say how long to wait: then 35 minutes from its last change count. If it is not clear (another version is live, a rollback since, a first deployment, an unreadable record), it stays open and you decide: approve closing exactly
 that attempt, then `-Reconcile -Authorization <id>`. That records `closed-by-owner`. It does not deploy and does not roll back.
 
-**Never blocked:** `-LiveCheck`, `-ReadBackOnly`, `-Rollback` and the rollback command it prints. Before you roll back while an attempt is open, make sure that
-its upload has ended. After the rollback, close the attempt as above.
+**Never blocked:** `-LiveCheck` and `-ReadBackOnly`. `-Rollback` gives no command while an attempt is open or an upload runs (9.7). That check is true only
+for the moment it is made: run the printed command at once.
 
 **The records** in `attempts` hold build, commit, version ids, times and the outcome; no key, no login, no wrangler output. Keep them. They cannot be moved with an
 environment variable, and without a writable folder nothing is deployed.
@@ -560,8 +571,33 @@ environment variable, and without a writable folder nothing is deployed.
   afterwards (exit 20, the attempt stays open), not prevented.
 - It protects against mistakes and double starts, not against somebody who changes the files on purpose. The session name is not a password.
 - It covers one PC and one Windows user.
+- It does not know who is signed in to Wrangler. The saved login works in every folder of this Windows account, also in a checkout from before the lock.
+  Signing Wrangler out between releases closes that, but ends the login at Cloudflare. A login of another kind (a token stored elsewhere) is not affected.
+- `-Rollback` finds uploads of other folders only while their program runs and shows its command line. It does not see a script that was typed into an open
+  terminal and has not started Wrangler yet, another PC, or the dashboard.
+- After a restart of the PC in the middle of an upload nobody can say from here whether it arrived. The attempt stays open until it is settled. Whether
+  Cloudflare can still finish an upload after the waiting time was never seen and is not promised.
 
 Taking the lock out again: revert the pull request that added it. The files in `.d2rc-deploy` then have no effect. Settle an open attempt first.
 
 Tests: `tests/deploy_state_tests.js` (records), `tests/deploy_lock_tests.ps1` (both scripts, real processes, fake Wrangler). CI runs them on Linux; what only
 Windows shows (stopping a process tree, a killed window) needs a run there: `powershell -NoProfile -File tests\deploy_lock_tests.ps1`.
+
+### 9.10 The release folder
+
+One folder only for releases, never one that is used for work. Prepare it after the pull request with the lock is merged and accepted; nothing here deploys.
+
+1. A new, empty, non-synchronized folder (not OneDrive). An existing checkout is not reused and not deleted.
+   `git -C <main checkout> fetch origin`, then `git -C <main checkout> worktree add --detach <new folder> <full commit>`.
+2. In it: `git status` is clean, `git merge-base --is-ancestor HEAD origin/main` succeeds, and `tools\deploy\deploy-state.js` exists. Without that file it is
+   a checkout from before the lock: stop.
+3. In `worker\app`: `npm ci --ignore-scripts`. No copy or link of another folder's `node_modules`. No `.env` or `.dev.vars` file. No `CLOUDFLARE_*` or `CF_*`
+   variable in the terminal.
+4. Read only: `deploy-production.ps1 -LiveCheck` (exit 0) and `deploy-staging.ps1 -Build <live build> -ReadBackOnly` (exit 21 without the build you read in
+   the console). Both must name the versions you expect.
+5. Build for one environment, then the matching script with only `-Build <build id>`: it verifies and deploys nothing. Staging and production builds replace
+   each other in `.site`, so build right before each use.
+6. For the next release: `git fetch origin`, `git checkout --detach <full commit>`, then steps 2 to 5 again.
+
+An older checkout with a built `worker\app\.site` and Wrangler installed can deploy without the lock. Removing or changing one needs the decision of
+whoever uses it. Never delete through a link: some test copies share one `node_modules` folder.

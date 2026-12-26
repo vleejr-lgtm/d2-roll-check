@@ -67,7 +67,7 @@ npx wrangler d1 execute <database> --remote --file=worker/app/ops/post-restore.s
 |---|---|---|
 | Before a merge | close or leave the draft pull request | nothing is live |
 | Website after a merge | revert the squash commit on `main`; Pages redeploys | browser data is unaffected. The earlier code ignores the new IndexedDB records (`d2rcImport`, `d2rcArchive`); imported builds remain ordinary builds |
-| Worker code | `npx wrangler rollback`, or deploy the previous commit | secrets and data stay |
+| Worker code | `tools\deploy\deploy-<environment>.ps1 -Rollback -RollbackVersion <version id>` checks and prints the command (`production-setup.md` 9.7, 9.9). Never raw Wrangler, never while a deployment is open | secrets and data stay |
 | A migration | forward only: write a new migration | `0002` only adds a table; earlier code ignores it |
 | A secret | set the previous value | if it was exposed, never |
 | Roll data | the sync workflow's rollback input | `operations-runbook.md` |

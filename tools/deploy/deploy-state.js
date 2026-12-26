@@ -37,6 +37,9 @@ function sameBuild(a, b){
   const x = BUILD.exec(a || ''), y = BUILD.exec(b || '');
   return !!x && !!y && (x[2] || '') === (y[2] || '') && (x[1].startsWith(y[1]) || y[1].startsWith(x[1]));
 }
+// No folder is not the same as no deployment: it may have been moved or deleted. Only -Reconcile starts an empty one, and says so.
+const there = () => fs.existsSync(path.join(root(), 'attempts'));
+const haveRecords = () => { if (!there()) no('THERE ARE NO DEPLOYMENT RECORDS ON THIS COMPUTER (' + root() + '). If a deployment was ever made from here, find out where they went. Only if none was: -Reconcile starts an empty folder'); };
 function prepare(){
   const r = root();
   try {
@@ -83,6 +86,7 @@ function authorization(env, id, want, runner){
     if (!/^[0-9a-f]{40}$/.test(a.commit || '') || !BUILD.test(a.build || '') || !a.commit.startsWith(BUILD.exec(a.build)[1])) no('the authorization does not name one build of one commit');
     if (a.build !== want.build) no('the authorization is for build ' + a.build + ', not ' + want.build);
     if (a.commit !== want.commit) no('the authorization is for another commit than this checkout');
+    if (!/^\d{1,20}$/.test(a.accepted || '')) no('the authorization does not name the page test run by which this commit was accepted on main');
     if (a.expectLive !== 'none' && !UUID.test(a.expectLive || '')) no('the authorization does not say which version must be live before the deployment');
     if (a.liveBuild !== undefined && !BUILD.test(a.liveBuild)) no('the live build named in the authorization is not a build id');
   } else if (!ID.test(a.attempt || '') && !SHA256.test(a.attempt || '')) no('the settle authorization does not name one attempt');
@@ -150,7 +154,7 @@ function begin(o){
   unused(o.env, o.id); mustBeFree(o.env); liveOk(a, o.build, l, o.page);
   if (!/^[0-9a-f]{32}$/.test(o.folder || '')) no('bad folder name');
   if (!(o.limit >= 1 && o.limit <= MAX_LIMIT)) no('bad time limit');
-  const t = now(), rec = event({ v: V, id: o.id, environment: o.env, build: o.build, commit: o.commit, runner: a.runner, issuedBy: String(a.issuedBy || ''), expectLive: a.expectLive, liveBuild: a.liveBuild || '',
+  const t = now(), rec = event({ v: V, id: o.id, environment: o.env, build: o.build, commit: o.commit, runner: a.runner, issuedBy: String(a.issuedBy || ''), expectLive: a.expectLive, accepted: a.accepted, liveBuild: a.liveBuild || '',
     previousDeployment: l.none ? '' : l.deploymentId, startedAt: iso(t), folder: o.folder, quietUntil: iso(t + o.limit * 1000 + QUIET), versionId: '', exitCode: null, state: 'sending', served: 'unconfirmed', proof: '', closedBy: '', events: [] }, 'sending');
   if (!create(file('attempts', o.env, o.id), rec)) no('the authorization "' + o.id + '" was used this very moment. Nothing was sent by this run');
   return { attempt: o.id, report: reportFile(o.env, o.id) };
@@ -202,6 +206,10 @@ function reconcile(o){
     if (!Number.isFinite(start) || !Number.isFinite(quiet) || now() < start - SKEW || quiet - now() > MAX_LIMIT * 1000 + QUIET + SKEW) times = 'its times do not fit the clock of this computer. If the clock is wrong now, correct it first';
     else if (now() < quiet) no('TOO EARLY: something of this attempt could still arrive. Try again after ' + a.quietUntil);
   }
+  // A record that cannot be read does not say when its upload could still arrive: the longest possible wait, from the last change of the file
+  if (!a){ const t = fs.statSync(x.file).mtimeMs, end = t + MAX_LIMIT * 1000 + QUIET;
+    if (t > now() + SKEW) no('the record ' + x.bad + ', and the time of its file lies in the future, so the waiting time cannot be told. If the clock of this computer is wrong, correct it. If it is right, give the file the present time, then wait 35 minutes: (Get-Item "' + x.file + '").LastWriteTime = Get-Date');
+    if (now() < end) no('TOO EARLY: the record ' + x.bad + ', so the longest waiting time counts. Try again after ' + iso(end)); }
   let seen = {}, l = null, why = '', next = '';
   try { l = liveFrom(o); seen = l.none ? { live: 'none' } : { versionId: l.versionId, deploymentId: l.deploymentId, tag: String(l.tag).slice(0, 60) }; } catch (e){ why = e.message; seen = { unreadable: true }; }
   if (!a) why = 'the record ' + x.bad;
@@ -239,15 +247,23 @@ function voidIt(o){
   }
   return { state: 'void' };
 }
+/** May a rollback command be given? Only when every attempt here is settled. That time has passed settles nothing, and there is no switch around it. */
+function settled(o){
+  haveRecords();
+  prepare(); const b = blocking(o.env); if (!b.length) return { ok: true };
+  no('A DEPLOYMENT TO ' + o.env.toUpperCase() + ' IS NOT SETTLED: ' + b.map(describe).join('; ') + '. Its upload could still arrive and replace the version you go back to. That time has passed does not settle it. First: -Reconcile (sends nothing). '
+    + 'If that says NOT CLEAR, the owner closes the attempt with a settle authorization. If the site must be stopped before that, take its address offline in the Cloudflare dashboard; do not roll back there either');
+}
 function show(o){
+  if (!there()) return { missing: true, root: root(), blocking: [], open: [], state: 'unused' };
   prepare(); if (!o.id){ const b = blocking(o.env); return { root: root(), blocking: b.map(describe), open: b.map(x => ({ folder: x.a ? String(x.a.folder) : '', startedAt: x.a ? String(x.a.startedAt) : '' })) }; }
   const f = file('attempts', envOk(o.env), idOk(o.id)); if (!fs.existsSync(f)) return { state: 'unused' };
   const x = readAttempt(f); return x.bad ? { state: 'unreadable', sha256: x.hash } : { state: x.a.state, served: x.a.served || '', proof: x.a.proof || '', closedBy: x.a.closedBy || '', build: x.a.build || '', versionId: x.a.versionId || '', sha256: x.hash };
 }
 
 const USE = { root: [], show: ['env'], check: ['env', 'id', 'build', 'commit'], live: ['env', 'id', 'build', 'commit'], begin: ['env', 'id', 'build', 'commit', 'folder', 'limit'], ended: ['env', 'id', 'how'],
-  confirm: ['env', 'id', 'file'], served: ['env', 'version', 'shown'], reconcile: ['env', 'processes'], void: ['env', 'id'] };
-const RUN = { root: () => ({ root: prepare() }), show, check, live, begin, ended, confirm, served, reconcile, void: voidIt };
+  confirm: ['env', 'id', 'file'], served: ['env', 'version', 'shown'], reconcile: ['env', 'processes'], settled: ['env'], void: ['env', 'id'] };
+const RUN = { root: o => { if (o.start !== 'yes') haveRecords(); const started = !there(); return { root: prepare(), started }; }, show, check, live, begin, ended, confirm, served, reconcile, settled, void: voidIt };
 function main(argv){
   const cmd = argv[0], o = {};
   for (let i = 1; i < argv.length; i++){ const m = /^--([a-z]+)$/.exec(argv[i]); if (!m) { console.error('bad argument'); return 2; } if (m[1] === 'none') o.none = true; else o[m[1]] = argv[++i] === undefined ? '' : argv[i]; }
