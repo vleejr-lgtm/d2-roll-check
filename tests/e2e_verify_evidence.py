@@ -151,23 +151,29 @@ async def main():
           localStorage.setItem('stream', JSON.stringify(all)); })()""")
         bungie(20, worn='AW'); await full()
         check(await st('AW') != 'verified' and len(await text('AW')) > 20, 'V5 a card saved before this change is never verified and still has a readable label', await text('AW'))
-        # another tab made the last read, or the change. These two failed twice on GitHub, not explained: when they do, both tabs say what they
-        # have stored and what the other tab's changes answered. Made up data only; nothing is read or printed when a check passes
+        # another tab made the last read, or the change. These two failed twice on GitHub, not explained. When they do, they say what each tab
+        # had stored for it right before this tab's change (noted inside the same call, no extra step in between), now, 1 and 5 seconds later,
+        # and what a new tab sees: late, never, or never written. Made up data only; nothing is printed when a check passes
+        VIEW = "(() => { const h = JSON.parse(localStorage.getItem('invMint') || '{}'); return 'mint ' + (h.mint ? new Date(h.mint).toISOString().slice(14, 19) : 'none') + ', changes [' + (h.chg || []).map(c => c.i + ' ' + c.ev) + '], cards [' + %s.map(e => e.itemId + ' ' + e.status + ' ' + e.ev) + '], at ' + Date.now() %% 1e7; })()" % CARDS
+        noted = lambda i: act("(window.__before = %s, equipItem(%s, 'c1'))" % (VIEW, I(i)))
+        async def look(q, js=VIEW):
+            try: return await asyncio.wait_for(q.evaluate(js), 5)
+            except Exception as e: return type(e).__name__
         async def tabs(two, answers):
-            for name, q in (('this tab', pg), ('the other tab', two)):
-                try: said = await asyncio.wait_for(q.evaluate("({ at: Date.now(), owner: localStorage.getItem('acctOwner'), signedIn: !!localStorage.getItem('auth'), changesOn: gameChangesOn(), invMint: localStorage.getItem('invMint'), cards: %s.map(e => e.itemId + ' ' + e.status + ' ' + e.ev + ' ' + e.mint) })" % CARDS), 5)
-                except Exception as e: said = type(e).__name__
-                print('       %s: %s' % (name, json.dumps(said)), flush=True)
-            print('       the other tab answered %s; writes seen by Bungie %s' % (answers, W['writes']), flush=True)
+            print('       right before: this tab saw %s; the other tab, after its last step, %s' % (await look(pg, 'window.__before'), await look(two, 'window.__after')), flush=True)
+            now = [await look(pg), await look(two)]; await asyncio.sleep(1); one = await look(pg); await asyncio.sleep(4)
+            print('       this tab now %s; after 1 s %s; after 5 s %s' % (now[0], one, await look(pg)), flush=True)
+            new = await ctx.new_page(); await new.goto(_paths.file_uri('sw.js')); fresh_view = await look(new); await new.close()
+            print('       the other tab now %s; a new tab after 5 s %s; the other tab answered %s; signed in %s; writes seen by Bungie %s' % (now[1], fresh_view, answers, [await look(q, "!!localStorage.getItem('auth') && localStorage.getItem('acctOwner')") for q in (pg, two)], W['writes']), flush=True)
         await fresh(10); two = await ctx.new_page()
         await two.goto(_paths.file_uri('vault.html')); await two.wait_for_selector('.vit'); await two.wait_for_timeout(300)
-        bungie(20, worn='AW'); a = [await two.evaluate(FULL)]   # only the other tab has seen this one
-        await equip('AW'); bungie(30, worn='AW'); await full()
+        bungie(20, worn='AW'); a = [await two.evaluate(FULL.replace('=> 1', '=> { window.__after = %s; return 1; }' % VIEW))]   # only the other tab has seen this one
+        await noted('AW'); bungie(30, worn='AW'); await full()
         check(await st('AW') == 'accepted', 'V5 another tab has seen a newer answer than this one: nothing to compare with', await cards())
         if await st('AW') != 'accepted': await tabs(two, a)
         await fresh(10); await two.reload(); await two.wait_for_selector('.vit'); await two.wait_for_timeout(300)
         await two.evaluate("clearTimeout(followT); followPlan = () => {}; 0")
-        a = [await equip('AW', two), await equip('BD', two)]; await equip('AW'); bungie(20, worn='AW'); await full()
+        a = [await equip('AW', two), await act("equipItem(%s, 'c1').then(() => { window.__after = %s; })" % (I('BD'), VIEW), two)]; await noted('AW'); bungie(20, worn='AW'); await full()
         check(await st('AW') == 'accepted', 'V5 equipped a moment ago in another tab: a repeat here too', await cards())
         if await st('AW') != 'accepted': await tabs(two, a)
         await two.close()

@@ -756,6 +756,7 @@ async def main():
 
             gen_before = await tabA.evaluate("acctGen")
             sent_before = n(); signed_in = time.time()
+            check(sent_before == 1, E + ' batch C: the second account signs in while the retry is still waiting (%d sent before it): a failure here is this test being late' % sent_before)
             await tabB.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2', exp: Date.now()+3600e3, bnetId:'B2'}))")   # Y genuinely signs in, while X's retry is still pending
             try:
                 await tabA.wait_for_function("acctGen > %d" % gen_before, timeout=5000); gen_bumped = True
