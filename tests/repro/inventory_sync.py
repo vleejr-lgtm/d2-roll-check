@@ -400,7 +400,12 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         t = await pg.evaluate(TELEMETRY)
         check(t['c'].get('refused.item_moved') == 2 and t['c'].get('refused.item_moved.read.answered') == 2 and t['c'].get('refused.item_moved.cache.NONE') == 2 and t['err'] == 0,
               'Q4 counted as the app\'s refusals with what the item read answered, not as Bungie errors', (t['c'], t['err']))
-        check(not [x for x in ('9111', '100501', '100001', 'Autumn') if x in t['text']], 'Q5 no item, character, account or name is stored')
+        def where(o, at=''):   # every stored value or name with one of these words in it: a number can hold the digits by chance, so say which it was
+            if isinstance(o, dict): return [y for k, v in o.items() for y in ([at + '/' + k + ' (a name)'] if any(w in k for w in words) else []) + where(v, at + '/' + k)]
+            if isinstance(o, list): return [y for i, v in enumerate(o) for y in where(v, at + '/' + str(i))]
+            return [at + ' = ' + json.dumps(o)[:60]] if any(w in json.dumps(o) for w in words) else []
+        words = ('9111', '100501', '100001', 'Autumn')
+        check(not [x for x in words if x in t['text']], 'Q5 no item, character, account or name is stored', where(json.loads(t['text']))[:4])
         ask('items ' + json.dumps({'9111': {'itemHash': 111, 'characterId': C1}}))
         o = await pg.evaluate(move % 'null')
         check(o == 'ok' and len(ask('writes')) == sent + 1, 'Q6 once the item read catches up it is sent, once', o)

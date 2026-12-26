@@ -22,7 +22,7 @@ d(500, "Mail Gun", 3, 5, KIN); d(501, "Locked Gun", 3, 6, KIN); d(502, "Good Gun
 d(600, "Enhancement Core", 0, 3, CONS); d(601, "Alloy", 0, 3, CONS)
 W = {}
 def reset():
-    W.clear(); W.update({'actions': [], 'tok': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False, 'k2': 'char', 'k2lock': 0, 'plug': 10})
+    W.clear(); W.update({'actions': [], 'tok': [], 'at': [], 'fail': {}, 'mail': True, 'full': False, 'noprofile': False, 'k2': 'char', 'k2lock': 0, 'plug': 10})
 reset()
 def profile():
     inv = [{"itemHash": 501, "itemInstanceId": "K1", "bucketHash": KIN, "state": 1}, {"itemHash": 502, "itemInstanceId": "K2", "bucketHash": KIN}, {"itemHash": 503, "itemInstanceId": "K3", "bucketHash": KIN}]
@@ -108,7 +108,7 @@ async def route(rt):
     if '127.0.0.1' in u: return await rt.continue_()
     if '/Actions/' in u:
         b = json.loads(rt.request.post_data or '{}'); name = u.rstrip('/').split('/')[-1]; W['actions'].append((name, b))
-        W['tok'].append(rt.request.headers.get('authorization') or '')   # which account's token this attempt actually carried (05M M28 Batch C)
+        W['at'].append(time.time()); W['tok'].append(rt.request.headers.get('authorization') or '')   # which account's token this attempt actually carried (05M M28 Batch C)
         f = W['fail'].get(len(W['actions']), W['fail'].get('all'))
         if f == 'abort': return await rt.abort()
         if f == 'html': return await rt.fulfill(status=502, body='<html>Bad gateway</html>', headers={"access-control-allow-origin": "*", "content-type": "text/html"})
@@ -507,15 +507,18 @@ async def main():
 
             # per-item in-flight protection holds across tabs
             await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")
-            await clean(wpg); W['fail'] = {1: 'slow'}
+            # the second tab is open before the slow write starts: loaded during its two seconds it can come after the end, and may then rightly send
+            await clean(wpg)
+            other = await wctx.new_page(); await other.goto(BASE + 'shaders.html')
+            await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+            W['fail'] = {1: 'slow'}
             job = asyncio.ensure_future(wpg.evaluate(SEND, lock2))
             for _ in range(100):
                 if n(): break
                 await asyncio.sleep(0.05)
             r = await wpg.evaluate(SEND, vault2)
             check(r[0] == 'error' and 'still being sent' in r[3] and n() == 1, E + ': in flight: a second write to the item is not sent (%d requests) %s' % (n(), r[3:4]))
-            other = await wctx.new_page(); await other.goto(BASE + 'shaders.html')
-            await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+            check(not job.done(), E + ': in flight: the first write is still open when the second tab sends (a failure here is this test being late, not a second write)')
             r2 = await other.evaluate(SEND, vault2)
             check(r2[0] == 'error' and n() == 1, E + ': in flight: nor from a second tab %s' % (r2[3:4],))
             await other.close()
@@ -641,8 +644,15 @@ async def main():
             check(raw_still_there is True, E + " batch B: X's record is untouched by the switch, only hidden from Y, never released or inherited")
             rY = await tabX2.evaluate(SEND, lock2)   # Y attempts the very same item id; no token names Y, so nothing is sent at all
             check(rY[0] == 'error' and n() == 1 and rY[5] is True and 'signed-in account changed' in rY[3].lower(), E + " batch B: Y cannot send a write at all without a token naming Y -- actLive refuses before any request leaves (fail closed, not merely unheld) %s" % (rY[3:4],))
+            # WebKit tells the first tab of the other one's changes a moment late. Wait until it has seen both switches: measured without that, it
+            # still counted Y's record, already removed, next to X's (never one too few)
+            await tabX.wait_for_function("localStorage.getItem('acctOwner') === 'B2:77'", timeout=10000, polling=50)
+            check(await tabX.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null"), E + " batch B: the first tab still holds X's record while the account is switched")
             await tabX2.evaluate("localStorage.setItem('acctOwner', 'B1:42')")   # switch back to X in that tab
+            await tabX.wait_for_function("localStorage.getItem('acctOwner') === 'B1:42'", timeout=10000, polling=50)
+            bad = len(errors)
             check(await tabX2.evaluate("holdList().length") == 1 and await tabX.evaluate(held) == 1, E + " batch B: switching back shows X's hold again; the first tab never lost it")
+            if len(errors) > bad: BACK = "[holdList().length, writeHold.keys(), writeHold.keys().map(k => writeHold.get(k).st), localStorage.getItem('acctOwner'), auth.valid()]"; print('       made up data, right after (switched tab, first tab): %s' % [await q.evaluate(BACK) for q in (tabX2, tabX)], flush=True)
             await clean(tabX); await tabX.close(); await tabX2.close()
 
             # ---- cross-tab write concurrency: does the Web Lock itself (not the writeHold localStorage record)
@@ -650,17 +660,17 @@ async def main():
             a2 = await wctx2.new_page(); await attach(a2)
             has_locks_a2 = await a2.evaluate("typeof navigator.locks")
             check(has_locks_a2 == 'object', E + ' batch B: tab A has real, usable Web Locks for the locks-on phase (%s)' % has_locks_a2)
-            await clean(a2); W['fail'] = {1: 'slow'}
+            await clean(a2); b2 = await stale_page(); W['fail'] = {1: 'slow'}   # tab B is ready first, see above
             job = asyncio.ensure_future(a2.evaluate(SEND, lock2))
             for _ in range(100):
                 if n(): break
                 await asyncio.sleep(0.05)
-            b2 = await stale_page()
             has_locks_b2 = await b2.evaluate("typeof navigator.locks")
             check(has_locks_b2 == 'object', E + ' batch B: tab B also has real Web Locks for the locks-on phase (%s)' % has_locks_b2)
             raw_a2 = await a2.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
             stale_b2 = await b2.evaluate("writeHold.get('B1:42|i:K2')")
             check(raw_a2 is True and stale_b2 is None, E + " batch B: stale-read injection confirmed -- raw shared storage holds A's record (seen from A, %s), writeHold.get() on B does not see it (%s)" % (raw_a2, stale_b2))
+            check(not job.done(), E + ' batch B: tab A\'s write is still open when tab B sends (a failure here is this test being late, not a second write)')
             r = await b2.evaluate(SEND, lock2)
             check(r[0] == 'error' and n() == 1, E + ' batch B, Web Locks ON: B is refused by the Web Lock itself even though its own writeHold read is forced stale by this test (%d requests) %s' % (n(), r[3:4]))
             done = await job
@@ -673,16 +683,16 @@ async def main():
             a3 = await wctx2.new_page(); await attach(a3)
             has_locks_a3 = await a3.evaluate("typeof navigator.locks")
             check(has_locks_a3 == 'undefined', E + ' batch B: tab A has Web Locks forced unsupported for the locks-off phase (%s)' % has_locks_a3)
-            await clean(a3); W['fail'] = {1: 'slow'}
+            await clean(a3); b3 = await stale_page(); W['fail'] = {1: 'slow'}   # tab B is ready first, see above
             job = asyncio.ensure_future(a3.evaluate(SEND, lock2))
             for _ in range(100):
                 if n(): break
                 await asyncio.sleep(0.05)
-            b3 = await stale_page()
             has_locks_b3 = await b3.evaluate("typeof navigator.locks")
             raw_a3 = await a3.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
             stale_b3 = await b3.evaluate("writeHold.get('B1:42|i:K2')")
             check(has_locks_b3 == 'undefined' and raw_a3 is True and stale_b3 is None, E + ' batch B: tab B, locks-off phase, stale-read injection in place (locks=%s, raw-on-A=%s, stale-on-B=%s)' % (has_locks_b3, raw_a3, stale_b3))
+            check(not job.done(), E + ' batch B: tab A\'s write is still open when tab B sends (a failure here is this test being late, not a second write)')
             r = await b3.evaluate(SEND, lock2)
             n_after_b = n()
             done = await job
@@ -742,6 +752,10 @@ async def main():
             # no await between them on a single attempt, so there is no token-swap gap within one attempt; the only
             # gap in writeAttempts' loop is the throttle sleep between attempts, and actLive runs again, synchronously,
             # before the next attempt is ever placed. That is what this phase exercises and confirms empirically. ----
+            # the second tab is open before the request: opened during the two second wait it could be ready too late, on a slow machine
+            tabB = await wctx3.new_page()
+            await tabB.goto(BASE + 'shaders.html')
+            await tabB.wait_for_function("typeof bungieAction === 'function'")
             W['fail'] = {1: (36, 'Throttled', 2)}
             job = asyncio.ensure_future(tabA.evaluate(SEND, lock2))
             for _ in range(100):
@@ -750,10 +764,9 @@ async def main():
             tok_after_first = W['tok'][-1] if W['tok'] else ''
             check('T' in tok_after_first and 'T2' not in tok_after_first, E + " batch C: X's first attempt carried X's own token, not Y's, before Y exists yet (%r)" % tok_after_first)
 
-            tabB = await wctx3.new_page()
-            await tabB.goto(BASE + 'shaders.html')
-            await tabB.wait_for_function("typeof bungieAction === 'function'")
             gen_before = await tabA.evaluate("acctGen")
+            sent_before = n(); signed_in = time.time()
+            check(sent_before == 1, E + ' batch C: the second account signs in while the retry is still waiting (%d sent before it): a failure here is this test being late' % sent_before)
             await tabB.evaluate("localStorage.setItem('auth', JSON.stringify({token:'T2', exp: Date.now()+3600e3, bnetId:'B2'}))")   # Y genuinely signs in, while X's retry is still pending
             try:
                 await tabA.wait_for_function("acctGen > %d" % gen_before, timeout=5000); gen_bumped = True
@@ -763,6 +776,7 @@ async def main():
             check(await tabA.evaluate("ticketLive({gen: %d, bnet: 'B1'})" % gen_before) is False, E + " batch C: Tab A's ticket for X is no longer live once Y's token is the current one (checked directly by Bungie id, not only by acctGen -- a second, independent guard)")
             r = await job
             check(n() == 1 and r[0] == 'error' and r[5] is True, E + " batch C: Y genuinely signing in during the throttle wait stops X's retry before it is ever sent (%d requests) %s" % (n(), r[3:4]))
+            if n() != 1: print('       sent before Y signed in: %d, in all: %d; each one: seconds from the sign in, end of the made up token: %s' % (sent_before, n(), [('%+.2f' % (t - signed_in), x[-2:]) for t, x in zip(W['at'][-n():], W['tok'][-n():])]), flush=True)
 
             # ---- Y resolves for real: reload against the new token, run myAccount() against route()'s B2:77 answer.
             # X's seeded account data must not be visible to Y (switchOwner puts it away, it does not leak forward). ----

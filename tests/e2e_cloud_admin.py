@@ -113,7 +113,9 @@ async def main():
             href = await pg.locator('a.btn').get_attribute('href')
             check(href == '/cdn-cgi/access/logout?returnTo=' + __import__('urllib.parse', fromlist=['quote']).quote(app + '/admin', safe=''), 'the refresh link goes to a fixed return address', href)
             await pg.goto(app + '/index.html')
-            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn')   # the click above signed this browser in
+            # the click above signed this browser in. The first page that sees it starts itself again once (cloudmode.js apply); writesEnabled is
+            # only read by the page that stays, so waiting for it keeps that reload from running into the next step
+            await until(pg, 'window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && D2RC_CLOUD.session.writesEnabled !== undefined')
             r = await pg.goto(app + '/admin')
             txt = await r.text(); check(r.status == 403 and 'Command operations' not in txt and 'access_required' not in txt and '"error"' not in txt and 'Refresh access' in txt and 'access_' not in txt, 'a Bungie sign-in alone: the Access refresh page (no JSON, no reason code)', r.status)
 

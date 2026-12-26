@@ -25,6 +25,7 @@ async def main():
       elif '/Profile/' in u: body=ok(prof)
       elif 'voltron' in u: return await rt.fulfill(body=wl, headers={"access-control-allow-origin":"*"})
       elif u.endswith('.png'): return await rt.fulfill(body=b'')
+      elif 'raw.githubusercontent' in u: return await rt.fulfill(body='', headers={"access-control-allow-origin":"*"})   # the other lists: never the real internet
       else: return await rt.continue_()
       await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin":"*","content-type":"application/json"})
     await pg.route('**/*', route)

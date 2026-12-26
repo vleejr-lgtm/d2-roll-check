@@ -354,7 +354,7 @@ try:
     check(ra.partition(['a', 'b', 'c', 'd'], {'d': 9}, 2, 1) == [['d'], ['a', 'b', 'c']], 'the heavy test is placed first and alone')
 
     # --- sharding and receipts, end to end through main() ---
-    def run_main(suite, argv, out_dir=None):
+    def run_main(suite, argv, out_dir=None, summary=None):
         """main() on a folder of tests, with everything it writes redirected (under out_dir when the folder is
         not a throwaway one). No job summary: a nested run must not add its made-up results to the real one."""
         keep = (ra.HERE, ra.OUT, ra.FIRST_FAILURE_DIR, sys.argv, os.environ.pop('GITHUB_STEP_SUMMARY', None))
@@ -362,6 +362,8 @@ try:
         ra.OUT = out_dir or os.path.join(suite, 'out')
         ra.FIRST_FAILURE_DIR = os.path.join(ra.OUT, '_first_attempt')
         sys.argv = ['run_all.py'] + argv
+        if summary:
+            os.environ['GITHUB_STEP_SUMMARY'] = summary
         buf, code = io.StringIO(), None
         try:
             with contextlib.redirect_stdout(buf):
@@ -370,6 +372,7 @@ try:
             code = e.code
         finally:
             ra.HERE, ra.OUT, ra.FIRST_FAILURE_DIR, sys.argv = keep[:4]
+            os.environ.pop('GITHUB_STEP_SUMMARY', None)
             if keep[4] is not None:
                 os.environ['GITHUB_STEP_SUMMARY'] = keep[4]
         return code, buf.getvalue()
@@ -404,6 +407,20 @@ try:
             os.remove(os.path.join(ran_dir, f))
         return sorted(f.split('@')[0] for f in got)
 
+    def expected(names, n):
+        """The documented split, written again here: heaviest first, then by name, into the lightest shard."""
+        weight = lambda t: ra.SHARD_WEIGHTS.get(t, 11)
+        parts, load = [[] for _ in range(n)], [0] * n
+        for t in sorted(names, key=lambda t: (-weight(t), t)):
+            i = min(range(n), key=lambda k: (load[k], k))
+            parts[i].append(t)
+            load[i] += weight(t)
+        return parts
+
+    def split_hash(names, n):
+        """The whole assignment, every shard's tests in order, as the receipt must name it."""
+        return hashlib.sha256('\n'.join('%d %s' % (i, t) for i, p in enumerate(expected(names, n)) for t in p).encode('utf-8')).hexdigest()
+
     for n in range(1, 5):
         everything, finished = [], 0
         for i in range(n):
@@ -412,7 +429,7 @@ try:
             executed = ran()
             everything += executed
             finished += len(executed)
-            check(code == 0 and read(rec) == ('%d/%d %d %d %s\n' % (i, n, len(executed), len(names), want_hash)).encode(),
+            check(code == 0 and read(rec) == ('%d/%d %d %d %s %s\n' % (i, n, len(executed), len(names), want_hash, split_hash(names, n))).encode(),
                   'shard %d/%d is green and its receipt says what really ran' % (i, n), (code, out[-300:]))
         check(sorted(everything) == sorted(names) and finished == len(names), '%d shards: every file really executed exactly once' % n, everything)
     check(sorted(f for f in os.listdir(tmp) if f.startswith('receipt')) == sorted(os.path.basename(r) for r in receipts),
@@ -578,6 +595,23 @@ try:
     rec = fresh(); code, out = run_main(good, ['--shard', '0/1', '--receipt', rec])
     check(code == 0 and os.path.exists(rec), 'a complete clean test passes', (code, out[-300:]))
 
+    # the job summary is written last and says what the run ended as
+    def summary_of(argv, folder, change=None):
+        path = os.path.join(tmp, 'summary-%d.md' % len(os.listdir(tmp)))
+        if change:
+            ra.run = change
+        try:
+            code, out = run_main(folder, argv, summary=path)
+        finally:
+            ra.run = real_run
+        return code, read(path).decode('utf-8').replace('\r\n', '\n')
+    code, text = summary_of(['--shard', '0/2'], suite); ran()
+    check(code == 0 and '### Page tests, shard 0/2' in text and 'of this shard) | passed first try' in text, 'the summary of a green shard speaks for that shard only', text)
+    code, text = summary_of([], suite); ran()
+    check(code == 0 and '### Page tests\n' in text and '(all 7 tests) | passed first try' in text, 'the summary of a whole run is unchanged', text)
+    code, text = summary_of(['--shard', '0/2'], suite, lambda p, timeout=420: (os.path.join(suite, 'e2e_s0.py'),) + real_run(p, timeout)[1:]); ran()
+    check(code == 1 and '**FAILED**' in text and 'passed first try' not in text, 'a run that fails at the end never says that all tests passed', text)
+
     # the one permitted retry still works inside a shard, and then the receipt is written
     flag = os.path.join(tmp, 'retried.flag')
     retrying = make_suite('retry_shard', {'e2e_build_creator.py': (
@@ -643,16 +677,6 @@ try:
     # --- the real suite: discovery, weights and order against an inventory of our own ---
     inventory = sorted(f for f in os.listdir(HERE) if f.startswith('e2e_') and f.endswith('.py'))
 
-    def expected(names, n):
-        """The documented split, written again here: heaviest first, then by name, into the lightest shard."""
-        weight = lambda t: ra.SHARD_WEIGHTS.get(t, 11)
-        parts, load = [[] for _ in range(n)], [0] * n
-        for t in sorted(names, key=lambda t: (-weight(t), t)):
-            i = min(range(n), key=lambda k: (load[k], k))
-            parts[i].append(t)
-            load[i] += weight(t)
-        return parts
-
     check(ra.DEFAULT_WEIGHT == 11, 'an unknown test weighs 11')
     calls = []
     stub_run = ra.run
@@ -674,7 +698,7 @@ try:
             everything += calls
             digest = hashlib.sha256('\n'.join(inventory).encode('utf-8')).hexdigest()
             check(code == 0 and calls == expected(inventory, 3)[i], 'real shard %d/3 runs exactly its weighted part, in that order' % i, calls[:6])
-            check(os.path.isfile(rec) and read(rec).decode() == '%d/3 %d %d %s\n' % (i, len(calls), len(inventory), digest),
+            check(os.path.isfile(rec) and read(rec).decode() == '%d/3 %d %d %s %s\n' % (i, len(calls), len(inventory), digest, split_hash(inventory, 3)),
                   'real shard %d/3: the receipt names the whole inventory' % i, rec)
         check(sorted(everything) == inventory, 'the three real shards together are the inventory, each file once', (len(everything), len(inventory)))
     finally:

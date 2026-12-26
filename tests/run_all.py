@@ -302,11 +302,11 @@ def preserve_first_failure(name, why, candidates):
             pass
 
 
-def write_job_summary(tests, hard_failed, retried, blocked_no_retry):
+def write_job_summary(tests, hard_failed, retried, blocked_no_retry, title='Page tests', problem=''):
     path = os.environ.get('GITHUB_STEP_SUMMARY')
     if not path:
         return
-    lines = ['### Page tests\n', '| Test | Result | Reason / eligibility |', '|---|---|---|']
+    lines = ['### %s\n' % title, '| Test | Result | Reason / eligibility |', '|---|---|---|']
     for name, (kind, reason) in sorted(retried.items()):
         lines.append('| `%s` | passed on retry | %s: %s |' % (name, kind, reason))
     for name, kind in sorted(blocked_no_retry.items()):
@@ -314,8 +314,10 @@ def write_job_summary(tests, hard_failed, retried, blocked_no_retry):
     for name in sorted(hard_failed):
         if name not in blocked_no_retry:
             lines.append('| `%s` | **FAILED (twice)** | see job log / `tests/out/_first_attempt/%s/` |' % (name, name.replace('.py', '')))
-    if not retried and not hard_failed:
-        lines.append('| (all %d tests) | passed first try | |' % len(tests))
+    if problem:
+        lines.append('| (the run itself) | **FAILED** | %s |' % problem)
+    if not retried and not hard_failed and not problem:
+        lines.append('| (all %d tests%s) | passed first try | |' % (len(tests), '' if title == 'Page tests' else ' of this shard'))
     with open(path, 'a', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
 
@@ -456,25 +458,29 @@ def main():
                     print('FAIL ' + name.ljust(26) + ('%5.0fs' % secs) + '  [%s] %s' % (kind2, why2), flush=True)
         failed = still
     hard_failed = sorted(failed)
-    write_job_summary(tests, hard_failed, retried_kind, blocked_no_retry)
-    print('\n%d tests, %d failed%s%s' % (
-        len(tests), len(hard_failed),
-        (': ' + ', '.join(hard_failed)) if hard_failed else '',
-        ('; passed on retry: ' + ', '.join('%s (%s)' % (n, k) for n, (k, _r) in sorted(retried_kind.items()))) if retried_kind else ''))
+    problem = ''
     if sorted(finished) != sorted(names):
-        print('the tests that finished are not the tests that were assigned (%d of %d)' % (len(finished), len(names)))
-        sys.exit(1)
-    if receipt is not None and not hard_failed:
-        # written last, and only for a fully green shard: <index>/<total> <finished> <in the suite> <suite hash>
-        line = '%d/%d %d %d %s\n' % (index, total, len(finished), len(suite), hashlib.sha256('\n'.join(suite).encode('utf-8')).hexdigest())
+        problem = 'the tests that finished are not the tests that were assigned (%d of %d)' % (len(finished), len(names))
+    elif receipt is not None and not hard_failed:
+        # only for a fully green shard: <index>/<total> <finished> <in the suite> <suite hash> <split hash>. The split is
+        # the whole assignment, every shard's tests in order. Any split but a complete one was refused above, so shards that
+        # agree on it share out every test exactly once
+        sha = lambda rows: hashlib.sha256('\n'.join(rows).encode('utf-8')).hexdigest()
+        line = '%d/%d %d %d %s %s\n' % (index, total, len(finished), len(suite), sha(suite), sha('%d %s' % (k, n) for k, p in enumerate(parts) for n in p))
         try:
             # 'x' creates the file and fails if anything appeared at the path since the check at the start
             with open(receipt, 'x', encoding='utf-8', newline='\n') as f:
                 f.write(line)
         except OSError as e:
-            print('the receipt could not be created (%s) -- treated as a failure' % type(e).__name__)
-            sys.exit(1)
-    sys.exit(1 if hard_failed else 0)
+            problem = 'the receipt could not be created (%s) -- treated as a failure' % type(e).__name__
+    write_job_summary(tests, hard_failed, retried_kind, blocked_no_retry, 'Page tests' + (', shard ' + shard if shard else ''), problem)
+    print('\n%d tests, %d failed%s%s' % (
+        len(tests), len(hard_failed),
+        (': ' + ', '.join(hard_failed)) if hard_failed else '',
+        ('; passed on retry: ' + ', '.join('%s (%s)' % (n, k) for n, (k, _r) in sorted(retried_kind.items()))) if retried_kind else ''))
+    if problem:
+        print(problem)
+    sys.exit(1 if hard_failed or problem else 0)
 
 
 if __name__ == '__main__':

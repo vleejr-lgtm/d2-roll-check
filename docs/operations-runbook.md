@@ -106,7 +106,15 @@ with `unpin` ticked.
 
 ## Regression tests: Maintenance required
 A unit suite fails on main (daily) or the weekly page tests failed. New data is held while engine suites fail.
-Run `node tests/<name>_tests.js` locally, or open the *Page tests* run and download `test-screenshots`. Fix in a PR.
+Run `node tests/<name>_tests.js` locally, or open the *Page tests* run and download
+`test-screenshots-<shard>-<attempt>`. Fix in a PR.
+
+The page tests run in shards, as many as the matrix in `tests.yml` lists; `page-tests` is the gate behind them and the required check. It says in one line what is
+wrong: a shard that failed, was cancelled or skipped, or a completion receipt that is missing or belongs to another run,
+attempt, commit or split. The failed test itself is in the summary and log of its shard. A cancelled run usually means that a
+newer push replaced it: look at the newest run. A shard that reaches its 30 minute limit may show up the same way.
+**"Re-run failed jobs" stays red** unless every shard runs again, because the
+other receipts are from the earlier attempt. Find the cause first; if a rerun is justified, use **"Re-run all jobs"**.
 
 ## Website scripts: Degraded
 The daily smoke check saw an uncaught script error on a page (with Bungie answering "maintenance"). Open that page,
