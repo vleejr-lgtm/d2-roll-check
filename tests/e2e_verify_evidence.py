@@ -4,7 +4,7 @@
 # The items are the ones of the owner's staging run (Autumn Wind and Better Devils, equipped in turn).
 import asyncio, json, base64
 from playwright.async_api import async_playwright
-import _paths
+import localserver
 errs = []
 def check(c, m, x=None):
     print(('  ok   ' if c else '  FAIL ') + m + ('' if c or x is None else '  ' + str(x)[:420]))
@@ -58,12 +58,16 @@ ITEM = "bungie('/Destiny2/3/Profile/1/Item/%s/?components=300,304,305,307,310', 
 CARDS = "JSON.parse(localStorage.getItem('stream') || '[]').filter(e => e.kind === 'txn')"
 HOLDS = "Object.keys(localStorage).filter(k => k.startsWith('writeHold:'))"
 
+# from a web address, as a player opens it. From file:// Chromium on Linux now and then gives two tabs storage of their own (measured on
+# GitHub machines 2026-12-26: 171 of 2790 runs of the two tab part; from a web address 0 of 2068), and then no tab can know of the other
+SRV, BASE = localserver.start()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
         ctx = await b.new_context(viewport={'width': 1280, 'height': 900})
         await ctx.route('**/*bungie.net/**', route)
-        await ctx.add_init_script("if (location.protocol === 'file:' && !localStorage.getItem('auth')){ localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','c'); localStorage.setItem('auth', JSON.stringify({token:'t',exp:Date.now()+3600e3,bnetId:'1'})); localStorage.setItem('acctOwner','1:1'); }")
+        await ctx.add_init_script("if (location.protocol === 'http:' && !localStorage.getItem('auth')){ localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','c'); localStorage.setItem('auth', JSON.stringify({token:'t',exp:Date.now()+3600e3,bnetId:'1'})); localStorage.setItem('acctOwner','1:1'); }")
         pageerrors = []
         ctx.on('weberror', lambda e: pageerrors.append(str(e.error)))
         pg = await ctx.new_page()
@@ -72,7 +76,7 @@ async def main():
             """A new page load with nothing pending; its first full answer is the starting point."""
             q = page or pg
             reset(); bungie(mint, **k)
-            await q.goto(_paths.file_uri('vault.html')); await q.wait_for_selector('.vit', timeout=15000)
+            await q.goto(BASE + 'vault.html'); await q.wait_for_selector('.vit', timeout=15000)
             await q.evaluate("['stream','invLedger','invMint','invModel'].forEach(k => localStorage.removeItem(k)); Object.keys(localStorage).filter(k => k.startsWith('writeHold:')).forEach(k => localStorage.removeItem(k)); 0")
             await q.reload(); await q.wait_for_selector('.vit', timeout=15000)
             await q.wait_for_function("!state.scanning && gameChangesOn()"); await q.wait_for_timeout(250)
@@ -163,10 +167,10 @@ async def main():
             print('       right before: this tab saw %s; the other tab, after its last step, %s' % (await look(pg, 'window.__before'), await look(two, 'window.__after')), flush=True)
             now = [await look(pg), await look(two)]; await asyncio.sleep(1); one = await look(pg); await asyncio.sleep(4)
             print('       this tab now %s; after 1 s %s; after 5 s %s' % (now[0], one, await look(pg)), flush=True)
-            new = await ctx.new_page(); await new.goto(_paths.file_uri('sw.js')); fresh_view = await look(new); await new.close()
+            new = await ctx.new_page(); await new.goto(BASE + 'sw.js'); fresh_view = await look(new); await new.close()
             print('       the other tab now %s; a new tab after 5 s %s; the other tab answered %s; signed in %s; writes seen by Bungie %s' % (now[1], fresh_view, answers, [await look(q, "!!localStorage.getItem('auth') && localStorage.getItem('acctOwner')") for q in (pg, two)], W['writes']), flush=True)
         await fresh(10); two = await ctx.new_page()
-        await two.goto(_paths.file_uri('vault.html')); await two.wait_for_selector('.vit'); await two.wait_for_timeout(300)
+        await two.goto(BASE + 'vault.html'); await two.wait_for_selector('.vit'); await two.wait_for_timeout(300)
         bungie(20, worn='AW'); a = [await two.evaluate(FULL.replace('=> 1', '=> { window.__after = %s; return 1; }' % VIEW))]   # only the other tab has seen this one
         await noted('AW'); bungie(30, worn='AW'); await full()
         check(await st('AW') == 'accepted', 'V5 another tab has seen a newer answer than this one: nothing to compare with', await cards())

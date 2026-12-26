@@ -507,15 +507,18 @@ async def main():
 
             # per-item in-flight protection holds across tabs
             await wpg.evaluate("window.D2RC_TIMEOUT_SCALE = 0")
-            await clean(wpg); W['fail'] = {1: 'slow'}
+            # the second tab is open before the slow write starts: loaded during its two seconds it can come after the end, and may then rightly send
+            await clean(wpg)
+            other = await wctx.new_page(); await other.goto(BASE + 'shaders.html')
+            await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+            W['fail'] = {1: 'slow'}
             job = asyncio.ensure_future(wpg.evaluate(SEND, lock2))
             for _ in range(100):
                 if n(): break
                 await asyncio.sleep(0.05)
             r = await wpg.evaluate(SEND, vault2)
             check(r[0] == 'error' and 'still being sent' in r[3] and n() == 1, E + ': in flight: a second write to the item is not sent (%d requests) %s' % (n(), r[3:4]))
-            other = await wctx.new_page(); await other.goto(BASE + 'shaders.html')
-            await other.wait_for_function("typeof state === 'object' && state.acct && gameChangesOn() && !state.scanning", timeout=20000)
+            check(not job.done(), E + ': in flight: the first write is still open when the second tab sends (a failure here is this test being late, not a second write)')
             r2 = await other.evaluate(SEND, vault2)
             check(r2[0] == 'error' and n() == 1, E + ': in flight: nor from a second tab %s' % (r2[3:4],))
             await other.close()
@@ -642,7 +645,9 @@ async def main():
             rY = await tabX2.evaluate(SEND, lock2)   # Y attempts the very same item id; no token names Y, so nothing is sent at all
             check(rY[0] == 'error' and n() == 1 and rY[5] is True and 'signed-in account changed' in rY[3].lower(), E + " batch B: Y cannot send a write at all without a token naming Y -- actLive refuses before any request leaves (fail closed, not merely unheld) %s" % (rY[3:4],))
             await tabX2.evaluate("localStorage.setItem('acctOwner', 'B1:42')")   # switch back to X in that tab
+            BACK = "[holdList().length, writeHold.keys(), writeHold.keys().map(k => writeHold.get(k).st), localStorage.getItem('acctOwner'), auth.valid()]"; back = [await q.evaluate(BACK) for q in (tabX2, tabX)]
             check(await tabX2.evaluate("holdList().length") == 1 and await tabX.evaluate(held) == 1, E + " batch B: switching back shows X's hold again; the first tab never lost it")
+            if back[0][0] != 1 or len(back[1][1]) != 1: await asyncio.sleep(1); print('       made up data, right before (switched tab, first tab): %s; a second later: %s' % (back, [await q.evaluate(BACK) for q in (tabX2, tabX)]), flush=True)
             await clean(tabX); await tabX.close(); await tabX2.close()
 
             # ---- cross-tab write concurrency: does the Web Lock itself (not the writeHold localStorage record)
@@ -650,17 +655,17 @@ async def main():
             a2 = await wctx2.new_page(); await attach(a2)
             has_locks_a2 = await a2.evaluate("typeof navigator.locks")
             check(has_locks_a2 == 'object', E + ' batch B: tab A has real, usable Web Locks for the locks-on phase (%s)' % has_locks_a2)
-            await clean(a2); W['fail'] = {1: 'slow'}
+            await clean(a2); b2 = await stale_page(); W['fail'] = {1: 'slow'}   # tab B is ready first, see above
             job = asyncio.ensure_future(a2.evaluate(SEND, lock2))
             for _ in range(100):
                 if n(): break
                 await asyncio.sleep(0.05)
-            b2 = await stale_page()
             has_locks_b2 = await b2.evaluate("typeof navigator.locks")
             check(has_locks_b2 == 'object', E + ' batch B: tab B also has real Web Locks for the locks-on phase (%s)' % has_locks_b2)
             raw_a2 = await a2.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
             stale_b2 = await b2.evaluate("writeHold.get('B1:42|i:K2')")
             check(raw_a2 is True and stale_b2 is None, E + " batch B: stale-read injection confirmed -- raw shared storage holds A's record (seen from A, %s), writeHold.get() on B does not see it (%s)" % (raw_a2, stale_b2))
+            check(not job.done(), E + ' batch B: tab A\'s write is still open when tab B sends (a failure here is this test being late, not a second write)')
             r = await b2.evaluate(SEND, lock2)
             check(r[0] == 'error' and n() == 1, E + ' batch B, Web Locks ON: B is refused by the Web Lock itself even though its own writeHold read is forced stale by this test (%d requests) %s' % (n(), r[3:4]))
             done = await job
@@ -673,16 +678,16 @@ async def main():
             a3 = await wctx2.new_page(); await attach(a3)
             has_locks_a3 = await a3.evaluate("typeof navigator.locks")
             check(has_locks_a3 == 'undefined', E + ' batch B: tab A has Web Locks forced unsupported for the locks-off phase (%s)' % has_locks_a3)
-            await clean(a3); W['fail'] = {1: 'slow'}
+            await clean(a3); b3 = await stale_page(); W['fail'] = {1: 'slow'}   # tab B is ready first, see above
             job = asyncio.ensure_future(a3.evaluate(SEND, lock2))
             for _ in range(100):
                 if n(): break
                 await asyncio.sleep(0.05)
-            b3 = await stale_page()
             has_locks_b3 = await b3.evaluate("typeof navigator.locks")
             raw_a3 = await a3.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
             stale_b3 = await b3.evaluate("writeHold.get('B1:42|i:K2')")
             check(has_locks_b3 == 'undefined' and raw_a3 is True and stale_b3 is None, E + ' batch B: tab B, locks-off phase, stale-read injection in place (locks=%s, raw-on-A=%s, stale-on-B=%s)' % (has_locks_b3, raw_a3, stale_b3))
+            check(not job.done(), E + ' batch B: tab A\'s write is still open when tab B sends (a failure here is this test being late, not a second write)')
             r = await b3.evaluate(SEND, lock2)
             n_after_b = n()
             done = await job
