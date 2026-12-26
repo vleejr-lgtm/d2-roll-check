@@ -345,7 +345,7 @@ Each address has its own Bungie application. Fingerprint = first 12 hex of the S
 
 ## Git workflow
 
-- `main` is protected (ruleset `protect-main`: PR required, five required checks from GitHub Actions: `page-tests`, the three CodeQL scans and Dependency review; CodeQL alerts block; no force push, no deletion). Work on a branch, then:
+- `main` is protected (ruleset `protect-main`: PR required, five required checks from GitHub Actions: `page-tests`, the three CodeQL scans and Dependency review; CodeQL alerts (High or higher, errors) are set to block; no force push, no deletion). Work on a branch, then:
   `git checkout -b <name>` → `git add .` → `git commit -m "..."` → `git push -u origin <name>` → `gh pr create --fill` → `gh pr merge --squash --delete-branch` → `git checkout main` → `git pull`.
 - Review outside PRs carefully, especially anything touching `bungie()`/`bungieAction()` or sending data to a host other than bungie.net.
 - Human-facing text in the app and README: plain, direct, no dashes as punctuation, no AI filler words.
