@@ -1,0 +1,800 @@
+{
+ "schema": 1,
+ "ops": "1.0.0",
+ "at": "2026-12-26T10:42:08.871Z",
+ "mode": "integrity",
+ "overall": "operational",
+ "label": "Operational",
+ "versions": {
+  "app": "b71a91a3",
+  "main": "90970296",
+  "engine": "2.0.0",
+  "mechanics": "mech-2026.11.1",
+  "rules": "rules-2026.11.1",
+  "manifest": "245114.26.10.13.2000-1-bnet.66137",
+  "bungieManifest": "245114.26.10.13.2000-1-bnet.66137",
+  "data": "20261223-2307-4bac0b",
+  "ops": "1.0.0"
+ },
+ "sync": {
+  "lastSuccess": "2026-12-26T06:04:56.491Z",
+  "lastPublished": "2026-12-23T23:07:33.890Z",
+  "lastAttempt": "2026-12-26T06:04:56.491Z",
+  "lastScheduled": "2026-12-26T06:04:41Z",
+  "schedule": "17 */6 * * *"
+ },
+ "next": {
+  "sync": "2026-12-26T12:17:00.000Z",
+  "health": "2026-12-26T12:41:00.000Z"
+ },
+ "components": [
+  {
+   "id": "bungie-api",
+   "name": "Bungie API",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "Answered in 562 ms",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "bungie-auth",
+   "name": "Bungie sign-in",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Sign-in page reachable (HTTP 302). Token exchange itself is only tested by a real sign-in.",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "source:voltron",
+   "name": "DIM Community (voltron)",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "294,584 rolls, last good 5 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "source:aegis",
+   "name": "Aegis Endgame PvE",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "209,013 rolls, last good 5 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "source:gigpve",
+   "name": "Giggletwig Monument PvE",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "25 rolls, last good 5 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "source:gigpvp",
+   "name": "Giggletwig Monument PvP",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "5 rolls, last good 5 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "source:bungie-news",
+   "name": "Bungie news (patch notes watch)",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "last good 5 h ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "source:clarity",
+   "name": "Clarity perk research",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "external",
+   "summary": "Not synced: waiting for permission (by design)",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "manifest",
+   "name": "Bungie manifest",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Data built from manifest 245114.26.10.13.2000-1-bnet.66137",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "freshness",
+   "name": "Community recommendations",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Last successful sync 5 h ago, last published 2 days ago",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "actions-sync",
+   "name": "Sync schedule (GitHub Actions)",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Last success 5 h ago; last scheduled start 5 h ago",
+   "category": "automation",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "regression",
+   "name": "Regression tests",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Unit suites pass on main; page tests failure 1 h ago",
+   "category": "regression",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "site",
+   "name": "Website (Cloudflare Worker)",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Loaded in 120 ms, build b71a91a3 (main is at 90970296: newer changes wait for a release by the owner)",
+   "category": "infrastructure",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "owner-check",
+   "name": "Owner checks",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "All passed",
+   "category": "security",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "published",
+   "name": "Published data for the site",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Players get the latest snapshot 20261223-2307-4bac0b",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "dataset",
+   "name": "Weapon and perk dataset",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "1,913 weapons, 40,203 validated picks, checksum and shape OK",
+   "category": "data-source",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "frontend",
+   "name": "Website scripts",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "26 page checks (desktop + mobile) with no script errors or missing assets",
+   "category": "regression",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "config",
+   "name": "Required configuration",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Required secrets present",
+   "category": "security",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "sandbox",
+   "name": "Sandbox changes",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "Nothing waiting",
+   "category": "scoring-engine",
+   "checkedAt": "2026-12-26T10:42:08.871Z"
+  },
+  {
+   "id": "client",
+   "name": "Bungie answers in browsers",
+   "status": "operational",
+   "label": "Operational",
+   "origin": "internal",
+   "summary": "No recent report from a browser (Settings, Operations, Send to system health)",
+   "category": "data-source",
+   "checkedAt": "2026-11-29T21:51:02.555Z"
+  }
+ ],
+ "incidents": [],
+ "resolved": [
+  {
+   "id": "regression",
+   "component": "Regression tests",
+   "summary": "The last scheduled page test run on main failed (53 min ago)",
+   "firstSeen": "2026-12-25T06:56:01.796Z",
+   "resolvedAt": "2026-12-25T11:12:37.535Z"
+  },
+  {
+   "id": "frontend",
+   "component": "Website scripts",
+   "summary": "Problems on index.html (desktop), index.html (mobile), index.html#lookup (desktop), index.html#lookup (mobile), index.html#settings (desktop), index.html#settings (mobile), today.html (desktop), today.html (mobile), vendors.html (desktop), vendors.html (mobile), armor.html (desktop), armor.html (mo…",
+   "firstSeen": "2026-12-20T03:04:12.587Z",
+   "resolvedAt": "2026-12-24T11:00:57.738Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 10 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-22T10:57:01.618Z",
+   "resolvedAt": "2026-12-22T14:36:03.134Z"
+  },
+  {
+   "id": "regression",
+   "component": "Regression tests",
+   "summary": "The last scheduled page test run on main failed (18 min ago)",
+   "firstSeen": "2026-12-21T16:10:15.511Z",
+   "resolvedAt": "2026-12-22T00:59:20.802Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 10 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-15T23:56:49.143Z",
+   "resolvedAt": "2026-12-16T08:09:29.737Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 14 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-13T18:36:15.472Z",
+   "resolvedAt": "2026-12-13T22:13:59.201Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 9 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-12T19:02:42.618Z",
+   "resolvedAt": "2026-12-13T04:52:50.198Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 16 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-10T19:03:31.239Z",
+   "resolvedAt": "2026-12-10T23:31:21.589Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 13 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-08T14:58:48.800Z",
+   "resolvedAt": "2026-12-08T19:01:20.690Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 12 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-05T12:43:18.850Z",
+   "resolvedAt": "2026-12-05T20:52:02.626Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 13 h ago (runs every 6 h)",
+   "firstSeen": "2026-12-02T03:31:32.277Z",
+   "resolvedAt": "2026-12-04T10:45:36.165Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "summary": "Sync missed its schedule: last success 14 h ago (runs every 6 h)",
+   "firstSeen": "2026-11-30T14:39:58.475Z",
+   "resolvedAt": "2026-12-01T03:08:14.917Z"
+  },
+  {
+   "id": "regression",
+   "component": "Regression tests",
+   "summary": "The last scheduled page test run on main failed (2 days ago)",
+   "firstSeen": "2026-11-30T08:58:09.082Z",
+   "resolvedAt": "2026-11-30T14:39:58.475Z"
+  }
+ ],
+ "maintenance": [],
+ "recovery": [
+  {
+   "at": "2026-12-22T10:57:01.618Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-15T23:56:49.143Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-13T18:36:15.472Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-12T19:02:42.618Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-10T19:03:31.239Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-08T14:58:48.800Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-05T12:43:18.850Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-04T08:08:43.260Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-03T08:13:47.095Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-02T14:34:51.758Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-02T03:31:32.277Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-11-30T14:39:58.475Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  }
+ ],
+ "changes": {
+  "supported": [
+   {
+    "what": "Picks updated: Controlling Vision",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Drang (Baroque)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Joxer's Longsword",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Infinite Paths 8",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Whistler's Whim (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: CALUS Mini-Tool",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Last Perdition",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: No Survivors (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Hung Jury SR4",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Edge Transit",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Warden's Law",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Compass Rose",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Negative Space",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: The Vision",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Outlast",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Mirror Imago (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Tomorrow's Answer (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Roar of the Bear",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Vouchsafe",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Song of Ir Yût (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Hoosegow",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Shining Sphere",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Darkest Before",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: New Pacific Epitaph",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Shayura's Wrath (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: First In, Last Out",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Nessa's Oblation (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Wendigo GL3 (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Wilderflight (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: THE SWARM (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Oversoul Edict (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Wendigo GL3",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Dire Promise",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Something New",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Adamantite (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Jorum's Claw",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Found Verdict (Timelost)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Hullabaloo",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Cynosure",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Whistler's Whim (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Just in Case",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Doomsday",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Watchful Eye (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Last Man Standing",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Buzzard",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Undercurrent (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Service Revolver",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Python",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Curator picks are now available (was an engine estimate). Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Vengeful Whisper",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   },
+   {
+    "what": "Picks updated: Afterlight (Adept)",
+    "at": "2026-12-23T23:07:33.890Z",
+    "why": "Picks changed in Aegis"
+   }
+  ],
+  "validation": [],
+  "review": [
+   {
+    "what": "Bungie article: Destiny 2 Update 9.7.0.5",
+    "at": "2026-11-29T01:48:50.468Z",
+    "why": "Patch notes are read by a person; nothing changes scores on its own",
+    "link": "https://www.bungie.net/7/en/News/Article/destiny_2_update_9_7_0_5"
+   },
+   {
+    "what": "Bungie article: Destiny 2 Update 9.7.0.6",
+    "at": "2026-11-29T01:48:50.468Z",
+    "why": "Patch notes are read by a person; nothing changes scores on its own",
+    "link": "https://www.bungie.net/7/en/News/Article/destiny_2_update_9_7_0_6"
+   }
+  ]
+ },
+ "client": null,
+ "regression": {
+  "suites": {
+   "engine": true,
+   "intel": true,
+   "eval": true,
+   "apply": true,
+   "view": true,
+   "tower": true
+  },
+  "pageTests": {
+   "conclusion": "failure",
+   "at": "2026-12-26T09:16:11Z"
+  }
+ },
+ "actions": {
+  "sync": {
+   "state": "active",
+   "last": [
+    {
+     "event": "schedule",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-26T06:04:41Z",
+     "updated": "2026-12-26T06:05:09Z",
+     "branch": "main",
+     "sha": "124fd8aae26baa943e2411412b7b1107c5a1feb9"
+    },
+    {
+     "event": "schedule",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-25T23:01:01Z",
+     "updated": "2026-12-25T23:01:26Z",
+     "branch": "main",
+     "sha": "ba37da2b1976c742f8fc00970623d543dce41a18"
+    },
+    {
+     "event": "schedule",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-25T14:04:35Z",
+     "updated": "2026-12-25T14:05:04Z",
+     "branch": "main",
+     "sha": "f9b121857601f5956775a71092df01091e00b7a4"
+    },
+    {
+     "event": "schedule",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-25T06:16:35Z",
+     "updated": "2026-12-25T06:16:59Z",
+     "branch": "main",
+     "sha": "1d571f3a55fa000bbdd742ac637aa69556d90c80"
+    },
+    {
+     "event": "schedule",
+     "status": "completed",
+     "conclusion": "success",
+     "created": "2026-12-24T23:01:34Z",
+     "updated": "2026-12-24T23:02:05Z",
+     "branch": "main",
+     "sha": "b71a91a35f86d6ddc4c1f09f2e9ae673d3d92c43"
+    }
+   ]
+  }
+ },
+ "notifications": {
+  "sent": {
+   "health": 0,
+   "clan": 0,
+   "skipped": ""
+  },
+  "recent": [
+   {
+    "at": "2026-12-24T11:00:57.738Z",
+    "id": "frontend",
+    "kind": "resolved",
+    "sev": "warning"
+   },
+   {
+    "at": "2026-12-22T22:20:41.474Z",
+    "id": "frontend",
+    "kind": "reminder",
+    "sev": "warning"
+   },
+   {
+    "at": "2026-12-21T11:19:50.863Z",
+    "id": "frontend",
+    "kind": "reminder",
+    "sev": "warning"
+   },
+   {
+    "at": "2026-12-20T09:50:32.670Z",
+    "id": "frontend",
+    "kind": "new",
+    "sev": "warning"
+   },
+   {
+    "at": "2026-12-04T10:45:36.165Z",
+    "id": "actions-sync",
+    "kind": "resolved",
+    "sev": "warning"
+   },
+   {
+    "at": "2026-12-04T08:08:43.260Z",
+    "id": "actions-sync",
+    "kind": "reminder",
+    "sev": "warning"
+   },
+   {
+    "at": "2026-12-02T14:34:51.758Z",
+    "id": "actions-sync",
+    "kind": "new",
+    "sev": "warning"
+   }
+  ]
+ }
+}

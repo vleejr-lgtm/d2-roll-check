@@ -1,0 +1,490 @@
+{
+ "schema": 1,
+ "incidents": {},
+ "resolved": [
+  {
+   "id": "regression",
+   "component": "Regression tests",
+   "category": "regression",
+   "firstSeen": "2026-12-25T06:56:01.796Z",
+   "count": 1,
+   "recovery": [],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-25T06:56:01.796Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "error",
+   "origin": "internal",
+   "summary": "The last scheduled page test run on main failed (53 min ago)",
+   "cause": "A regression on main, or a flaky test (CI retries each failure once)",
+   "certain": false,
+   "action": "Open the Page tests run, download test-screenshots, run python tests/run_all.py <name> locally.",
+   "labels": [
+    "regression"
+   ],
+   "resolvedAt": "2026-12-25T11:12:37.535Z"
+  },
+  {
+   "id": "frontend",
+   "component": "Website scripts",
+   "category": "regression",
+   "firstSeen": "2026-12-20T03:04:12.587Z",
+   "count": 6,
+   "recovery": [],
+   "notifiedAt": "2026-12-22T22:20:41.474Z",
+   "notifiedSev": "warning",
+   "issue": 171,
+   "lastSeen": "2026-12-23T11:03:24.550Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Problems on index.html (desktop), index.html (mobile), index.html#lookup (desktop), index.html#lookup (mobile), index.html#settings (desktop), index.html#settings (mobile), today.html (desktop), today.html (mobile), vendors.html (desktop), vendors.html (mobile), armor.html (desktop), armor.html (mo…",
+   "cause": "https://vleejr-lgtm.github.io/d2-roll-check/index.html: HTTP 404",
+   "certain": true,
+   "action": "Open that page with the console (F12) and Bungie offline; fix the uncaught error or missing asset. Run python tests/run_all.py for that page.",
+   "labels": [
+    "regression"
+   ],
+   "issueAt": "2026-12-22T22:20:41.474Z",
+   "resolvedAt": "2026-12-24T11:00:57.738Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-12-22T10:57:01.618Z",
+   "count": 1,
+   "recovery": [
+    {
+     "at": "2026-12-22T10:57:01.618Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    }
+   ],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-22T10:57:01.618Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 10 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "resolvedAt": "2026-12-22T14:36:03.134Z"
+  },
+  {
+   "id": "regression",
+   "component": "Regression tests",
+   "category": "regression",
+   "firstSeen": "2026-12-21T16:10:15.511Z",
+   "count": 1,
+   "recovery": [],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-21T16:10:15.511Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "error",
+   "origin": "internal",
+   "summary": "The last scheduled page test run on main failed (18 min ago)",
+   "cause": "A regression on main, or a flaky test (CI retries each failure once)",
+   "certain": false,
+   "action": "Open the Page tests run, download test-screenshots, run python tests/run_all.py <name> locally.",
+   "labels": [
+    "regression"
+   ],
+   "resolvedAt": "2026-12-22T00:59:20.802Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-12-15T23:56:49.143Z",
+   "count": 1,
+   "recovery": [
+    {
+     "at": "2026-12-15T23:56:49.143Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    }
+   ],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-15T23:56:49.143Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 10 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "resolvedAt": "2026-12-16T08:09:29.737Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-12-13T18:36:15.472Z",
+   "count": 1,
+   "recovery": [
+    {
+     "at": "2026-12-13T18:36:15.472Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    }
+   ],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-13T18:36:15.472Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 14 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "resolvedAt": "2026-12-13T22:13:59.201Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-12-12T19:02:42.618Z",
+   "count": 1,
+   "recovery": [
+    {
+     "at": "2026-12-12T19:02:42.618Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    }
+   ],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-12T19:02:42.618Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 9 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "resolvedAt": "2026-12-13T04:52:50.198Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-12-10T19:03:31.239Z",
+   "count": 1,
+   "recovery": [
+    {
+     "at": "2026-12-10T19:03:31.239Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    }
+   ],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-10T19:03:31.239Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 16 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "resolvedAt": "2026-12-10T23:31:21.589Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-12-08T14:58:48.800Z",
+   "count": 1,
+   "recovery": [
+    {
+     "at": "2026-12-08T14:58:48.800Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    }
+   ],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-08T14:58:48.800Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 13 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "resolvedAt": "2026-12-08T19:01:20.690Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-12-05T12:43:18.850Z",
+   "count": 1,
+   "recovery": [
+    {
+     "at": "2026-12-05T12:43:18.850Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    }
+   ],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-12-05T12:43:18.850Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 12 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "resolvedAt": "2026-12-05T20:52:02.626Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-12-02T03:31:32.277Z",
+   "count": 5,
+   "recovery": [
+    {
+     "at": "2026-12-02T03:31:32.277Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    },
+    {
+     "at": "2026-12-03T03:15:10.028Z",
+     "what": "Not automatic: automatic recovery tried 2 times in 24 h without success; stopped"
+    }
+   ],
+   "notifiedAt": "2026-12-04T08:08:43.260Z",
+   "notifiedSev": "warning",
+   "issue": 81,
+   "lastSeen": "2026-12-04T08:08:43.260Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 13 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "issueAt": "2026-12-03T03:15:10.028Z",
+   "resolvedAt": "2026-12-04T10:45:36.165Z"
+  },
+  {
+   "id": "actions-sync",
+   "component": "Sync schedule (GitHub Actions)",
+   "category": "automation",
+   "firstSeen": "2026-11-30T14:39:58.475Z",
+   "count": 1,
+   "recovery": [
+    {
+     "at": "2026-11-30T14:39:58.475Z",
+     "what": "Started a catch-up Roll intelligence sync run on main"
+    }
+   ],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-11-30T14:39:58.475Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "warning",
+   "origin": "internal",
+   "summary": "Sync missed its schedule: last success 14 h ago (runs every 6 h)",
+   "cause": "GitHub delays or drops scheduled runs under load (known GitHub behaviour)",
+   "certain": false,
+   "action": "None: the monitor starts a catch-up run.",
+   "labels": [],
+   "resolvedAt": "2026-12-01T03:08:14.917Z"
+  },
+  {
+   "id": "regression",
+   "component": "Regression tests",
+   "category": "regression",
+   "firstSeen": "2026-11-30T08:58:09.082Z",
+   "count": 1,
+   "recovery": [],
+   "notifiedAt": "",
+   "notifiedSev": "",
+   "issue": 0,
+   "lastSeen": "2026-11-30T08:58:09.082Z",
+   "status": "operational",
+   "label": "Operational",
+   "severity": "error",
+   "origin": "internal",
+   "summary": "The last scheduled page test run on main failed (2 days ago)",
+   "cause": "A regression on main, or a flaky test (CI retries each failure once)",
+   "certain": false,
+   "action": "Open the Page tests run, download test-screenshots, run python tests/run_all.py <name> locally.",
+   "labels": [
+    "regression"
+   ],
+   "resolvedAt": "2026-11-30T14:39:58.475Z"
+  }
+ ],
+ "recovery": [
+  {
+   "at": "2026-12-22T10:57:01.618Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-15T23:56:49.143Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-13T18:36:15.472Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-12T19:02:42.618Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-10T19:03:31.239Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-08T14:58:48.800Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-05T12:43:18.850Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-04T08:08:43.260Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-03T08:13:47.095Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-02T14:34:51.758Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-12-02T03:31:32.277Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  },
+  {
+   "at": "2026-11-30T14:39:58.475Z",
+   "kind": "dispatch-sync",
+   "what": "Started a catch-up Roll intelligence sync run on main",
+   "ok": true,
+   "note": "HTTP 204"
+  }
+ ],
+ "recoveryAt": {
+  "dispatch-sync": "2026-12-22T10:57:01.618Z"
+ },
+ "notified": [
+  {
+   "at": "2026-12-24T11:00:57.738Z",
+   "id": "frontend",
+   "kind": "resolved",
+   "sev": "warning"
+  },
+  {
+   "at": "2026-12-22T22:20:41.474Z",
+   "id": "frontend",
+   "kind": "reminder",
+   "sev": "warning"
+  },
+  {
+   "at": "2026-12-21T11:19:50.863Z",
+   "id": "frontend",
+   "kind": "reminder",
+   "sev": "warning"
+  },
+  {
+   "at": "2026-12-20T09:50:32.670Z",
+   "id": "frontend",
+   "kind": "new",
+   "sev": "warning"
+  },
+  {
+   "at": "2026-12-04T10:45:36.165Z",
+   "id": "actions-sync",
+   "kind": "resolved",
+   "sev": "warning"
+  },
+  {
+   "at": "2026-12-04T08:08:43.260Z",
+   "id": "actions-sync",
+   "kind": "reminder",
+   "sev": "warning"
+  },
+  {
+   "at": "2026-12-02T14:34:51.758Z",
+   "id": "actions-sync",
+   "kind": "new",
+   "sev": "warning"
+  }
+ ],
+ "clan": {
+  "lastAt": "2026-12-23T23:29:54.495Z",
+  "lastFresh": "",
+  "lastChange": "2026-12-23T23:07:33.890Z"
+ },
+ "at": "2026-12-26T10:42:08.871Z"
+}
