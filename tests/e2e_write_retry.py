@@ -644,10 +644,15 @@ async def main():
             check(raw_still_there is True, E + " batch B: X's record is untouched by the switch, only hidden from Y, never released or inherited")
             rY = await tabX2.evaluate(SEND, lock2)   # Y attempts the very same item id; no token names Y, so nothing is sent at all
             check(rY[0] == 'error' and n() == 1 and rY[5] is True and 'signed-in account changed' in rY[3].lower(), E + " batch B: Y cannot send a write at all without a token naming Y -- actLive refuses before any request leaves (fail closed, not merely unheld) %s" % (rY[3:4],))
+            # WebKit tells the first tab of the other one's changes a moment late. Wait until it has seen both switches: measured without that, it
+            # still counted Y's record, already removed, next to X's (never one too few)
+            await tabX.wait_for_function("localStorage.getItem('acctOwner') === 'B2:77'", timeout=10000, polling=50)
+            check(await tabX.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null"), E + " batch B: the first tab still holds X's record while the account is switched")
             await tabX2.evaluate("localStorage.setItem('acctOwner', 'B1:42')")   # switch back to X in that tab
-            BACK = "[holdList().length, writeHold.keys(), writeHold.keys().map(k => writeHold.get(k).st), localStorage.getItem('acctOwner'), auth.valid()]"; back = [await q.evaluate(BACK) for q in (tabX2, tabX)]
+            await tabX.wait_for_function("localStorage.getItem('acctOwner') === 'B1:42'", timeout=10000, polling=50)
+            bad = len(errors)
             check(await tabX2.evaluate("holdList().length") == 1 and await tabX.evaluate(held) == 1, E + " batch B: switching back shows X's hold again; the first tab never lost it")
-            if back[0][0] != 1 or len(back[1][1]) != 1: await asyncio.sleep(1); print('       made up data, right before (switched tab, first tab): %s; a second later: %s' % (back, [await q.evaluate(BACK) for q in (tabX2, tabX)]), flush=True)
+            if len(errors) > bad: BACK = "[holdList().length, writeHold.keys(), writeHold.keys().map(k => writeHold.get(k).st), localStorage.getItem('acctOwner'), auth.valid()]"; print('       made up data, right after (switched tab, first tab): %s' % [await q.evaluate(BACK) for q in (tabX2, tabX)], flush=True)
             await clean(tabX); await tabX.close(); await tabX2.close()
 
             # ---- cross-tab write concurrency: does the Web Lock itself (not the writeHold localStorage record)
