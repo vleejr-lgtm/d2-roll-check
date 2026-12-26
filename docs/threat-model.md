@@ -34,7 +34,7 @@ Risk = likelihood and impact after controls: **High**, **Medium**, **Low**. No H
 | T15 | Server side request forgery | fixed hosts, redirects refused | none known | Low |
 | T16 | SQL injection | bound parameters | none known | Low |
 | T17 | Compromised dependency or CI action | no runtime dependencies on the site; pinned actions; lockfile audit; CodeQL; read only tokens | dependency review works since Dec 1 2026 (it failed while the dependency graph was off); secret scanning and push protection are off in repository settings | Medium |
-| T18 | Merge to `main` publishes hostile code to players | branch protection with a pull request | no required review or required status checks verified; one maintainer | Medium |
+| T18 | Merge to `main` publishes hostile code to players | branch protection with a pull request, five required checks from GitHub Actions, CodeQL alerts (High or higher, errors) set to block, no bypass | no required review; one maintainer; blocking by an alert is configured, not yet seen; a pull request can change the workflows that check it | Medium |
 | T19 | Secrets in the repository, logs or build | secret scan on pull requests and history, fixed log fields, public values only in the build | Cloudflare CI secrets are repository level: a same repository branch workflow could read them | Medium |
 | T20 | Stale device resurrects deleted data | tombstones, retired id hashes, floor, epoch | see T8 for restores | Low |
 | T21 | Lost protection leads to cleanup advice on saved gear | protect first, release after confirm, conflicts protect, unknown blocks cleanup | none known | Low |
@@ -47,7 +47,7 @@ Risk = likelihood and impact after controls: **High**, **Medium**, **Low**. No H
 
 1. T12: decide on a sign-in allow list or a global storage guard.
 2. T17: dependency graph enabled (Dec 1 2026); still consider secret scanning and push protection.
-3. T18, T19: owner reviews branch protection and moves Cloudflare secrets to a protected environment.
+3. T18: branch rules reviewed and tightened Dec 26 2026. T19: owner moves Cloudflare secrets to a protected environment, or removes them: no workflow uses them.
 4. T9: a separate dashboard hostname, deferred to future hardening (owner decision Dec 1 2026).
 5. T8: script the re-application of deletions after a restore.
 6. T22, T23: schedule the website fixes (not part of this checkpoint).

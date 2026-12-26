@@ -193,6 +193,15 @@ console.log('the staging deploy wrapper (05M M16)');
   ok(wr.length === 2 && wr.includes('deployments list') && wr.includes('versions view'), 'the wrapper reads back with exactly deployments list and versions view (both read only)', wr);
   ok(!/'(rollback|secret|delete|kv|d1|tail|versions'\s*,\s*'(deploy|upload))'/.test(ps1), 'the wrapper never calls a changing wrangler subcommand for the read-back');
   ok(/'versions', 'view', \$versionId, '--env', \$Target, '--json'/.test(ps1) && !/readback/.test(ps1), 'the version read uses the version id the deployment read validated, with --env and --json');
+  // the rollback guard (owner, Dec 26 2026): no command while anything is open, checked at the start and right before the command, no way around it
+  for (const f of ['deploy-staging.ps1', 'deploy-production.ps1']){
+    const t = code(read('tools/deploy/' + f).replace(/<#[\s\S]*?#>/, '')), part = t.slice(t.indexOf('  if ($Rollback) {')), print = part.indexOf("rollback ' + "), calls = [...part.slice(0, print).matchAll(/\n    Assert-NothingOpen\n/g)].map(m => m.index);
+    ok(print > 0 && calls.length === 2 && part.indexOf('Open-Lock') > 0 && part.indexOf('Open-Lock') < calls[0] && !/Read-Deployments|Get-RollbackCandidate|Read-VersionRaw/.test(part.slice(calls[1], print)), f + ' holds the lock and checks twice, the second time after its last look at Cloudflare, before it prints a rollback command', calls);
+    ok(!/Invoke-Bounded[^\n]*rollback/i.test(t) && (t.match(/rollback ' \+ /g) || []).length === 1, f + ' only ever prints the rollback command, in one place');
+    ok(!/\[switch\]\$\w*(force|emergency|override|ignore|skip|anyway|unsafe|still)\w*/i.test(t), f + ' has no switch that goes around it');
+    ok(/'main', '--root', \$root, '--commit', \$commit/.test(t) && t.indexOf("'main', '--root'") < t.indexOf("@('check') + $bind"), f + ' deploys only a commit that is on main');
+  }
+  ok(/function Test-Counts\(\[string\]\$CommandLine\) \{ return \$true \}/.test(read('tools/deploy/deploy-lock.psm1')), 'every running upload counts: only test copies are limited to their own programs');
   const gsrc = read('tools/deploy/deploy-guard.js');
   ok(!/workers\/tag/.test(gsrc.slice(gsrc.indexOf('function deploymentRead'), gsrc.indexOf('function versionRead'))), 'the deployment read never looks at a tag (it lives on the version)');
   ok(fs.existsSync(path.join(root, 'tools/deploy/wrangler-integrity.json')) && /integrity manifest/.test(read('tools/deploy/deploy-guard.js')), 'the wrangler integrity manifest exists and the guard checks the installed files against it');

@@ -265,7 +265,7 @@ Check ((Pre $r 'CLOUDFLARE_ENV') -and ($r.Out -notmatch 'production\b.*productio
 $fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build) '' @{ WRANGLER_API_ENVIRONMENT = 'staging' }
 Check ((Pre $r 'WRANGLER_API_ENVIRONMENT') -and @(Calls $fx).Count -eq 0) 'an unlisted WRANGLER_* variable is refused' $r.Out
 $fx = New-Fixture; $r = Run $fx @('-Build', $fx.Build) '' @{ CLOUDFLARE_API_TOKEN = 'SYNTHETIC-TOKEN-VALUE'; WRANGLER_SEND_METRICS = 'false' }
-Check ($r.Code -eq 0 -and $r.Out -notmatch 'SYNTHETIC-TOKEN-VALUE') 'a Cloudflare token variable is allowed (wrangler authentication) and its value is never printed' $r.Out
+Check ($r.Code -eq 10 -and $r.Out -match 'CLOUDFLARE_API_TOKEN' -and $r.Out -notmatch 'SYNTHETIC-TOKEN-VALUE' -and (Calls $fx).Count -eq 0) 'a Cloudflare token variable is refused before wrangler is called at all, and its value is never printed' $r.Out
 # the staged file is what gets uploaded
 $fx = New-Fixture; $b = $fx.Build; $r = Run $fx @('-Build', $b) 'extra-in-art'
 Check ((Pre $r 'exactly index\.js') -and @(Calls $fx).Count -ge 2) 'an extra module beside the staged file (wrangler would upload it too) is refused' $r.Out

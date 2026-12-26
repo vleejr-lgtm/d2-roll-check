@@ -58,7 +58,8 @@ With -Deploy, immediately before the upload it repeats every check and a fresh c
 changed, sends the already-verified compiled file once (never retried), and verifies again afterward.
 Only one run per environment at a time; it needs the owner's one-time authorization, stops when another version is live than the
 owner expects or when the build is live already, and an attempt with an unknown outcome blocks the next one until -Reconcile has
-settled it (deploy-state.js, deploy-lock.psm1; docs/production-setup.md section 9.9). Rollback, live check and read back are never blocked.
+settled it (deploy-state.js, deploy-lock.psm1; docs/production-setup.md section 9.9). Live check and read back are never
+blocked. -Rollback gives no command while such an attempt is open, while an upload runs or when that cannot be told; no switch changes that.
 
 Exit codes: 0 done and confirmed (or verification/read-back/rollback-plan passed; on a first deployment,
 served-build confirmation is explicitly deferred -- see below) | 2 usage | 10 pre-deployment failure,
@@ -113,6 +114,7 @@ $inventory = Join-Path $PSScriptRoot 'site-inventory.js'
 function Say([string]$m) { Write-Host $m }
 function Stop-With([int]$c, [string]$m) { $script:code = $c; Say $m; throw 'D2RC-STOP' }
 function Stop-Pre([string]$m) {
+  if ($Rollback) { Stop-With 10 ('ROLLBACK REFUSED, no command is given and nothing was changed: ' + $m) }
   if ($Reconcile) { Stop-With 30 ("NOTHING WAS SETTLED, AND THIS RUN SENT NOTHING. An earlier attempt may still be running or may have arrived. " + $m) }
   Stop-With 10 ("PRE-DEPLOYMENT FAILURE: nothing was deployed. " + $m)
 }
@@ -169,15 +171,24 @@ function Test-Interactive { try { return ([Environment]::UserInteractive -and -n
 # ---- the deployment lock: records and decisions in deploy-state.js, the lock itself in deploy-lock.psm1 ----
 function Invoke-State([string[]]$StateArgs) { Invoke-Guard $StateArgs $records }
 function Open-Lock {
-  $rt = Invoke-State @('root')
+  $rt = Invoke-State $(if ($Reconcile) { @('root', '--start', 'yes') } else { @('root') })
   if (-not $rt.Ok) { Stop-Pre $rt.Message }
+  if ($rt.Json.started) { Say ('NOTE: THERE WERE NO DEPLOYMENT RECORDS ON THIS COMPUTER. An empty folder was started: ' + $rt.Json.root + '. If a deployment was made from here before, stop and find the old records first.') }
   $busy = Enter-DeployLock $rt.Json.root $Target
   if ($busy) { Stop-Pre $busy }
 }
 function Show-OpenAttempt {
   $o = Invoke-State @('show', '--env', $Target)
   if (-not $o.Ok) { Say ('NOTE: the deployment records could not be read: ' + $o.Message); return }
-  foreach ($x in @($o.Json.blocking)) { if ($x) { Say ('NOTE: AN EARLIER DEPLOYMENT IS NOT SETTLED: ' + $x + '. No new deployment is possible until -Reconcile has settled it.') } }
+  if ($o.Json.missing) { Say ('NOTE: THERE ARE NO DEPLOYMENT RECORDS ON THIS COMPUTER (' + $o.Json.root + '). If a deployment was made from here before, find out where they went.') }
+  foreach ($x in @($o.Json.blocking)) { if ($x) { Say ('NOTE: AN EARLIER DEPLOYMENT IS NOT SETTLED: ' + $x + '. No new deployment and no rollback command is possible until -Reconcile has settled it.') } }
+}
+# No rollback command while a deployment here runs, is open or is unclear. There is no switch around this, on purpose.
+function Assert-NothingOpen {
+  $c = Invoke-State @('settled', '--env', $Target)
+  if (-not $c.Ok) { Stop-Pre $c.Message }
+  $u = Find-Change $Target
+  if ($u) { Stop-Pre ($u + '. Wait until it has ended, then look at what is live before you decide again') }
 }
 function Save-Served([string]$versionId, [string]$Shown) {
   $rt = Invoke-State @('root')
@@ -378,7 +389,7 @@ try {
     Import-Module (Join-Path $PSScriptRoot 'secret-store.psm1') -Force
     $pin = Invoke-Guard @('pin', '--root', $root)
     if (-not $pin.Ok) { Stop-Pre $pin.Message }
-    $ev = Invoke-Guard @('env')
+    $ev = Invoke-Guard @('env', '--root', $root)
     if (-not $ev.Ok) { Stop-Pre $ev.Message }
     New-Item -ItemType Directory -Path $tmp | Out-Null
     Show-OpenAttempt
@@ -402,8 +413,12 @@ try {
     $pin = Invoke-Guard @('pin', '--root', $root)
     if (-not $pin.Ok) { Stop-Pre $pin.Message }
     $wr = $pin.Json.bin
+    $ev = Invoke-Guard @('env', '--root', $root)
+    if (-not $ev.Ok) { Stop-Pre $ev.Message }
     New-Item -ItemType Directory -Path $tmp | Out-Null
-    Show-OpenAttempt
+    # nobody deploys while this run looks, and nothing may be open. Checked again just before the command is printed
+    Open-Lock
+    Assert-NothingOpen
     $cand = Get-RollbackCandidate $wr
     if ($cand.Unknown) { Stop-With 10 ("ROLLBACK REFUSED: the current state is not clear: " + $cand.Reason + ". Check manually in the Cloudflare dashboard before doing anything by hand.") }
     if ($cand.NoTargetNamed) {
@@ -427,6 +442,7 @@ try {
       throw 'D2RC-STOP'
     }
     if (-not $cand.Ok) { Stop-With 10 ("ROLLBACK REFUSED: " + $cand.Reason + ". The fail-closed action here is NOT a rollback -- fix forward with a new, fully re-verified deploy, or disable the route/Worker entirely from the Cloudflare dashboard if even the current state is too much exposure. Never invent a `"previous version`" to roll back to, and `"WRITES_ENABLED`" being `"false`" is no reason this is any less urgent -- it says nothing about read exposure.") }
+    Assert-NothingOpen
     Say ('current deployment: version ' + $cand.Live.VersionId)
     Say ('identified rollback target: version ' + $cand.VersionId + ', build tag "' + $(if ($cand.Tag) { $cand.Tag } else { 'none' }) + '" (named by you, not inferred by this script)')
     Say ('checked: it was live here before, has in-game writes off, uses the same database and address, and holds every secret and binding the live version has' + $(if ($cand.Accepted.Count) { ', EXCEPT, accepted by you: ' + ($cand.Accepted -join ', ') }))
@@ -434,6 +450,7 @@ try {
     $cb = if ($cand.Tag -match $BuildPattern) { $cand.Tag } else { '<its build id, from docs/production-setup.md 9.0>' }
     Say ''
     Say 'The database is NOT rolled back. If the release you are leaving applied a migration, stop and read docs/production-setup.md section 9.7.'
+    Say 'This check is true only now. Run the command at once, or start this again: it does not see a deployment that begins later.'
     Say 'This script never runs a rollback itself. To roll back to the version identified above, run yourself:'
     Say ('  cd "' + $app + '"')
     Say ('  node "' + $wr + '" rollback ' + $cand.VersionId + ' --env production')
@@ -462,7 +479,7 @@ try {
   if (-not $pin.Ok) { Stop-Pre $pin.Message }
   $wr = $pin.Json.bin
   Say ('wrangler: the repository-pinned version ' + $pin.Json.version + ' (never downloaded)')
-  $ev = Invoke-Guard @('env')
+  $ev = Invoke-Guard @('env', '--root', $root)
   if (-not $ev.Ok) { Stop-Pre $ev.Message }
   New-Item -ItemType Directory -Path $tmp | Out-Null
 
@@ -490,6 +507,8 @@ try {
     $hd = Invoke-Bounded (Get-Command git).Source @('rev-parse', 'HEAD') $root 30
     $commit = $hd.Out.Trim()
     if ($hd.ExitCode -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { Stop-Pre 'the commit of this checkout could not be read.' }
+    $mn = Invoke-Guard @('main', '--root', $root, '--commit', $commit)
+    if (-not $mn.Ok) { Stop-Pre $mn.Message }
     $bind = @('--env', $Target, '--id', $Authorization, '--build', $Build, '--commit', $commit)
     $au = Invoke-State (@('check') + $bind)
     if (-not $au.Ok) { Stop-Pre $au.Message }
@@ -575,7 +594,7 @@ try {
     } else {
       $wd2 = Test-WritesDisabled
       if ($wd2) { Stop-Pre ('WRITES_ENABLED preflight, before the upload: ' + $wd2) }
-      $ev2 = Invoke-Guard @('env')
+      $ev2 = Invoke-Guard @('env', '--root', $root)
       if (-not $ev2.Ok) { Stop-Pre ('before the upload: ' + $ev2.Message) }
       $pl2 = Invoke-Guard @('plan', '--root', $root, '--build', $Build, '--env', $Target)
       if (-not $pl2.Ok) { Stop-Pre ('before the upload: ' + $pl2.Message) }

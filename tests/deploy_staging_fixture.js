@@ -16,6 +16,8 @@ const git = (root, a) => cp.execFileSync('git', ['-c', 'core.autocrlf=false', '-
 
 const ROOT_LINE = "const root = () => path.join(os.userInfo().homedir, '.d2rc-deploy');";
 const SESSION = 'test-session-a';
+// The same for the search for running uploads: a fixture sees only programs of its own copy, not those of another suite beside it.
+const COUNTS_LINE = 'function Test-Counts([string]$CommandLine) { return $true }';
 
 // What the owner's own process writes after an approval. `state` is the fake wrangler's folder: by default what is live there is expected.
 function authorize(root, env, state, over = {}){
@@ -23,7 +25,8 @@ function authorize(root, env, state, over = {}){
   const read = n => { const f = path.join(state, n); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : []; };
   const top = read('deployments.json').sort((a, b) => Date.parse(b.created_on) - Date.parse(a.created_on))[0], v = top && read('versions.json').find(x => x.id === top.versions[0].version_id);
   const commit = git(root, ['rev-parse', 'HEAD']).trim();
-  const a = Object.assign({ v: 1, id, action: 'deploy', environment: env, build: commit.slice(0, 8), commit, runner: SESSION, issuedBy: SESSION, expectLive: top ? top.versions[0].version_id : 'none',
+  if (!over.notOnMain) git(root, ['update-ref', 'refs/remotes/origin/main', commit]);   // merged and fetched, unless a test says otherwise
+  const a = Object.assign({ v: 1, id, action: 'deploy', environment: env, build: commit.slice(0, 8), commit, accepted: '51904975356', runner: SESSION, issuedBy: SESSION, expectLive: top ? top.versions[0].version_id : 'none',
     issuedAt: new Date(at).toISOString(), expiresAt: new Date(at + 3600e3).toISOString() }, top && !(v && v.annotations['workers/tag']) ? { liveBuild: 'aaaaaaaa' } : {}, over);
   for (const k of Object.keys(a)) if (a[k] === null) delete a[k];
   write(home, 'authorizations/' + (over.fileEnv || env) + '-' + id + '.json', JSON.stringify(a));
@@ -39,13 +42,17 @@ function build(parent){
   write(root, 'worker/app/package-lock.json', JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/wrangler': { version: '9.9.9' }, 'node_modules/dep-x': { version: '1.0.0' } } }, null, 2));
   write(root, 'worker/app/wrangler.toml', 'name = "fx"\nmain = "src/index.js"\n[env.staging]\nname = "fx-staging"\n');
   write(root, 'worker/app/src/index.js', "export default { fetch(){ return new Response(typeof D2CC_BUILD === 'string' ? D2CC_BUILD : 'none'); } };\n");
-  for (const f of ['deploy-staging.ps1', 'deploy-guard.js', 'verify-deploy.js', 'site-inventory.js', 'secret-store.psm1', 'deploy-lock.psm1'])
+  for (const f of ['deploy-staging.ps1', 'deploy-guard.js', 'verify-deploy.js', 'site-inventory.js', 'secret-store.psm1'])
     write(root, 'tools/deploy/' + f, fs.readFileSync(path.join(repo, 'tools/deploy', f), 'utf8'));
   // The records of this copy live beside the fixture, never in the real user profile. There is no switch for that in the real tool, so
   // exactly this one line is replaced; if it ever looks different, no test may run.
   const home = path.join(parent, 'home'), src = fs.readFileSync(path.join(repo, 'tools/deploy/deploy-state.js'), 'utf8');
   if (src.split(ROOT_LINE).length !== 2 || (src.match(/homedir|USERPROFILE|process\.env\.HOME/g) || []).length !== 1) throw new Error('deploy-state.js: the line that names the records folder is not the expected one');
   write(root, 'tools/deploy/deploy-state.js', src.replace(ROOT_LINE, () => 'const root = () => ' + JSON.stringify(home) + ';'));
+  fs.mkdirSync(path.join(home, 'attempts'), { recursive: true });   // records exist, none is open
+  const lock = fs.readFileSync(path.join(repo, 'tools/deploy/deploy-lock.psm1'), 'utf8');
+  if (lock.split(COUNTS_LINE).length !== 2) throw new Error('deploy-lock.psm1: the line that says which programs count is not the expected one');
+  write(root, 'tools/deploy/deploy-lock.psm1', lock.replace(COUNTS_LINE, () => "function Test-Counts([string]$CommandLine) { return $CommandLine.Replace('\\', '/').ToLowerInvariant().Contains('" + path.basename(parent).toLowerCase() + "') }"));
   write(root, 'tools/deploy/key-fingerprints.json', JSON.stringify({ staging: mark(STAGING_KEY), production: mark(PRODUCTION_KEY) }));
   // the pinned wrangler, installed and ignored, exactly where the wrapper looks for it
   write(root, 'worker/app/node_modules/wrangler/package.json', JSON.stringify({ name: 'wrangler', version: '9.9.9', bin: { wrangler: 'bin/wrangler.js' } }));

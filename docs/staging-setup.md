@@ -265,14 +265,14 @@ be set for the invited players to actually sign in; the fail-closed default only
   `tools/deploy/wrangler-integrity.json` (a changed install with the right version number is refused), installed
   dependency versions against the lockfile, and no deployment-altering environment variable (`NODE_OPTIONS`,
   `CLOUDFLARE_ENV`, `CLOUDFLARE_API_BASE_URL`, `ESBUILD_BINARY_PATH`, any other `WRANGLER_*`; names only are ever shown,
-  Cloudflare token variables are allowed and never read). After a deliberate Wrangler bump, regenerate the manifest with
+  and every `CLOUDFLARE_*` or `CF_*` variable is refused: only Wrangler's own saved login is used). After a deliberate Wrangler bump, regenerate the manifest with
   `node tools/deploy/deploy-guard.js wrangler-manifest --root . > tools/deploy/wrangler-integrity.json` in a reviewed commit, and check that `tests/deploy_state_tests.js` part 7
   still passes against the new version: the deployment lock reads the version id from Wrangler's own output file.
   It compiles with a dry run (`--outdir`) and checks the compiled Worker for the build id (the same check as
   `verify-deploy.js --check-bundle`). Any failure there exits 10 and nothing was deployed.
 - To deploy for real, add `-Deploy`, `-AuthorizeDeploy <the same build id>` (or type the id when asked) and `-Authorization <id>`,
   the one-time authorization issued after the owner's approval (`docs/production-setup.md` section 9.9; the same for staging). Right
-  before the upload it fingerprints every input again, compiles a second time (it must come out byte identical) and refuses
+  before the upload (and only for a commit that is on `origin/main`) it fingerprints every input again, compiles a second time (it must come out byte identical) and refuses
   if anything changed. The compiled Worker is then staged as one file and the real deploy uploads **that file**:
   `wrangler deploy <staged index.js> --config wrangler.toml --no-bundle --env staging --strict --tag <id>`, exactly the
   arguments of the dry run just before it, so nothing is rebuilt between verification and upload. This was checked in
@@ -283,6 +283,8 @@ be set for the invited players to actually sign in; the fail-closed default only
   What this cannot prove: Wrangler offers no way to report the bytes it sent, so the identity of the uploaded Worker
   rests on Wrangler reading the file it was given. The staged file is hashed before and after, which catches a local
   process changing it, but that remains a trust assumption on your own account's temporary folder.
+- `.\tools\deploy\deploy-staging.ps1 -Rollback -RollbackVersion <version id>` shows the command that goes back to an earlier staging version and never runs
+  it. It is refused while a deployment is running, open or unclear (`docs/production-setup.md` sections 9.7 and 9.9). The rollback needs its own approval.
 - Exit codes: 0 done and confirmed, 10 failed before the upload (nothing deployed), 20 deployed but a check afterwards
   failed (decide on a redeploy or rollback by hand), 21 deployed and Wrangler's own read-back is right but the served
   build id was not confirmed by you, 30 unknown outcome (the deploy failed or timed out, it may have uploaded; it is not
@@ -307,7 +309,7 @@ be set for the invited players to actually sign in; the fail-closed default only
   out of GitHub CI, there is no production path, and Cloudflare credentials stay under Wrangler's own login. Cloudflare
   Access, `WRITES_ENABLED = "false"` and pending D1 migrations are still manual checks. A deploy killed by force
   (task kill, crash, power loss) cannot clean up its temporary bundle folder; look for `d2rc-deploy-*` in the temp folder.
-  A `.dev.vars` or `.env` file in `worker/app` is refused (Wrangler could read it into the build), so move it aside first. A cleanup failure is printed as a warning and does not change the exit code. The shape of both real read-back
+  A `.dev.vars` or `.env` file in `worker/app` is refused for every command, also `-ReadBackOnly` and `-Rollback` (Wrangler reads it each time, and it could hold another login), so move it aside first. A cleanup failure is printed as a warning and does not change the exit code. The shape of both real read-back
   answers was confirmed by the owner's verification run on Dec 15 2026 and is covered by sanitized copies in the tests; what a real
   deploy writes with `--no-bundle` and `--outdir` is still unconfirmed until the first live staging deployment.
 - The Cloudflare Access **admin** application (MFA, owner only) is `docs/admin-operations.md`, unchanged.
