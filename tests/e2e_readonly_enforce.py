@@ -227,8 +227,11 @@ async def main():
             ctx, pg = await fresh('vault.html', '#vList [data-roll="%s"]' % INV2, B_ON)
             n = len(W['actions']); W['fail'] = {n + 1: THROTTLE}
             r = await pg.evaluate("""async ([id, sw]) => { const i = state.items.find(x => x.id === id);
+              // the change comes when Bungie's first answer (the throttle refusal) is in and before the retry (at least 350 ms later), however slow the page is
+              const real = window.fetch; let first; const answered = new Promise(r => { first = r; });
+              window.fetch = function (u){ const q = real.apply(this, arguments); if (String(u && u.url || u).includes('/Actions/')) q.then(() => first(), () => first()); return q; };
               const p = setLock(i, true).then(() => 'sent', e => e.stale ? 'stale' : e.readonly ? 'readonly' : e.message);
-              await new Promise(r => setTimeout(r, 120)); eval(sw); return p; }""", [INV2, switch_js])
+              await Promise.race([answered, p]); window.fetch = real; eval(sw); return p; }""", [INV2, switch_js])
             sent = W['actions'][n:]; W['fail'] = {}
             check(r in want and len(sent) == (1 if 'sent' not in want else 2), 'throttle retry, %s: %s, %d request(s) sent %s' % (label, r, len(sent), [x[0] for x in sent]))
             await ctx.close()
