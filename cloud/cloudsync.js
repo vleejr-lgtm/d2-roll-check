@@ -9,6 +9,7 @@
      adapters  per kind: { list(), get(id), put(id, body, expectRev), remove(id, expectRev), copy(id, newId), newId(),
                content(body), hold(bodies, addOnly), gone(id) } (buildAdapter below is the saved build adapter).
                Records with natural ids (adapters.js) add empty() and merge(a, b): they are emptied, never deleted
+     onProgress  optional: called with the number of changes still to send
      alive     () => false once the page's signed-in account is no longer this owner: the run stops
 
    Rules:
@@ -316,6 +317,7 @@
           else { st.localOnly[key] = res.reason || 'refused'; st.refused = Object.assign({}, st.refused, { [key]: op.hash }); }   // tried again once it changes
         }
         await save(st);
+        if (o.onProgress) try { o.onProgress(Object.keys(st.outbox).length); } catch { /* only shown */ }
         if (!settled) throw new Stop('error', 'the answer did not match what was sent');
       }
       return { sent, repeated };
@@ -473,13 +475,16 @@
         return summary(st);
       }),
       /* Send a record kept on this device only. One that was, or may have been, deleted in the cloud goes as a new copy. */
-      upload: key => locked(async () => {
-        const st = await load(), why = st.localOnly[key];
-        if (!why) return summary(st);
-        const [kind, id] = split(key), A = adapters[kind];
-        if (why === 'unconfirmed_upload' && !A.empty){ st.journal = { kind, id, newId: A.newId(), then: 'forget', remote: null }; await save(st); await runJournal(st); }
-        else { delete st.localOnly[key]; if (st.refused) delete st.refused[key]; }
-        st.status = 'pending'; await save(st);   // on its way, not there yet
+      upload: keys => locked(async () => {
+        const st = await load();
+        for (const key of Array.isArray(keys) ? keys : [keys]){
+          const why = st.localOnly[key]; if (!why) continue;
+          const [kind, id] = split(key), A = adapters[kind];
+          if (why === 'unconfirmed_upload' && !A.empty){ st.journal = { kind, id, newId: A.newId(), then: 'forget', remote: null }; await save(st); await runJournal(st); }
+          else { delete st.localOnly[key]; if (st.refused) delete st.refused[key]; }
+          st.status = 'pending';   // on its way, not there yet
+        }
+        await save(st);   // once for all of them: thousands of records take one write
         return summary(st);
       })
     };

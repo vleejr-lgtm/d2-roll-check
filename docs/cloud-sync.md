@@ -62,4 +62,6 @@ can answer 503 and retry. Not tested across real devices or browsers other than 
 A refusal that stored nothing leaves no doubt about a record. A lost answer does: the same operation is sent again under its own id,
 and the server applies it once. After old deletions were removed from the account, a missing build may have been deleted on another
 device, so it is not sent again without you. Tags, notes and preferences are never deleted, only emptied, so they always go again. Changes made during a run go in the same run, a few times; the rest is shown as waiting.
+The panel draws every fact from its own number (conflicts, waiting, refused, older version kept, not confirmed, gear not read), so one
+state never hides another. While a run goes on it shows how many changes are left, and the buttons stay where they are.
 Tests: `tests/cloud/states_tests.mjs`, `tests/e2e_cloud_states.py`.
