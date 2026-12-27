@@ -504,10 +504,18 @@ function client(){
     return '<div class="tiles">' + tile('Retired ids', esc(o.retiredIds)) + tile('Deletion records kept', o.config.tombstoneDays ? o.config.tombstoneDays + ' days' : 'forever') + tile('Security events kept', o.config.auditDays ? o.config.auditDays + ' days' : 'forever') + tile('Security events stored', esc(o.events.kept)) + tile('Oldest event', o.events.oldest ? when(o.events.oldest) : 'none') + '</div>' +
       '<h2 class="gh">Not connected</h2><p>D1 row usage and storage: ' + NA + '. No monitoring credential is provisioned here and none is requested.</p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a></p>';
   }
+  // requests, never people: one open tab makes many. Two lines for one day (a late count) are added in words
+  function syncRequestsHtml(rows){
+    const days = new Map();
+    for (const x of rows || []){ const day = new Date(x.at).toISOString().slice(0, 10), m = /^(old|current) (.+)$/.exec(x.outcome || ''); if (!m) continue; const e = days.get(day) || { old: [], current: [] }; e[m[1]].push(m[2]); days.set(day, e); }
+    const cell = l => l.length ? esc(l.join(' + ')) : 'none recorded';
+    return '<h2 class="gh">Sync requests by page version, last 7 days</h2>' + (days.size ? table(['Day (UTC)', 'Pages with old sync rules', 'Current pages'], [...days].map(([d, e]) => [esc(d), cell(e.old), cell(e.current)])) : '<p class="dim">Nothing recorded yet. A day appears after the next daily cleanup.</p>') +
+      '<p class="dim">Requests, not people, devices or tabs. Counting stops at 200 and 20 a day. None recorded does not prove that no old page is open.</p>';
+  }
   function syncViewHtml(d){
     const o = d.overview; if (!o) return '<p>' + NA + '</p>';
     const by = (rows, f) => rows.map(f).join(', ') || 'none';
-    return table(['Synced records', 'Live or deleted', 'Count'], o.records.map(r => [esc(r.kind), r.deleted ? 'deleted' : 'live', esc(r.n)])) + (o.records.length ? '' : '<p class="dim">No synced records yet.</p>') +
+    return table(['Synced records', 'Live or deleted', 'Count'], o.records.map(r => [esc(r.kind), r.deleted ? 'deleted' : 'live', esc(r.n)])) + (o.records.length ? '' : '<p class="dim">No synced records yet.</p>') + syncRequestsHtml(o.syncRequests) +
       '<h2 class="gh">In-game change attempts</h2><p>' + esc(by(o.changes, c => c.n + ' ' + c.outcome)) + '</p><p class="dim">Counts only. No player data, item ids or tokens are shown.</p>';
   }
   function quotasViewHtml(d){

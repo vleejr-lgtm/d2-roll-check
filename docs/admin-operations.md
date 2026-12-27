@@ -15,7 +15,7 @@ not a protection: the server checks every page, script, style and data request.
 | Needs a person | perk text changes and Destiny patch notes, with **Mark handled** / Reopen; excluded and quarantined articles with reasons | `intel-data` plus D1 `admin_reviews` |
 | Roll engine intelligence | versions, counts, new weapons, changed picks, engine estimates (labelled, not community picks) | `intel-data` |
 | Operations | monitor status, versions, components, maintenance queue, incidents, recovery, Destiny 2 changes, workflow runs | `ops-data` branch (public) |
-| App server | totals of sign-ins, grants, synced records, in-game change attempts, retention | D1, counts only |
+| App server | totals of sign-ins, grants, synced records, in-game change attempts, retention, sync requests a day from pages with old and current sync rules (requests, not people) | D1, counts only |
 | Security events | last 7 days by type, newest 100, actor as a keyed hash | D1 `events` |
 | This browser | request counts and latencies measured in the owner's browser | localStorage `opsTelemetry` |
 

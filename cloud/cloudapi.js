@@ -13,6 +13,9 @@
       const headers = {};
       if (csrf) headers['X-D2RC-CSRF'] = csrf;
       if (owner) headers['X-D2RC-Owner'] = owner;
+      // the number of the sync rules this page follows (cloudsync.js), the same for everybody. Raise it only when the server has to tell
+      // pages with new rules from pages with old ones (worker/app/src/protocol.js)
+      if (path.startsWith('/api/sync/')) headers['X-D2RC-Sync'] = '2';
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       let r, data = null;
       const ctl = method === 'GET' && typeof AbortController === 'function' ? new AbortController() : null;

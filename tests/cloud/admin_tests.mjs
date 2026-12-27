@@ -284,6 +284,11 @@ console.log('4. what the owner sees: totals and events, never a player\'s data')
   ok(ov.status === 200 && ev.status === 200 && ov.json.records.some(r => r.kind === 'note' && r.n === 1) && ov.json.config.writes === 'off' && ov.json.config.tombstoneDays === null, 'totals and configuration', ov.json);
   ok(!/PRIVATE-NOTE-TEXT|6917529000000000801|101001|"101"|AT-|RT-|_enc|id_hash|__Host/.test(all) && !B.issued.some(x => all.includes(x)), 'no note text, item id, account id, token or session value');
   ok(ev.json.events.length > 0 && ev.json.events.every(e => /^[A-Za-z0-9_-]{16}$|^-$/.test(e.actor)), 'events carry a keyed hash only');
+  // the daily numbers of old and current pages live in the same table, but they are no security events
+  const kept = ov.json.events.kept, at = W.now() - 864e5; await W.db.batch([['old 37', at], ['old 2', at], ['current 20 or more', at], ['old 5', W.now() - 9 * 864e5]].map(([o, x]) => W.db.prepare("INSERT INTO events (at, type, actor, outcome) VALUES (?1, 'sync_requests', '-', ?2)").bind(x, o)));
+  const ov2 = (await with_(owner, '/api/admin/overview', t)).json, ev2 = (await with_(owner, '/api/admin/events', t)).json;
+  ok(!JSON.stringify([ov2.events, ev2]).includes('sync_requests') && ov2.events.kept - kept <= 2 && ov2.events.oldest > W.now() - 864e5, 'counted sync requests are not among the security events, their total or their oldest', ov2.events);
+  ok(ov2.syncRequests.map(x => x.outcome).sort().join() === 'current 20 or more,old 2,old 37' && ov2.syncRequests.every(x => Object.keys(x).sort().join() === 'at,outcome'), 'they stand apart, seven days, a time of day end and a number', ov2.syncRequests);
   ok(ov.json.unavailable.length >= 3 && !('cpu' in ov.json), 'what is not connected is listed as unavailable, not shown as zero');
   ok(ov.json.secondFactor && ov.json.secondFactor.until > W.now() && !('mfaEvidence' in ov.json), 'the overview says what checked this session (Access and a passkey), no amr or attestation label', ov.json.secondFactor);
 }

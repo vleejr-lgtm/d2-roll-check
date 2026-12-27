@@ -23,13 +23,15 @@ async function overview(deps, env, sess){
     db.prepare('SELECT kind, deleted, COUNT(*) AS n FROM records GROUP BY kind, deleted'),
     db.prepare('SELECT COUNT(*) AS n FROM retired'),
     db.prepare('SELECT outcome, COUNT(*) AS n FROM action_ops GROUP BY outcome'),
-    db.prepare('SELECT type, outcome, COUNT(*) AS n FROM events WHERE at >= ?1 GROUP BY type, outcome ORDER BY n DESC LIMIT 60').bind(week),
-    db.prepare('SELECT COUNT(*) AS n, MIN(at) AS oldest FROM events')];
-  const [s, g, r, ret, a, ev, all] = await db.batch(q);
+    db.prepare("SELECT type, outcome, COUNT(*) AS n FROM events WHERE at >= ?1 AND type <> 'sync_requests' GROUP BY type, outcome ORDER BY n DESC LIMIT 60").bind(week),
+    db.prepare("SELECT COUNT(*) AS n, MIN(at) AS oldest FROM events WHERE type <> 'sync_requests'"),
+    // daily numbers of protocol.js: they share the log and its retention, but they are no security events
+    db.prepare("SELECT at, outcome FROM events WHERE type = 'sync_requests' AND at >= ?1 ORDER BY at DESC LIMIT 60").bind(week)];
+  const [s, g, r, ret, a, ev, all, sq] = await db.batch(q);
   return {
     at: now,
     sessions: s.results[0], grants: g.results, records: r.results, retiredIds: ret.results[0].n, changes: a.results,
-    events: { week: ev.results, kept: all.results[0].n, oldest: all.results[0].oldest },
+    events: { week: ev.results, kept: all.results[0].n, oldest: all.results[0].oldest }, syncRequests: sq.results,
     // set at deploy time (wrangler deploy --define "D2CC_BUILD:'<tag>'"); absent in local runs and tests
     config: { build: typeof D2CC_BUILD === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(D2CC_BUILD) ? D2CC_BUILD : null, environment: ['local', 'staging', 'production'].includes(env.ENVIRONMENT) ? env.ENVIRONMENT : null, writes: env.WRITES_ENABLED === 'true' ? 'on' : 'off', tombstoneDays: retentionDays(env.TOMBSTONE_DAYS), auditDays: retentionDays(env.AUDIT_DAYS) },
     // what this session was checked with: Access (Independent MFA at Cloudflare's edge) and a passkey this Worker
@@ -41,7 +43,7 @@ async function overview(deps, env, sess){
 }
 async function events(env, url){
   const before = /^\d{1,15}$/.test(url.searchParams.get('before') || '') ? +url.searchParams.get('before') : Number.MAX_SAFE_INTEGER;
-  const r = await env.DB.prepare('SELECT n, at, type, actor, outcome FROM events WHERE n < ?1 ORDER BY n DESC LIMIT 100').bind(before).all();
+  const r = await env.DB.prepare("SELECT n, at, type, actor, outcome FROM events WHERE n < ?1 AND type <> 'sync_requests' ORDER BY n DESC LIMIT 100").bind(before).all();
   return { events: r.results };
 }
 

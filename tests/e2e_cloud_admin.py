@@ -151,12 +151,16 @@ async def main():
             check(await pg.evaluate("document.getElementById('waCode') === null && !JSON.stringify(localStorage).includes('wa1.') && !JSON.stringify(sessionStorage).includes('wa1.') && !location.href.includes('wa1.')"), 'enrolled; the code is in no field, storage or URL')
             rows = ask("sql SELECT nickname, alg, backup_eligible, revoked_at FROM admin_wa_credentials")
             check(len(rows) == 1 and rows[0]['nickname'] == 'YubiKey' and rows[0]['alg'] == -7 and rows[0]['revoked_at'] is None, 'one ES256 security key stored, verified inside workerd', rows)
+            ask("sql INSERT INTO events (at, type, actor, outcome) SELECT (SELECT MAX(at) FROM events) - 86400000, 'sync_requests', '-', o FROM (SELECT 'old 37' AS o UNION ALL SELECT 'old 2' UNION ALL SELECT 'current 20 or more') RETURNING n")
             await pg.click('#waGo')
             await until(pg, "!!document.querySelector('main .view') && !document.getElementById('notice').textContent")
             text, links = await all_text(pg)
             for want in ['Community list', 'Permission required', 'No good sync', 'Stale sources', 'Test Cannon', 'not community picks', 'Sample Bow', 'Maintenance required', 'Roll data', 'Outside service', 'The sync is overdue', 'Active incidents', 'Webhook slow', 'Resolved incidents', 'Started a sync', 'A perk changed', 'GitHub Actions', 'Recent syncs', 'Active sign-ins', 'Worker request and CPU metrics', 'Unavailable', 'Reworked Perk', 'Set aside by the watcher', 'Marathon article', 'Bungie has a newer one', 'Security events']:
                 if want.lower() not in text.lower(): check(False, 'shows ' + want)
             check(True, 'sources, review list, intelligence, operations, server totals and security events are shown')
+            await view(pg, 'sync'); s = await pg.evaluate("document.getElementById('v-sync').innerText"); check('37 + 2' in s and '20 or more' in s and 'Requests, not people, devices or tabs' in s, 'sync requests of old and current pages, a late count beside the first, and what they are not', s[-600:])
+            if os.environ.get('SHOTS'): await pg.screenshot(path=os.path.join(str(OUT), 'admin_sync.png'))
+            for n in ('events', 'audit'): await view(pg, n); check('sync_requests' not in await pg.evaluate("document.getElementById('v-%s').innerText" % n), 'they are not among the security events: ' + n)
             check(await pg.evaluate("!window.__pwned && document.querySelectorAll('main img').length === 0") and 'onerror' in text, 'published text with markup is shown as text')
             # 05J: links collected from every view's main area (#/view navigation links are not outbound links)
             # 05J: plus the fixed provider management pages in the Credentials section (static, no query or fragment); published data still cannot add a link
