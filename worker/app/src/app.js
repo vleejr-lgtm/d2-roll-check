@@ -10,12 +10,14 @@ import * as sync from './sync.js';
 import { read } from './bff.js';
 import { publicRead } from './public.js';
 import { act } from './actions.js';
+import { protocolCounter, logProtocol, NOT_MINE } from './protocol.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
 import { isAdminNavigation, RECOVERABLE, signinPage, deniedPage, accessPage, startPage, keysPage } from './adminsignin.js';
 import { verifyAccess, ACCESS_RECOVERABLE } from './access.js';
 
 export function createApp(overrides){
+  const countProtocol = protocolCounter();
   const deps = Object.assign({
     fetch: (url, init) => fetch(url, init),
     now: () => Date.now(),
@@ -57,7 +59,7 @@ export function createApp(overrides){
       if (path === '/api/sessions') return account.devices(deps, env, s);
       if (path === '/api/settings/game-changes') return account.gameChangesRead(env, s);
       if (path === '/api/account/export') return account.exportData(deps, env, s, url);
-      if (path === '/api/sync/state') return sync.state(deps, env, s);
+      if (path === '/api/sync/state'){ countProtocol(deps, env, ctx, req); return sync.state(deps, env, s); }
       if (path === '/api/sync/pull') return sync.pull(deps, env, s, url);
     } else {
       if ((m = path.match(/^\/api\/actions\/([A-Za-z]+)$/))) return T ? T.run(() => act(T.deps, env, ctx, s, req, m[1])) : act(deps, env, ctx, s, req, m[1]);
@@ -141,9 +143,10 @@ export function createApp(overrides){
       await step(() => db.batch([
         db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?1').bind(now),
         db.prepare('DELETE FROM sessions WHERE expires_at <= ?1 OR ?1 - last_seen >= idle_ms').bind(now),
-        db.prepare('DELETE FROM limits WHERE expires_at <= ?1').bind(now),
+        db.prepare('DELETE FROM limits WHERE expires_at <= ?1 AND ' + NOT_MINE).bind(now),
         db.prepare('DELETE FROM admin_wa_challenges WHERE expires_at <= ?1').bind(now)
       ]));
+      await step(() => logProtocol(db, now));   // its rows are left out above: a failure here must not look like "none seen"
       const t = retentionDays(env.TOMBSTONE_DAYS), a = retentionDays(env.AUDIT_DAYS), o = retentionDays(env.OPS_DAYS);
       if (a) await step(() => db.prepare('DELETE FROM events WHERE at < ?1').bind(now - a * 864e5).run());
       if (o) await step(() => db.batch([db.prepare('DELETE FROM sync_ops WHERE at < ?1').bind(now - o * 864e5), db.prepare('DELETE FROM action_ops WHERE at < ?1').bind(now - o * 864e5)]));
