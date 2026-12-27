@@ -475,13 +475,16 @@
         return summary(st);
       }),
       /* Send a record kept on this device only. One that was, or may have been, deleted in the cloud goes as a new copy. */
-      upload: key => locked(async () => {
-        const st = await load(), why = st.localOnly[key];
-        if (!why) return summary(st);
-        const [kind, id] = split(key), A = adapters[kind];
-        if (why === 'unconfirmed_upload' && !A.empty){ st.journal = { kind, id, newId: A.newId(), then: 'forget', remote: null }; await save(st); await runJournal(st); }
-        else { delete st.localOnly[key]; if (st.refused) delete st.refused[key]; }
-        st.status = 'pending'; await save(st);   // on its way, not there yet
+      upload: keys => locked(async () => {
+        const st = await load();
+        for (const key of Array.isArray(keys) ? keys : [keys]){
+          const why = st.localOnly[key]; if (!why) continue;
+          const [kind, id] = split(key), A = adapters[kind];
+          if (why === 'unconfirmed_upload' && !A.empty){ st.journal = { kind, id, newId: A.newId(), then: 'forget', remote: null }; await save(st); await runJournal(st); }
+          else { delete st.localOnly[key]; if (st.refused) delete st.refused[key]; }
+          st.status = 'pending';   // on its way, not there yet
+        }
+        await save(st);   // once for all of them: thousands of records take one write
         return summary(st);
       })
     };

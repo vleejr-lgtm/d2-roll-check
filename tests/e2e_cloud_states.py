@@ -36,6 +36,10 @@ CASES = [
  ('partial_and_unread', S('partial', kept=1, unread=7, localOnly=L('too_large', kind='build')), 'Not all synced', ['1 record is not in your cloud data', '7 tags and notes are waiting'], 'tags and notes sync once', 'partial'),
  ('offline_and_refused', S('offline', pending=2, kept=1, localOnly=L('too_large', kind='build')), 'Offline', ['2 changes stay on this device', '1 record is not in your cloud data'], '1 record could not be synced', 'offline'),
  ('says_synced_but_is_not', S('synced', pending=2, unread=1), 'Waiting to send', ['2 changes wait to be sent', '1 tag or note is waiting'], '2 changes wait', 'pending'),
+ ('unconfirmed_notes', S('partial', kept=2, localOnly=L('unconfirmed_upload', 'unconfirmed_upload')), 'Not confirmed', ['whether 2 tags and notes arrived', 'They stay on this device and go again with the next sync'], 'not known whether 2 records arrived', 'unconfirmed'),
+ ('unconfirmed_builds', S('partial', kept=2, localOnly=L('unconfirmed_upload', 'unconfirmed_upload', kind='build')), 'Not confirmed', ['whether 2 records arrived', 'upload them as copies below'], 'not known whether 2 records arrived', 'unconfirmed'),
+ ('offline_and_told_to_wait', S('offline', pending=3, wait=W('daily_sync_limit')), 'Offline', ['cannot be reached', "Today's sync limit is reached. 3 changes stay on this device"], 'offline', 'offline'),
+ ('conflict_while_sending', S('syncing', pending=4, conflicts=[{'key': 'note/1', 'reason': 'changed', 'remote': {'rev': 2, 'deleted': False, 'body': {'note': 'there'}}}]), 'Syncing', ['1 record was changed on two devices', 'Sending 4 changes', 'You can close this page at any time'], '4 changes wait', 'conflict'),
  ('off', S('local', enabled=False), 'Local only', ['Turn on sync'], 'sync is off', 'local'),
  ('unknown', S('something_new'), 'Not confirmed', ['is not confirmed. Use Sync now to check'], 'not confirmed', 'unknown'),
 ]
@@ -67,6 +71,8 @@ with sync_playwright() as pw:
                 if sync['enabled'] and sync['pending'] and sync['status'] not in ('reconnect', 'error', 'offline'): check('%d change' % sync['pending'] in r['w'][part], at + 'the %s on Loadouts names what waits' % part, r['w'])
                 if sync['kept']: check('Settings' in r['w'][part], at + 'the %s on Loadouts points to what is missing' % part, r['w'])
             check(r['w']['k'] == k and loadouts in (r['w']['head'] + r['w']['foot']).lower(), at + 'Loadouts says the same', r['w'])
+            if sync['status'] in ('offline', 'reconnect', 'error'): check('still arrive' not in r['text'], at + 'does not say that changes arrive', r['text'][:600])
+            if key.startswith('unconfirmed_n'): check('as a copy' not in r['text'] and 'as copies' not in r['text'], at + 'no word of copies where there are none', r['text'][:600])
             check('_' not in r['text'].replace('cl_', '') and 'undefined' not in r['text'] and 'null' not in r['text'], at + 'no internal word', r['text'][:600])
             check(not r['wide'] and r['prim'] <= 1, at + 'nothing is cut off, at most one gold button', [r['wide'], r['prim']])
             if sync['kept']: check(p.evaluate("document.getElementById('clLocalOnly').open && !/You chose/.test(document.querySelector('#clLocalOnly li').textContent)"), at + 'the list is open and starts with what needs you')
@@ -92,6 +98,13 @@ with sync_playwright() as pw:
         # closed stays closed while the panel is drawn again
         draw(p, CASES[5][1]); p.locator('#clLocalOnly summary').click(); p.wait_for_function("!document.getElementById('clLocalOnly').open"); draw(p, CASES[5][1]); check(p.evaluate("!document.getElementById('clLocalOnly').open"), '%d px: a list you closed stays closed' % width)
         draw(p, S('partial', kept=3, localOnly=CASES[5][1]['localOnly'] + L('too_large', kind='build'))); check(p.evaluate("document.getElementById('clLocalOnly').open"), '%d px: until something new needs you' % width)
+        # a list that opened by itself closes when it grows; one the player opened stays
+        few, lots = S('partial', kept=4, localOnly=L(*['too_large'] * 4, kind='build')), S('partial', kept=124, localOnly=L(*['too_large'] * 124, kind='build')); isopen = "document.getElementById('clLocalOnly').open"
+        draw(p, S('synced')); draw(p, few); one = p.evaluate(isopen); draw(p, lots); two = p.evaluate(isopen); p.locator('#clLocalOnly summary').click(); draw(p, lots); check([one, two, p.evaluate(isopen)] == [True, False, True], '%d px: a list that grew is closed again, one you opened stays open' % width, [one, two, p.evaluate(isopen)])
+        # all of a kind: one call with the whole list, shown as a run at once, and a run follows even when marking fails
+        p.evaluate("() => { window.__up = []; window.__runs = 0; D2RC_CLOUD.engine = { upload: async k => { __up.push(k); window.__chip = document.querySelector('#cloudPanel .cl-state').textContent; throw new Error('storage'); } }; D2RC_CLOUD.run = async () => { __runs++; }; window.setStatus = () => {}; }")
+        draw(p, S('partial', kept=124, localOnly=L(*['quota'] * 124, kind='build'))); p.evaluate("() => { document.querySelector('[data-cluploadall]').click(); }"); p.wait_for_function('__runs === 1')
+        check(p.evaluate("__up.length === 1 && __up[0].length === 124 && __chip === 'Syncing'"), '%d px: all of a kind go in one step, shown as a run, and a failure does not leave them waiting' % width, p.evaluate('[__up.length, __up[0].length, __chip]'))
         # keyboard and touch size
         small = p.evaluate("() => [...document.querySelectorAll('#cloudPanel button')].filter(x => x.offsetParent && x.getBoundingClientRect().height < 32).map(x => x.textContent)"); check(not small, '%d px: controls are at least 32 px tall' % width, small)
         draw(p, None, signed=False); t = p.inner_text('#cloudPanel'); check('Sign in with Bungie' in t and 'Synced' not in t and p.evaluate("syncWords().k") == 'local', '%d px: signed out: asks to sign in, says nothing about sync' % width, t[:300])
@@ -105,6 +118,6 @@ with sync_playwright() as pw:
     p.evaluate("() => { localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'cloud-session', exp:Date.now()+36e5, bnetId:'1', cloud:1})); localStorage.setItem('acctOwner','1:2'); }")
     for key, sync, *_ in CASES:
         p.evaluate(STUB, [sync, OWNER, True]); a = p.evaluate("() => { homeSyncAttn(); return [...document.querySelectorAll('#homeAttn [data-syncattn]')].map(e => e.textContent); }")
-        need = key in ('partial', 'unconfirmed', 'partial_and_unconfirmed', 'older_version', 'signed_out_by_server', 'conflict_and_waiting', 'conflict_and_pending', 'partial_and_unread'); check(len(a) == (1 if need else 0), 'Home: %s %s' % (key, 'is named once' if need else 'needs nothing from you'), a)
+        need = key in ('partial', 'unconfirmed', 'partial_and_unconfirmed', 'older_version', 'signed_out_by_server', 'conflict_and_waiting', 'conflict_and_pending', 'partial_and_unread', 'unconfirmed_notes', 'unconfirmed_builds', 'conflict_while_sending'); check(len(a) == (1 if need else 0), 'Home: %s %s' % (key, 'is named once' if need else 'needs nothing from you'), a)
     b.close()
 print('errors', errors); sys.exit(1 if errors else 0)

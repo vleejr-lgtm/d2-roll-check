@@ -60,6 +60,12 @@ console.log('1. told to wait at the first upload');
 {
   const D = await device(fresh(), records(60)); D.badScreen = true; const r = await D.start(); ok(D.left.join() === '35,10,0' && r.status === 'synced', 'says after every part how many are left, and an error on the screen does not stop the upload', D.left);
 }
+{
+  const D = await device(fresh(), records(3)); await D.start(); const many = [...records(3000).note.keys()]; let writes = 0; const set = D.m.set.bind(D.m);
+  const key = [...D.m.keys()].find(k => D.m.get(k) && D.m.get(k).localOnly); const st = copy(D.m.get(key)); for (const id of many) st.localOnly['note/' + id] = 'quota'; D.m.set(key, st);
+  D.m.set = (k, v) => { writes++; return set(k, v); }; const r = await D.sync.upload(many.map(id => 'note/' + id)); D.m.set = set;
+  ok(writes <= 3 && r.kept === 0 && r.status !== 'synced', 'all of 3,000 kept records marked with a write or two, not one each', [writes, r.kept, r.status]);
+}
 console.log('2. told to wait in the middle');
 {
   const b = fresh(), D = await device(b, records(100)); let n = 0; D.net = on('push', () => ++n > 2 ? wait('service_sync_limit') : null);

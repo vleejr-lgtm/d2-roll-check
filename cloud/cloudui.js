@@ -46,15 +46,15 @@
     deferred: ['Waiting, not all sent', 'warn'], partial: ['Not all synced', 'warn'], doubt: ['Not confirmed', 'off'], unread: ['Gear not read yet', 'off'] };   // unknown is gray (DESIGN.md)
   // the records of this device that are not in the cloud, each counted once
   function facts(y){
-    const f = { conflicts: (y.conflicts || []).length, pending: y.pending || 0, unread: y.unread || 0, here: 0, held: 0, doubt: 0, older: 0, refused: 0 };
-    for (const x of y.localOnly || []) f[x.reason === 'not_chosen' ? 'here' : x.reason === 'account_reset' ? 'held' : x.reason === 'unconfirmed_upload' ? 'doubt' : x.older ? 'older' : 'refused']++;
-    f.refused += Math.max(0, (y.kept || 0) - f.held - f.doubt - f.older - f.refused); f.here = f.here || y.keptHere || 0;
+    const f = { conflicts: (y.conflicts || []).length, pending: y.pending || 0, unread: y.unread || 0, here: 0, held: 0, doubt: 0, again: 0, older: 0, refused: 0 };
+    for (const x of y.localOnly || []) f[x.reason === 'not_chosen' ? 'here' : x.reason === 'account_reset' ? 'held' : x.reason === 'unconfirmed_upload' ? (/^build\//.test(x.key) ? 'doubt' : 'again') : x.older ? 'older' : 'refused']++;
+    f.refused += Math.max(0, (y.kept || 0) - f.held - f.doubt - f.again - f.older - f.refused); f.here = f.here || y.keptHere || 0;
     return f;
   }
   // "synced" never stands beside something that is missing, whatever the state says
   function statusOf(y){
     if (y.status !== 'synced') return y.status;
-    const f = facts(y); return f.conflicts ? 'conflict' : f.pending ? 'pending' : f.held + f.doubt + f.older + f.refused ? 'partial' : f.unread ? 'unread' : 'synced';
+    const f = facts(y); return f.conflicts ? 'conflict' : f.pending ? 'pending' : f.held + f.doubt + f.again + f.older + f.refused ? 'partial' : f.unread ? 'unread' : 'synced';
   }
   function state(){
     const s = M.session, y = M.sync;
@@ -64,7 +64,7 @@
     if (y && y.status === 'unavailable') return ['Sync status unavailable', 'warn'];   // 05L: not read yet, never shown as off
     if (!y || !y.enabled) return y && y.status === 'reset' ? STATE.reset : STATE.local;
     const s2 = statusOf(y), f = facts(y);
-    if (s2 === 'partial' && f.doubt && !(f.held + f.older + f.refused)) return STATE.doubt;
+    if (s2 === 'partial' && f.doubt + f.again && !(f.held + f.older + f.refused)) return STATE.doubt;
     return STATE[s2] || STATE.doubt;   // a state this page does not know is never called synced
   }
   const chip = () => { const [t, c] = state(); return '<span class="cl-state cl-' + c + '">' + esc(t) + '</span>'; };
@@ -84,7 +84,7 @@
   function describe(key, body){
     const i = key.indexOf('/'), kind = key.slice(0, i), id = key.slice(i + 1);
     let what = '';
-    if (kind === 'build') what = body ? (body.name || 'Untitled build') + ' (' + ((body.items || []).length) + ' items)' : 'Deleted build';
+    if (kind === 'build') what = body ? (body.name || 'Untitled build') + ' (' + count((body.items || []).length, 'item', 'items') + ')' : 'Deleted build';
     else if (kind === 'tag') what = body && body.tags && body.tags.length ? body.tags.join(', ') : 'no tag';
     else if (kind === 'note') what = body && body.note ? body.note.slice(0, 120) : 'no note';
     else if (kind === 'setting') what = SETTING[id] || id;
@@ -96,24 +96,28 @@
   // Every sentence is drawn from its own number, not from the one name of the state, so nothing hides behind something else.
   // The first line stays in place while a run goes on: the buttons below do not jump
   const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const CLOSE = 'You can close this page at any time. What is not sent yet stays on this device.';
   function notes(y){
     const out = [], f = facts(y), s = statusOf(y), running = s === 'syncing' || s === 'busy', at = y.wait && esc(when(y.wait.until)), stay = count(f.pending, 'change stays', 'changes stay') + ' on this device';
-    const warn = (html, button) => out.push('<div class="iwarn"><p>' + html + '</p>' + (button || '') + '</div>'), plain = (html, lead) => out.push('<p class="dim-lbl cl-note' + (lead ? ' cl-lead' : '') + '">' + html + '</p>');
+    const warn = (html, button) => out.push('<div class="iwarn"><p>' + html + '</p>' + (button || '') + '</div>'), plain = html => out.push('<p class="dim-lbl cl-note">' + html + '</p>');
     if (s === 'reconnect') warn('Your changes sync again after you sign in. ' + (f.pending ? count(f.pending, 'change waits', 'changes wait') + ' on this device.' : 'Until then they stay on this device.'), '<button type="button" class="ghost" data-cl="signin">Sign in again</button>');
     if (s === 'error') warn('The last sync did not finish. ' + (f.pending ? stay + '.' : 'Your changes stay on this device.') + ' Use Sync now to try again.');
     if (s === 'offline') plain('The app server cannot be reached. ' + (f.pending ? stay + '.' : 'Changes stay on this device.') + ' This page tries again by itself.');
     if (f.conflicts) warn(count(f.conflicts, 'record was', 'records were') + ' changed on two devices. Choose a version below. Both are kept until you do.');
     if (y.wait && f.pending) warn(y.wait.why === 'storage_full' ? 'There is no room for more in the cloud right now. Deleting saved builds still goes through. ' + stay + '. The next try is after ' + at + '.'
-      : (y.wait.why === 'service_sync_limit' ? 'Sync is busy today. ' : 'Today\'s sync limit is reached. ') + stay + ' and ' + (f.pending === 1 ? 'goes' : 'go') + ' when you open the app after ' + at + '. Changes from your other devices still arrive.');
+      : (y.wait.why === 'service_sync_limit' ? 'Sync is busy today. ' : 'Today\'s sync limit is reached. ') + stay + ' and ' + (f.pending === 1 ? 'goes' : 'go') + ' when you open the app after ' + at + '.' + (['reconnect', 'error', 'offline'].includes(s) ? '' : ' Changes from your other devices still arrive.'));
+    else if (f.pending && running) plain(CLOSE);
     else if (f.pending && !running && !['reconnect', 'error', 'offline'].includes(s)) plain(count(f.pending, 'change waits', 'changes wait') + ' to be sent. This page tries again by itself.');
     if (f.refused) warn(count(f.refused, 'record is', 'records are') + ' not in your cloud data, because the server did not take ' + (f.refused === 1 ? 'it' : 'them') + '. Nothing is lost on this device. The list below says why.');
     if (f.older) warn('The latest version of ' + count(f.older, 'record', 'records') + ' is not in your cloud data, because the server did not take it. The cloud keeps the version before, this device keeps the new one.');
-    if (f.doubt) warn('It is not known whether ' + count(f.doubt, 'record', 'records') + ' arrived. ' + (f.doubt === 1 ? 'It stays' : 'They stay') + ' on this device. If your other devices do not show ' + (f.doubt === 1 ? 'it, upload it' : 'them, upload them') + ' as a copy below.');
+    if (f.doubt) warn('It is not known whether ' + count(f.doubt, 'record', 'records') + ' arrived. ' + (f.doubt === 1 ? 'It stays' : 'They stay') + ' on this device. If your other devices do not show ' + (f.doubt === 1 ? 'it, upload it as a copy below.' : 'them, upload them as copies below.'));
+    if (f.again) warn('It is not known whether ' + count(f.again, 'tag or note', 'tags and notes') + ' arrived. ' + (f.again === 1 ? 'It stays' : 'They stay') + ' on this device and ' + (f.again === 1 ? 'goes' : 'go') + ' again with the next sync.');
     if (f.held) warn(count(f.held, 'record was', 'records were') + ' kept back after the cloud data was deleted. Upload what you still want below.');
     if (f.unread) warn(count(f.unread, 'tag or note is', 'tags and notes are') + ' waiting: this browser has not read your gear yet, so it cannot tell which belong to this account. Open My Weapons or the Vault once.');
-    if (!out.length) plain(running ? 'You can close this page at any time. What is not sent yet stays on this device.'
+    if (!out.length) plain(running ? CLOSE
       : s === 'synced' ? (f.here ? 'Everything is in your cloud data, except ' + count(f.here, 'record', 'records') + ' you chose to keep only on this device.' : 'Everything on this device that can be synced is in your cloud data.')
-      : 'Whether everything is in your cloud data is not confirmed. Use Sync now to check.', true);
+      : 'Whether everything is in your cloud data is not confirmed. Use Sync now to check.');
+    if (out.length === 1) out[0] = out[0].replace('cl-note"', 'cl-note cl-lead"');   // a single line keeps the place of two on a phone
     return out.join('');
   }
   // the line above the buttons: what is going on, or when everything was there last
@@ -132,18 +136,18 @@
   const LIST = 100, OPEN_UP_TO = 5;
   function localHtml(y){
     const all = [...y.localOnly].sort((a, b) => (a.reason === 'not_chosen') - (b.reason === 'not_chosen')), need = all.filter(x => x.reason !== 'not_chosen').map(x => x.key), groups = new Map();
-    if (need.some(k => !seenNeed.has(k))) closedLocal = false;   // something new: the list you closed was about something else
+    if (wantLocal === false && need.some(k => !seenNeed.has(k))) wantLocal = null;   // something new: the list you closed was about something else
     seenNeed = new Set(need);
     for (const x of all){ const [, act] = reason(x); if (act) groups.set(act, [...(groups.get(act) || []), x.key]); }
     const bulk = [...groups].filter(([, k]) => k.length > 1).map(([act, k]) => '<button type="button" class="ghost" data-cluploadall="' + esc(act) + '">' + esc(act.replace(/^Upload as a copy$/, 'Upload as copies')) + ' (' + k.length + ')</button>').join('');
-    return '<details class="drawer" id="clLocalOnly"' + (need.length && need.length <= OPEN_UP_TO && !closedLocal ? ' open' : '') + '><summary>Only on this device (' + all.length + ')</summary><div class="drawer-body">' + (bulk ? '<div class="bar">' + bulk + '</div>' : '') +
+    return '<details class="drawer" id="clLocalOnly"' + (wantLocal === true || (wantLocal === null && need.length && need.length <= OPEN_UP_TO) ? ' open' : '') + '><summary>Only on this device (' + all.length + ')</summary><div class="drawer-body">' + (bulk ? '<div class="bar">' + bulk + '</div>' : '') +
       '<ul class="ilist cl-rows">' + all.slice(0, LIST).map((x, i) => { const [why, act] = reason(x);
         return '<li><div class="cl-what" id="clRow' + i + '"><b>' + esc(describe(x.key).label) + '</b> <span data-cllocal="' + esc(x.key) + '">' + esc(names.get(x.key) || '') + '</span></div><div class="dim-lbl">' + esc(why) + '</div>' + (act ? '<button type="button" class="ghost" data-clupload="' + esc(x.key) + '" aria-describedby="clRow' + i + '">' + act + '</button>' : '') + '</li>'; }).join('') + '</ul>' +
       (all.length > LIST ? '<p class="dim-lbl">Showing ' + LIST + ' of ' + all.length + '.</p>' : '') + '</div></details>';
   }
 
   /* ---------- the panel ---------- */
-  let devices = null, busy = false, writesBusy = false, closedLocal = false, running = false, seenNeed = new Set();
+  let devices = null, busy = false, writesBusy = false, wantLocal = null, running = false, seenNeed = new Set();
   const names = new Map();   // what the rows are called, so that drawing again does not empty them first
   function panel(){
     let p = doc.getElementById('cloudPanel'); if (p) return p;
@@ -152,7 +156,8 @@
     host.insertBefore(p, host.querySelector('h3') ? host.querySelector('h3').nextSibling : host.firstChild);
     p.addEventListener('click', click);
     p.addEventListener('change', change);
-    p.addEventListener('toggle', e => { if (e.target.id === 'clLocalOnly') closedLocal = !e.target.open; }, true);
+    // only what the player does with the list counts, not that it was drawn open
+    p.addEventListener('click', e => { const s = e.target.closest('#clLocalOnly > summary'); if (s) wantLocal = !s.parentNode.open; });
     return p;
   }
   function accountHtml(){
@@ -219,7 +224,7 @@
   function render(){
     header(); hideSwitch();
     const p = panel(); if (!p) return;
-    const open = [...p.querySelectorAll('details[open]')].map(d => d.id);
+    const open = [...p.querySelectorAll('details[open]')].map(d => d.id).filter(id => id !== 'clLocalOnly');
     const back = place(p);
     p.innerHTML = (p.parentNode && p.parentNode.id === 'setCloud' ? '' : '<h3>Cloud and devices</h3>') + syncHtml() + accountHtml() + dataHtml() + writesHtml();
     for (const id of open){ const d = p.querySelector('#' + id); if (d) d.open = true; }
@@ -254,7 +259,7 @@
       if (d.kind === 'build'){
         builds = builds || await root.Loadouts.store().list(M.session.owner).catch(() => []);
         const b = builds.find(x => x.id === d.id);
-        put(el, b ? b.name + ' (' + b.items.length + ' items)' : 'deleted');
+        put(el, b ? b.name + ' (' + count(b.items.length, 'item', 'items') + ')' : 'deleted');
       } else {
         const store = d.kind === 'tag' ? 'tags' : d.kind === 'note' ? 'notes' : null;
         let v = ''; if (store){ try { v = (JSON.parse(localStorage.getItem(store) || '{}'))[d.id]; } catch {} }
@@ -294,10 +299,10 @@
     const chosen = [...r.root.querySelectorAll('[data-clpick]:checked')].map(x => x.dataset.clpick);
     for (const k of r.root.querySelectorAll('[data-clkind]:checked')) chosen.push(...up[k.dataset.clkind].map(x => x.key));
     // the first upload can take a while: the panel shows how much is left
-    const before = M.sync;
-    M.sync = Object.assign({ conflicts: [], localOnly: [], removed: [], lastSync: null }, before, { enabled: true, status: 'syncing', pending: chosen.length, wait: null }); running = true; render();
-    try { M.sync = await M.engine.enable({ upload: chosen, offered: y.upload.map(x => x.key) }); }
-    catch (e){ M.sync = before; throw e; }
+    const before = M.sync, eng = M.engine;
+    M.sync = Object.assign({}, before, { conflicts: [], localOnly: [], removed: [], lastSync: null, kept: 0, keptHere: 0, unread: 0, enabled: true, status: 'syncing', pending: chosen.length, wait: null }); running = true; render();
+    try { const r = await eng.enable({ upload: chosen, offered: y.upload.map(x => x.key) }); if (M.engine !== eng) return; M.sync = r; }
+    catch (e){ if (M.engine === eng) M.sync = before; throw e; }   // after an account switch it belongs to the other one
     finally { running = false; }
     if (M.later) M.later();
     if (M.sync.applied) root.dispatchEvent(new CustomEvent('d2rc:loadouts', { detail: { why: 'sync' } }));
@@ -349,7 +354,7 @@
       else if (b.dataset.clres){ M.sync = await M.engine.resolve(b.closest('[data-clconf]').dataset.clconf, b.dataset.clres); root.dispatchEvent(new CustomEvent('d2rc:loadouts', { detail: { why: 'sync' } })); await M.run(); }
       else if (b.dataset.clupload || b.dataset.cluploadall){
         const keys = b.dataset.clupload ? [b.dataset.clupload] : M.sync.localOnly.filter(x => reason(x)[1] === b.dataset.cluploadall).map(x => x.key);
-        await go(async () => { for (const k of keys) await M.engine.upload(k); await M.run(); });
+        await go(async () => { M.sync = Object.assign({}, M.sync, { status: 'syncing', pending: keys.length }); render(); try { await M.engine.upload(keys); } finally { await M.run(); } });
         const left = M.sync.localOnly.filter(x => keys.includes(x.key));   // the same answer again is said, not only drawn again
         say(left.length ? (keys.length > 1 ? left.length + ' of ' + keys.length + ' still not accepted. ' : 'Still not accepted. ') + reason(left[0])[0] : 'Sync: ' + state()[0] + '.');
       }
@@ -380,7 +385,8 @@
   }
 
   let drawing = 0;
-  M.onChange(() => { clearTimeout(drawing); drawing = setTimeout(() => { if (!busy || running) render(); }, 60); });
+  const redraw = () => { clearTimeout(drawing); drawing = setTimeout(() => { if (!busy || running) render(); }, 60); };
+  M.onChange(redraw); if (M.onProgress) M.onProgress(redraw);
   const start = () => render();
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', () => setTimeout(start, 0)); else start();
   root.addEventListener('hashchange', () => setTimeout(render, 0));
