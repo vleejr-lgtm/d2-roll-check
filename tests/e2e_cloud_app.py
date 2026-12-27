@@ -317,7 +317,10 @@ async def main():
 
             # delete cloud data: typed confirmation
             await settings(pg)
-            await pg.click('[data-cl="delete"]'); await pg.wait_for_selector('#clDeleteWord'); await pg.fill('#clDeleteWord', 'delete'); await pg.click('[data-cldlg="go"]'); await pg.wait_for_timeout(600)
+            await pg.click('[data-cl="delete"]'); await pg.wait_for_selector('#clDeleteWord')
+            said = await pg.evaluate("document.querySelector('#clDeleteWord').closest('[role=dialog], .modal, dialog, body').innerText")
+            check('security log' in said and '90 days' in said and 'request counters' in said and 'Everything the server holds' not in said, 'the dialog names what is not deleted right away', said[:600])
+            await pg.fill('#clDeleteWord', 'delete'); await pg.click('[data-cldlg="go"]'); await pg.wait_for_timeout(600)
             check(ask('sql SELECT COUNT(*) AS n FROM records')[0]['n'] > 0, 'a wrong confirmation deletes nothing')
             await settings(pg)
             await pg.click('[data-cl="delete"]'); await pg.wait_for_selector('#clDeleteWord'); await pg.fill('#clDeleteWord', 'DELETE')

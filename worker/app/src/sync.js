@@ -28,9 +28,12 @@ export async function ownerRow(deps, env, s){
   const get = () => env.DB.prepare('SELECT * FROM sync_owners WHERE owner = ?1').bind(s.owner).first();
   let o = await get();
   if (!o){
-    await env.DB.prepare('INSERT INTO sync_owners (owner, bnet_id, epoch, seq, floor, ver, created_at) VALUES (?1, ?2, ?3, 0, 0, 0, ?4) ON CONFLICT DO NOTHING')
-      .bind(s.owner, s.bnet_id, randomToken(16), deps.now()).run();
+    await deps.hook('owner-row', { owner: s.owner });
+    // only while this session still exists: a request already under way when the account was deleted leaves no row behind
+    await env.DB.prepare('INSERT INTO sync_owners (owner, bnet_id, epoch, seq, floor, ver, created_at) SELECT ?1, ?2, ?3, 0, 0, 0, ?4 WHERE EXISTS (SELECT 1 FROM sessions WHERE id_hash = ?5) ON CONFLICT DO NOTHING')
+      .bind(s.owner, s.bnet_id, randomToken(16), deps.now(), s.id_hash).run();
     o = await get();
+    if (!o) throw new HttpError(401, 'signin_required');
   }
   return o;
 }
@@ -165,11 +168,12 @@ export async function push(deps, env, s, req){
 }
 
 /* Retention (only when TOMBSTONE_DAYS is set; unset keeps every deletion record): retire the ids, remove the rows and
-   raise the floor, all in one guarded transaction per account. */
+   raise the floor, all in one guarded transaction per account. Returns how many were purged and whether any are
+   left (more than one run handles, or an account that could not be purged). */
 export async function purgeDeletions(deps, env, days, maxOwners = 10){   // 3 queries per account, 50 per run
   const db = env.DB, cut = deps.now() - days * 864e5;
   const owners = await db.prepare('SELECT DISTINCT owner FROM records WHERE deleted = 1 AND deleted_at < ?1 LIMIT ?2').bind(cut, maxOwners).all();
-  let purged = 0;
+  let purged = 0, broken = null;
   for (const { owner } of owners.results){
     const head = await db.prepare('SELECT ver, floor FROM sync_owners WHERE owner = ?1').bind(owner).first();
     if (!head) continue;
@@ -182,7 +186,9 @@ export async function purgeDeletions(deps, env, days, maxOwners = 10){   // 3 qu
     }
     stmts.push(db.prepare('UPDATE sync_owners SET floor = ?1, ver = ver + 1 WHERE owner = ?2').bind(Math.max(head.floor, rows[rows.length - 1].seq), owner));
     stmts.push(db.prepare('DELETE FROM sync_guard'));
-    try { await db.batch(stmts); purged += rows.length; } catch { /* changed meanwhile: next run */ }
+    try { await db.batch(stmts); purged += rows.length; } catch (e){ if (!/NOT NULL constraint failed: sync_guard/i.test(e && e.message || '')) broken = e; }   // the guard: changed meanwhile, next run
   }
-  return purged;
+  if (broken) throw broken;   // after the other accounts had their turn
+  const left = await db.prepare('SELECT 1 AS n FROM records WHERE deleted = 1 AND deleted_at < ?1 LIMIT 1').bind(cut).first();
+  return { purged, left: !!left };
 }

@@ -173,7 +173,7 @@ console.log('5. stale devices cannot resurrect deleted builds');
   await stale.edit(y.id, t => { t.notes = 'offline work'; });                 // not synced yet
   await a.store.remove(OWNER, x.id); await a.store.remove(OWNER, y.id); await a.sync.sync();
   W.advance(200 * DAY); await a.br.signIn('100', { trusted: true }); await stale.br.signIn('100', { trusted: true });
-  ok((await purgeDeletions(W.app.deps, W.env, 180)) === 2, 'deletion records purged');
+  ok((await purgeDeletions(W.app.deps, W.env, 180)).purged === 2, 'deletion records purged');
   const r = await stale.sync.sync();
   ok((await live()).join() === 'Stays' && (await serverBuilds()).length === 1, 'the stale device uploads none of the deleted builds');
   ok((await stale.names()).join() === 'Edited offline,Stays' && r.conflicts.length === 1 && r.conflicts[0].reason === 'deleted' && r.removed.some(q => q.body.name === 'Doomed'), 'unchanged copy removed (kept for recovery); the one with offline work waits for you', [await stale.names(), r.conflicts]);

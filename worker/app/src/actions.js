@@ -144,9 +144,16 @@ async function actOnce(deps, env, ctx, s, req, name){
   await limit(deps, env, 'act|' + s.owner, 120, 60);
   const token = await tokenFor(deps, env, ctx, s.bnet_id);
   // claim the operation id before anything else happens, so a concurrent duplicate can't pass the same checks
-  const claim = await env.DB.prepare("INSERT INTO action_ops (owner, op_id, op, outcome, at) VALUES (?1, ?2, ?3, 'pending', ?4) ON CONFLICT DO NOTHING")
-    .bind(s.owner, b.opId, name, deps.now()).run();
-  if (!claim.meta.changes) throw new HttpError(409, 'duplicate_operation');
+  // and only while this session still exists: an action already under way when the account was deleted leaves no row behind
+  await deps.hook('claim', { op: name });
+  const claim = await env.DB.prepare("INSERT INTO action_ops (owner, op_id, op, outcome, at) SELECT ?1, ?2, ?3, 'pending', ?4 WHERE EXISTS (SELECT 1 FROM sessions WHERE id_hash = ?5) ON CONFLICT DO NOTHING")
+    .bind(s.owner, b.opId, name, deps.now(), s.id_hash).run();
+  if (!claim.meta.changes){
+    // a known id stays a duplicate whatever happened to the session: the first request may have been sent
+    if (await env.DB.prepare('SELECT 1 AS n FROM action_ops WHERE owner = ?1 AND op_id = ?2').bind(s.owner, b.opId).first()) throw new HttpError(409, 'duplicate_operation');
+    if (!await env.DB.prepare('SELECT 1 AS n FROM sessions WHERE id_hash = ?1').bind(s.id_hash).first()) throw new HttpError(401, 'signin_required');
+    throw new HttpError(409, 'duplicate_operation');   // it was there a moment ago: never treat it as new
+  }
   const record = async outcome => {
     try { await env.DB.prepare('UPDATE action_ops SET outcome = ?1 WHERE owner = ?2 AND op_id = ?3').bind(outcome, s.owner, b.opId).run(); } catch { /* the claim stays: never resent */ }
     await audit(deps, env, 'action', s.bnet_id, outcome);

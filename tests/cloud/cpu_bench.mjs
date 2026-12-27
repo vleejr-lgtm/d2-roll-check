@@ -104,6 +104,7 @@ const rows = [];
 for (let i = 0; i < 20; i++) await call('GET', '/api/session');   // warm up
 rows.push(await measure('unknown route (router only)', 40, () => call('GET', '/nothing')));
 rows.push(await measure('GET /api/session', 40, () => call('GET', '/api/session')));
+rows.push(await measure('public read, no session', 40, () => call('GET', '/api/public/manifest')));
 rows.push(await measure('Bungie read, small answer', 40, () => call('GET', '/api/bungie/profile?components=200')));
 rows.push(await measure('Bungie read, 3 MB answer streamed', 20, () => call('GET', '/api/bungie/profile?components=102,201')));
 profileBytes = 12 * 1024 * 1024; cached = bigProfile();

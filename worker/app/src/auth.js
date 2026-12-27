@@ -3,7 +3,7 @@
 //   GET  /auth/callback  the exact registered redirect. State consumed atomically, code exchanged once, the account
 //                        resolved by Bungie with the new token (never from anything the browser says).
 // Bungie documents no PKCE and no scope parameter; neither is sent.
-import { HttpError, cookies, cookie, randomToken, sha256, redirect, readText, hmac } from './util.js';
+import { HttpError, cookies, cookie, randomToken, sha256, redirect, readText } from './util.js';
 import { tokenCall, platformOk, BUNGIE } from './bungie.js';
 import { saveGrant } from './grants.js';
 import { createSession, endByCookie, readSession, PRE_COOKIE } from './sessions.js';
@@ -14,7 +14,7 @@ import { pickMembership, membershipsOf } from './account.js';
 export const STATE_TTL = 10 * 60e3;
 const RETURN = /^(?:\/admin|\/(?:[a-z]+\.html)?(?:#[a-z0-9=-]{1,40})?)$/;   // /admin exactly (05J): no query, no other path
 export const safeReturn = v => typeof v === 'string' && RETURN.test(v) ? v : '/';
-const ipKey = async (env, req, what) => what + '|' + (await hmac(env.HASH_KEY, 'ip|' + (req.headers.get('CF-Connecting-IP') || 'unknown'))).slice(0, 24);
+const ipKey = (req, what) => what + '|' + (req.headers.get('CF-Connecting-IP') || 'unknown');   // hashed in limit(), never stored
 /* Defense in depth for an invitation-only deployment (checkpoint 5, finding H1). The primary control is Cloudflare
    Access in front of the whole host, approved for staging: an unapproved browser never reaches this far. This is a
    second, independent layer in case Access is ever missing or misconfigured.
@@ -34,7 +34,7 @@ export function signinAllowed(env, bnetId){
 }
 
 export async function login(deps, env, req){
-  await limit(deps, env, await ipKey(env, req, 'login'), 30, 60);
+  await limit(deps, env, ipKey(req, 'login'), 30, 60);
   if (!/^application\/x-www-form-urlencoded\b/i.test(req.headers.get('Content-Type') || '')) throw new HttpError(415, 'form_required');
   const form = new URLSearchParams(await readText(req, 2000));
   const have = cookies(req)[PRE_COOKIE];
@@ -47,7 +47,7 @@ export async function login(deps, env, req){
 }
 
 export async function callback(deps, env, req, url){
-  await limit(deps, env, await ipKey(env, req, 'callback'), 30, 60);
+  await limit(deps, env, ipKey(req, 'callback'), 30, 60);
   // a refused callback leaves the pre sign-in cookie alone: a stray or hostile link must not break a sign-in in progress
   const done = async (reason, bnet) => {
     await audit(deps, env, 'signin', bnet || '', reason);
