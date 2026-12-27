@@ -60,7 +60,9 @@ webhooks); this PR adds one workflow, one branch of status files and a few hundr
 ## 3. Health check definitions
 
 Statuses: **Operational**, **Degraded** (works, worse than normal), **Stale** (data older than it should be),
-**Unavailable** (not answering), **Maintenance required** (a person must act). Origin: *outside service* (Bungie,
+**Unavailable** (not answering), **Maintenance required** (a person must act), **Unknown** (Regression tests only: there is
+no result to judge; not healthy, sends no alert or reminder, neither opens nor closes an incident; the weekly summary does not count
+it as available). Origin: *outside service* (Bungie,
 GitHub, a source host), *this app*, *configuration*, *Bungie change*. A cause is labelled "Probable cause (uncertain)"
 unless the evidence is direct.
 
@@ -73,7 +75,7 @@ unless the evidence is direct.
 | Community recommendations | 6 h | Stale: no successful sync for 24 h | Maintenance: none for 72 h, or no state at all |
 | Sync schedule (Actions) | 6 h | no success for 9 h (missed run) | Stale 24 h; Maintenance when the workflow is paused |
 | Unit suites | daily | | Maintenance when a suite fails |
-| Regression tests | weekly (page tests on main) | | Maintenance when a test fails |
+| Regression tests | 6 h, from the page test runs on main (weekly, or started by hand) | Degraded: the last run did not finish and no newer run replaced it. Unknown: no answer from GitHub, no completed run, a run repeated without a new result, or the last good one is older than 8 days | Maintenance when the last run failed, ran out of time or could not start. A newer run that is queued, running or cancelled does not hide that, and repeating an older commit does not clear it |
 | Website (Cloudflare Worker) | 6 h | more than one build served, an unexpected answer, or no game data while Bungie is fine | Unavailable: does not load, or players are asked for an Access login |
 | Owner checks | 6 h | a check could not be completed (told on the second observation) | Maintenance (critical, first observation). What is wrong is told only in the private channel, because everything else the monitor writes is public |
 | Secret scan | daily | a file could not be read, or no complete scan for 36 h | Maintenance (critical), told like Owner checks. Both are one public line, Security checks |
@@ -227,7 +229,7 @@ be reset by deleting the `ops-data` branch and one run by the owner with **first
 
 ## 12. Automated testing
 
-`tests/ops_tests.js` (node, 95 checks: classification, sanitizing, lifecycle, dedupe, cooldown, recovery notices,
+`tests/ops_tests.js` (node: classification, page test runs, sanitizing, lifecycle, dedupe, cooldown, recovery notices,
 recovery plan, Discord limits, clan noise rules, weekly summary, reports, prompt, issues, change classes, sync
 self-healing, the runner end to end with every service faked, secret scan), `tests/worker_tests.mjs` (the keepalive
 cron, and no web routes), `tests/e2e_ops.py` (dashboard for admins only, telemetry without ids, perk monitoring and the KI-03A-1

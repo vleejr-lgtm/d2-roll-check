@@ -39,7 +39,7 @@ const healthy = (off) => { const H2 = h => H(h + (off || 0)); return {
   auth: { http: 302, ms: 200 },
   site: siteUp(), head: 'abbbbbbb', headFull: LIVE,
   intel: intel(null, off),
-  gh: { sync: { state: 'active', runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H2(-2.1), updated: H2(-2) }] }, tests: { runs: [] } },
+  gh: { sync: { state: 'active', runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H2(-2.1), updated: H2(-2) }] }, tests: { runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', attempt: 1, created: H2(-30), updated: H2(-29.8) }] } },
   config: { BUNGIE_API_KEY: true, BUNGIE_CLIENT_ID: true, DISCORD_HEALTH: true, DISCORD_UPDATES: true }
 }; };
 
@@ -227,6 +227,92 @@ console.log('sanitizing');
   const sc = O.sanitizeClient({ v: 1, api: { 'read:item': { n: '7', p95: 1e12, evil: '<script>' } }, perks: { applied: 2, token: 'x' }, watch: [{ id: 'bad id', runs: 1 }, { id: 'KI-03A-1', runs: 1, last: 'nope' }], extra: 'x' });
   ok(sc.api['read:item'].n === 7 && sc.api['read:item'].p95 === 600000 && !('evil' in sc.api['read:item']) && !('token' in sc.perks) && sc.watch.length === 1 && sc.watch[0].last === '' && !('extra' in sc), 'browser report: numbers clamped, unknown fields and ids dropped');
   ok(O.sanitizeClient('x'.repeat(7000)) === null && O.sanitizeClient('{not json') === null && O.sanitizeClient({ v: 2 }) === null, 'oversized, broken or other versions refused');
+}
+
+console.log('page tests on main: only a finished, good and recent run is healthy');
+{
+  // a run: hours of its start and end (end null: not finished)
+  const run = (conclusion, from, to, more) => Object.assign({ event: 'workflow_dispatch', status: to == null ? 'in_progress' : 'completed', conclusion: to == null ? null : conclusion, attempt: 1, created: H(from), updated: H(to == null ? from : to) }, more);
+  const world = (...runs) => { const p = healthy(); p.gh.tests = { runs }; return p; };
+  const at = (...runs) => { const r = O.evaluate(world(...runs), null, T0); return Object.assign(by(r, 'regression'), { all: r.overall }); };
+  const is = (c, status, conclusion, re, m) => ok(c.status === status && c.all === status && c.label === O.LABEL[status] && c.data.conclusion === conclusion && re.test(c.summary), m, [c.status, c.all, c.data, c.summary]);
+  const good = run('success', -30, -29.9), failed = run('failure', -20, -19.9), running = run(null, -0.1), queued = run(null, -0.1, null, { status: 'queued' });
+  is(at(good), 'operational', 'success', /^Page tests passed 30 h ago$/, 'success: Operational');
+  is(at(failed, good), 'maintenance', 'failure', /failed/, 'failure: Maintenance required');
+  is(at(run('timed_out', -20, -19), good), 'maintenance', 'timed_out', /ran out of time/, 'timed out: Maintenance required');
+  is(at(run('startup_failure', -20, -20), good), 'maintenance', 'startup_failure', /could not start/, 'could not start: Maintenance required');
+  is(at(run('cancelled', -20, -19.5), good), 'degraded', 'cancelled', /did not finish \(cancelled/, 'cancelled with no newer run (by hand, or a shard over its limit): not healthy');
+  for (const c of ['action_required', 'neutral', 'skipped', 'stale', 'something_new', null]) is(at(run(c, -20, -19.5), good), 'degraded', c || 'none', /did not finish/, 'completed as ' + c + ': proves nothing, not healthy');
+  // superseded: the real times of PR 212's run, cancelled 27 s after the newer one was created
+  const old = run('cancelled', -5, -4.95);
+  is(at(run('success', -4.96, -4.8), old, failed), 'operational', 'success', /passed/, 'superseded by a newer run that passed: Operational');
+  is(at(run('failure', -4.96, -4.8), old, good), 'maintenance', 'failure', /failed/, 'superseded by a newer run that failed: Maintenance required');
+  is(at(run(null, -4.96), old, good), 'operational', 'success', /another run is not finished/, 'superseded, the newer one still running, passed before: the last good result, and said so');
+  is(at(run(null, -4.96), old, failed), 'maintenance', 'failure', /failed/, 'superseded, the newer one still running, failed before: the failure stays');
+  is(at(run(null, -4.9), old, good), 'degraded', 'cancelled', /no newer run replaced it; another run is not finished/, 'a run started after the cancellation did not supersede it');
+  is(at(run('cancelled', -4.96, -4.5), old, good), 'degraded', 'cancelled', /did not finish/, 'the newer one cancelled as well, by nobody newer: not healthy');
+  is(at(run('cancelled', -4.96, -4.5), old, failed), 'maintenance', 'failure', /failed.*later one did not finish/, 'a cancellation does not hide the failure before it');
+  is(at(Object.assign(run('cancelled', -5, -4), { updated: '' }), good), 'degraded', 'cancelled', /did not finish/, 'a cancellation without a time is not taken for superseded');
+  // not finished
+  for (const [n, r] of [['running', running], ['queued', queued], ['waiting', run(null, -0.1, null, { status: 'waiting' })]]){
+    is(at(r, failed, good), 'maintenance', 'failure', /failed.*another run is not finished/, n + ' after a failure: the failure stays');
+    is(at(r, good), 'operational', 'success', /another run is not finished/, n + ' after a success: the last result counts');
+    is(at(r), 'unknown', 'unknown', /only run is not finished/, n + ' with nothing before it: unknown');
+  }
+  const again = Object.assign(run(null, -6), { attempt: 2 });
+  is(at(again, good), 'unknown', 'unknown', /was repeated/, 'a run that is repeated: its earlier answer is not known, an older success does not stand in for it');
+  is(at(again, failed), 'maintenance', 'failure', /failed/, 'repeated, and an older one failed: the failure stays');
+  is(at(run(null, -4.96), run('cancelled', -5, -4.95, { attempt: 2 }), good), 'unknown', 'unknown', /was repeated/, 'repeated and then superseded: its earlier answer is lost, an older success does not stand in for it');
+  is(at(run('success', -4.96, -4.8), run('cancelled', -5, -4.95, { attempt: 2 }), failed), 'operational', 'success', /passed/, 'and the newer run passed: Operational');
+  is(at(run(null, -4.96), run('failure', -5, -4.95), good), 'maintenance', 'failure', /failed/, 'only a cancelled run can be superseded, a failed one still counts');
+  is(at(run(null, -4.96), run('neutral', -5, -4.95), good), 'degraded', 'neutral', /did not finish/, 'nor does another ending without a result count as superseded');
+  const A = 'a'.repeat(40), B = 'b'.repeat(40);
+  is(at(run('success', -5, -4.9, { sha: A }), run('failure', -6, -4.5, { sha: A, attempt: 2 })), 'maintenance', 'failure', /failed/, 'the same commit repeated and failed after the good run: the failure counts');
+  for (const [n, end] of [['running', null], ['cancelled', -0.05]]) is(at(run('success', -5, -4.9, { sha: A }), run('cancelled', -6, end, { sha: A, attempt: 3, updated: H(-0.05) })), 'unknown', 'unknown', /was repeated/, 'the same commit repeated once more, ' + n + ': what it said before is lost, unknown');
+  is(at(run('success', -5, -4.9, { sha: B }), run(null, -6, null, { sha: A, attempt: 3, updated: H(-0.05) })), 'operational', 'success', /passed/, 'an older commit is being repeated: the newer commit decides');
+  is(at(run('success', -5, -4.9, { sha: B }), run('failure', -6, -4.5, { sha: A, attempt: 2 })), 'operational', 'success', /passed/, 'an older commit repeated and failed: the newer commit decides');
+  is(at(run('success', -5, -4.9, { sha: A }), run('failure', -6, -5.5, { sha: A })), 'operational', 'success', /passed/, 'failed before the good run of the same commit: Operational');
+  is(at(run('failure', -5, -4.9, { sha: B }), run('success', -6, -4.5, { sha: A, attempt: 2 })), 'maintenance', 'failure', /failed/, 'repeating an older commit does not clear the failure of a newer one');
+  is(at(good, failed), 'maintenance', 'failure', /failed/, 'the newest decides, whatever the order of the list');
+  // no evidence
+  is(at(), 'unknown', 'unknown', /no completed run/, 'no run: unknown');
+  is(at(run('success', -8 * 24 - 1, -8 * 24)), 'unknown', 'unknown', /weekly one is missing/, 'a success older than eight days: the weekly run is missing, unknown'); is(at(run('success', -8 * 24 + 1, -8 * 24 + 2)), 'operational', 'success', /passed/, 'just under eight days: still counts');
+  is(at(run('failure', -900, -899)), 'maintenance', 'failure', /failed/, 'an old failure never expires');
+  for (const [n, f] of [['GitHub did not answer', p => { delete p.gh.tests; }], ['no GitHub probe', p => { delete p.gh; }]]){ const p = healthy(); f(p); const r = O.evaluate(p, null, T0), c = Object.assign(by(r, 'regression'), { all: r.overall }); is(c, 'unknown', 'unknown', /did not answer/, n + ': unknown'); }
+  { const p = world(); const c = by(O.carry(O.evaluate(p, null, T0), { at: H(-6), components: [{ id: 'regression', status: 'operational', summary: 'Page tests passed 6 h ago' }] }), 'regression'); ok(c.status === 'unknown', 'an earlier good answer is not carried over a missing one', c.summary); }
+
+  // over time: one incident, no doubled message, no false recovery
+  const later = (p, h) => { const n = healthy(h); return Object.assign(n, { secrets: p.secrets, gh: { sync: n.gh.sync, tests: p.gh.tests } }); };   // everything else healthy at that hour too
+  const seen = []; let ops = {};
+  const step = (h, p) => { const now = H(h), r = O.evaluate(later(p, h), null, now), l = O.lifecycle(r, ops, now, { newId: () => '00000001' }); ops = JSON.parse(JSON.stringify({ incidents: l.incidents, resolved: l.resolved }));
+    const mine = [...l.notify, ...l.recover].filter(n => n.incident.id === 'regression').map(n => n.kind); seen.push(...mine); return { kinds: mine.join(), x: l.incidents.regression, c: by(r, 'regression'), overall: r.overall, issues: l.issues.filter(i => i.incident.id === 'regression').map(i => i.op).join() }; };
+  const none = healthy(); delete none.gh.tests;
+  let s = step(0, world(failed, good)); ok(s.x && !s.kinds, 'failure: incident, told after the second check');
+  s = step(6, world(failed, good)); ok(s.kinds === 'new', 'told once');
+  s = step(12, world(run(null, 11.9), failed, good)); ok(s.x && !s.kinds && s.c.status === 'maintenance', 'a newer run is running: still open, no recovery notice', s);
+  s = step(13, world(run(null, 12.9, null, { status: 'queued' }), failed, good)); ok(s.x && !s.kinds, 'queued: the same');
+  s = step(14, none); ok(s.x && !s.kinds && s.x.count === 4 && s.c.status === 'maintenance' && s.overall === 'maintenance' && /failed.*result unknown/.test(s.c.summary) && !/unknown/.test(s.x.summary), 'GitHub does not answer: still open and shown as failed, nothing counted or told', [s.c, s.x]);
+  s = step(15, none); ok((s.c.summary.match(/result unknown/g) || []).length === 1, 'and the sentence does not grow');
+  { const keep = ops, k = seen.length; const z = step(15.5, world(run(null, 15.4), run('cancelled', -20, 15.41, { attempt: 2 }), good)); ok(z.x && !z.kinds && z.c.status === 'maintenance', 'the failed run is repeated and then superseded: still open, no recovery notice', z); ops = keep; seen.length = k; }
+  s = step(16, world(run('cancelled', 11.9, 13), failed, good)); ok(s.x && !s.kinds && s.x.status === 'maintenance', 'the newer run was cancelled: the failure stays');
+  s = step(17, world(run('cancelled', 11.9, 13), good)); ok(s.x && !s.kinds && s.x.status === 'degraded', 'less serious: the same incident, no message');
+  ops.incidents.regression.issue = 5;
+  s = step(20, world(run('success', 18, 18.1), run('cancelled', 11.9, 13), failed, good)); ok(!s.x && s.kinds === 'resolved' && s.issues === 'close' && s.overall === 'operational', 'the next good run: one recovery notice, the issue is closed', s);
+  s = step(26, world(run('success', 18, 18.1), failed)); ok(!s.x && !s.kinds, 'and nothing after it');
+  ok(seen.join() === 'new,resolved', 'in all: one alert and one recovery', seen);
+  // the same commit: passed, then an older run of it repeated and failed, then repeated once more
+  ops = {}; { const sha = 'c'.repeat(40), pass1 = run('success', -5, -4.9, { sha }), bad2 = run('failure', -6, -4.5, { sha, attempt: 2 }); step(0, world(pass1, bad2)); ok(step(6, world(pass1, bad2)).kinds === 'new', 'a repeated run that failed is told once');
+    s = step(12, world(pass1, run(null, -6, null, { sha, attempt: 3, updated: H(11.9) }))); ok(s.x && !s.kinds && s.c.status === 'maintenance', 'and repeating it again closes nothing and sends no recovery', s); s = step(13, world(pass1, run('success', -6, 12.5, { sha, attempt: 3 }))); ok(!s.x && s.kinds === 'resolved', 'only when it passes', s); ops = {}; }
+  // unknown alone neither opens nor alerts
+  for (const h of [30, 36, 42, 80]){ s = step(h, none); if (s.x || s.kinds) break; } ok(!s.x && !s.kinds && s.overall === 'unknown', 'unknown for days: shown, no incident, no message', s);
+  // an unexpected cancellation is told after the second check, like every internal problem
+  ops = {}; const cut = world(run('cancelled', -1, -0.5), good); ok(!step(0, cut).kinds && step(6, cut).kinds === 'new' && !step(12, cut).kinds, 'cancelled and never replaced: one alert');
+  // a security alarm is untouched by all this: open, acknowledged, cleared; a page test result says nothing about it
+  const leak = healthy(); leak.secrets = { files: 7, unreadable: [], findings: [{ kind: 'GitHub token', file: 'a.js', marks: ['m'] }] };
+  const alarm = (p, o, h, ack) => { const now = H(h), r = O.evaluate(later(p, h), null, now); for (const c of r.checks) if (c.alarm) c.marks = c.items; const l = O.lifecycle(r, o, now, { newId: () => 'abcdef01', ack }); return { l, r, o: JSON.parse(JSON.stringify({ incidents: l.incidents, resolved: l.resolved })) }; };
+  const clean = healthy(); clean.secrets = { files: 7, unreadable: [], findings: [] };
+  let q = alarm(leak, {}, 0); q = alarm(none, q.o, 6); ok(q.l.incidents['secret-scan'] && !q.l.incidents['secret-scan'].alarm.clearedAt && q.r.overall === 'maintenance', 'security alarm with unknown page tests: stays open');
+  q = alarm(clean, q.o, 24); ok(q.l.incidents['secret-scan'].alarm.clearedAt && !q.l.recover.length, 'passed again: still waits for the owner'); q = alarm(none, q.o, 25, 'abcdef01'); ok(!q.l.incidents['secret-scan'] && q.l.recover.length === 1 && q.r.overall === 'unknown', 'closed by the acknowledgment, and by nothing else');
 }
 
 console.log('incident lifecycle, dedupe, cooldown, recovery notices');
@@ -468,7 +554,7 @@ console.log('sync self-healing');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsrun-')), data = path.join(tmp, 'ops-data'), idir = path.join(tmp, 'intel-data');
     fs.mkdirSync(path.join(idir, 'intel'), { recursive: true });
     const I = intel(); for (const [k, v] of Object.entries({ 'state.json': I.state, 'latest.json': I.latest, 'history.json': [], 'review.json': I.review, 'changes.json': { fresh: [{ h: '9', n: 'Brand New Gun', t: 'Scout Rifle', at: H(-1), st: 'curated' }], changes: [] } })) fs.writeFileSync(path.join(idir, 'intel', k), JSON.stringify(v));
-    let syncOk = H(-10); const hits = [], posts = [];
+    let syncOk = H(-10), pageRuns = [{ event: 'workflow_dispatch', status: 'completed', conclusion: 'success', run_attempt: 1, created_at: H(-3), updated_at: H(-2.9) }]; const hits = [], posts = [];
     const J = (o, s) => ({ status: s || 200, ok: (s || 200) < 300, json: async () => o, text: async () => JSON.stringify(o) });
     const fake = async (url, init) => {
       init = init || {}; hits.push([init.method || 'GET', url]);
@@ -481,7 +567,7 @@ console.log('sync self-healing');
       if (url.endsWith('/actions/workflows/roll-intelligence-sync.yml')) return J({ state: 'active' });
       if (url.includes('roll-intelligence-sync.yml/runs')) return J({ workflow_runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created_at: syncOk, updated_at: syncOk }] });
       if (url.includes('/dispatches')) return { status: 204, ok: true };
-      if (url.includes('tests.yml/runs')) return J({ workflow_runs: [] });
+      if (url.includes('tests.yml/runs')){ if (pageRuns === 'down') throw new Error('no route'); return J(pageRuns === 'odd' ? {} : { workflow_runs: pageRuns }, pageRuns === 'odd' ? 403 : 200); }
       if (url.endsWith('/commits/main')) return J({ sha: 'abcd1234ffff' });
       if (url.includes('/issues?labels=automation')) return J([]);
       if (/\/issues$/.test(url) && init.method === 'POST') return J({ number: 7 }, 201);
@@ -515,6 +601,19 @@ console.log('sync self-healing');
     await R.run({ firstRun: true, data: d2, intel: idir, env, fetch: fake, log, now: H(6), mode: 'health', notify: false });
     const s2 = JSON.parse(fs.readFileSync(path.join(d2, 'ops', 'state.json'), 'utf8'));
     ok(s2.incidents['actions-sync'] && !s2.incidents['actions-sync'].notifiedAt, 'notifications off: nothing recorded as sent');
+    // page tests through the whole runner, with GitHub's own field names: files, Discord and the issue
+    {
+      const d5 = path.join(tmp, 'ops5'), G = (id, conclusion, from, to, event) => ({ id, event: event || 'workflow_dispatch', status: conclusion ? 'completed' : 'in_progress', conclusion, run_attempt: 1, created_at: H(from), updated_at: H(to) }), F = G(1, 'failure', -2, -1.9), was = posts.length;
+      const look = async (h, runs) => { syncOk = H(h - 1); pageRuns = runs; await R.run({ firstRun: true, data: d5, intel: idir, env, fetch: fake, log, now: H(h), mode: 'health' }); const j = f => JSON.parse(fs.readFileSync(path.join(d5, 'ops', f), 'utf8')), d = j('status.json'); return { c: d.components.find(c => c.id === 'regression'), overall: d.overall, pt: d.regression.pageTests.conclusion, x: j('state.json').incidents.regression }; };
+      const told = () => posts.slice(was).filter(p => p[0] === 'health').map(p => p[1].embeds.map(e => e.title).join()).join('|');
+      let v = await look(0, [F]); ok(v.x && v.pt === 'failure' && v.overall === 'maintenance' && !told(), 'runner: failed page tests open an incident', v);
+      v = await look(6, [G(2, null, 5.9, 5.9), F]); ok(v.x && v.pt === 'failure' && told() === 'Regression tests', 'runner: a newer run in progress does not close it, told once', told());
+      for (const bad of ['down', 'odd', []]){ v = await look(7, bad); ok(v.x && v.pt === 'unknown' && v.c.status === 'maintenance' && told() === 'Regression tests', 'runner: no usable answer (' + (bad.length ? bad : 'empty') + '): stays open, no recovery', v); }
+      v = await look(8, [G(9, 'success', 7.5, 7.6, 'pull_request'), F]); ok(v.x && v.pt === 'failure', 'runner: a pull request from a branch called main does not count', v);
+      v = await look(8.5, [Object.assign(G(1, null, -2, 8.4), { run_attempt: 2 }), G(0, 'success', -5, -4.9)]); ok(v.x && v.pt === 'unknown' && v.c.status === 'maintenance' && told() === 'Regression tests', 'runner: the failed run is being repeated (run_attempt): stays open', v);
+      v = await look(9, [G(2, 'success', 8, 8.1), F]); ok(!v.x && v.overall === 'operational' && v.pt === 'success' && told() === 'Regression tests|Recovered: Regression tests', 'runner: the next good run closes it, one recovery', [told(), v]);
+      v = await look(10, 'down'); ok(!v.x && v.c.status === 'unknown' && v.c.label === 'Unknown' && v.overall === 'unknown' && v.pt === 'unknown', 'runner: then no answer: published as Unknown, not Operational', v);
+    }
     // a bad webhook secret is refused without a request
     ok(!(await R.discord(fake, 'https://evil.example/hook', {})).ok, 'webhook URL must be a Discord webhook');
     ok(R.nextSlot('17 */6 * * *', '2026-11-29T20:45:00Z') === '2026-11-30T00:17:00.000Z', 'next sync slot');
