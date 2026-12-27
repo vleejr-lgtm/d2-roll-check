@@ -1189,7 +1189,7 @@ function render(){
   document.title = 'D2 Command Center · ' + (opt ? 'Armor Optimizer' : 'Loadouts');
   if (opt){ renderOptimizer(); $('loGate').classList.add('hidden'); return; }
   const ok = auth.valid();
-  const gate = !ok ? (auth.get() && auth.get().token ? 'Your Bungie sign-in expired. Sign in again to see your gear, in-game loadouts and saved builds.' : 'Sign in to see your equipped gear, in-game loadouts and your saved builds. Builds are private and stay in this browser.')
+  const gate = !ok ? (auth.get() && auth.get().token ? 'Your Bungie sign-in expired. Sign in again to see your gear, in-game loadouts and saved builds.' : 'Sign in to see your equipped gear, in-game loadouts and your saved builds. Builds are private and stay in this browser' + (window.D2RC_CLOUD ? ' unless you turn on cloud sync.' : '.'))
     : !state.snap && state.scanErr ? 'Could not read your characters: ' + state.scanErr : !state.snap ? 'Reading your characters...' : '';
   $('loGate').classList.toggle('hidden', !gate); $('loGateText').innerHTML = gate ? '<b>' + esc(gate) + '</b>' : '';
   $('loGateBtn').textContent = !ok ? 'Sign in with Bungie' : 'Try again'; $('loGateBtn').classList.toggle('hidden', ok && !state.scanErr);
