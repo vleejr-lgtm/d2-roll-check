@@ -396,6 +396,7 @@
     if (M.searchesOn(owner)) adapters.search = root.CloudAdapters.searches(args);
     engineOwner = owner; M.kv = kv;
     M.engine = root.CloudSync.createSync({ owner, api, kv, adapters,
+      onProgress: left => { if (M.sync && M.sync.status === 'syncing' && engineOwner === owner){ M.sync = Object.assign({}, M.sync, { pending: left }); emit(); } },
       alive: () => get('acctOwner') === owner && !!(M.session && M.session.signedIn && M.session.owner === owner) });
     // 05L: reading the saved sync state waits on the browser's storage; if that never answers the footer says so and the page goes on
     const eng = M.engine, real = eng.status().catch(e => ({ status: 'unavailable', error: 'storage', enabled: false, conflicts: [], localOnly: [], removed: [] }));   // unreadable is not "off": nothing offers to turn sync on
@@ -447,7 +448,7 @@
   let retry = 0, tries = 0;
   function later(){
     clearTimeout(retry); const y = M.sync;
-    if (!y || !y.enabled || y.wait || !['pending', 'offline', 'busy'].includes(y.status)){ tries = 0; return; }
+    if (!y || !y.enabled || y.wait || !(['pending', 'offline', 'busy'].includes(y.status) || (y.status === 'conflict' && y.pending))){ tries = 0; return; }
     retry = setTimeout(() => schedule(0), tms(Math.min(600e3, 65e3 * 2 ** tries++)));
   }
   M.later = later;   // also for a run that was not started here (turning sync on)

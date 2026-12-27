@@ -31,7 +31,7 @@ async function device(bnet, data, o = {}){
   const adapter = kind => ({ newId: () => String(9e14 + Math.floor(Math.random() * 1e12)), gone: async id => !data[kind].has(id), list: async () => [...data[kind]].map(([id, body]) => ({ id, body, rev: 1 })),
     get: async id => data[kind].has(id) ? { id, body: data[kind].get(id), rev: 1 } : null, put: async (id, b) => void data[kind].set(id, b), remove: async id => void data[kind].delete(id), content: b => b,
     copy: async (id, n) => { data[kind].set(n, data[kind].get(id)); return n; } });
-  D.engine = () => CS.createSync({ owner: br.owner, api: API.createApi({ fetch: send }), kv, now: () => W.now() + (D.skew || 0), lock: null, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 5))), alive: () => D.live, adapters: { tag: adapter('tag'), note: adapter('note') } });
+  D.engine = () => CS.createSync({ owner: br.owner, api: API.createApi({ fetch: send }), kv, now: () => W.now() + (D.skew || 0), lock: null, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 5))), alive: () => D.live, onProgress: n => { (D.left = D.left || []).push(n); if (D.badScreen) throw new Error('screen'); }, adapters: { tag: adapter('tag'), note: adapter('note') } });
   D.sync = D.engine(); D.run = () => D.sync.sync();
   D.start = async () => { const p = await D.sync.preview(); return D.sync.enable({ upload: p.upload.map(x => x.key) }); };
   D.cloud = async () => (await W.db.prepare('SELECT kind, id, body FROM records WHERE owner = ?1 AND deleted = 0').bind(br.owner).all()).results;
@@ -56,6 +56,9 @@ console.log('1. told to wait at the first upload');
   D.data.tag.set(first(D.data.tag), { tags: ['junk'] }); D.data.note.delete(first(D.data.note)); D.net = null; W.advance(DAY);
   r = await D.run(); ok(r.status === 'synced' && !r.localOnly.length && !r.wait && same(await D.compare()), 'afterwards everything is there once, with the edit and the removal made meanwhile', [brief(r), await D.compare()]);
   ok(r.lastSync !== null && (await D.sync.status()).status === 'synced', 'and only now it says so');
+}
+{
+  const D = await device(fresh(), records(60)); D.badScreen = true; const r = await D.start(); ok(D.left.join() === '35,10,0' && r.status === 'synced', 'says after every part how many are left, and an error on the screen does not stop the upload', D.left);
 }
 console.log('2. told to wait in the middle');
 {
