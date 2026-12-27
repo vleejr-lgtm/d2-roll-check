@@ -77,6 +77,21 @@ console.log('unreadable tracked file (unexpected I/O failure, not a documented e
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+console.log('marks');
+{
+  // marks tell one secret from another of the same kind in the same file
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'secretscan-marks-')), git = (...a) => cp.execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
+  git('init', '-q');
+  const put = (f, t) => { fs.writeFileSync(path.join(dir, f), t); git('add', '-A'); const r = scan(dir); return r.findings.find(x => x.file === f).marks; };
+  const key = b => '-----BEGIN ' + 'PRIVATE KEY-----\n' + b + '\n-----END ' + 'PRIVATE KEY-----\n';
+  const one = put('k.txt', key('AAAA')), two = put('k.txt', key('BBBB')), both = put('k.txt', key('AAAA') + key('BBBB'));
+  ok(one.length === 1 && one[0] !== two[0] && both.includes(one[0]) && both.includes(two[0]), 'two private keys have different marks although their first line is the same');
+  ok(put('.env', 'A=1')[0] !== put('.env', 'A=2')[0], 'a file that must not be committed: its mark follows its content');
+  const tok = n => 'gh' + 'p_' + String(n).padStart(40, 'x') + '\n', many = n => Array.from({ length: n }, (_, i) => tok(i)).join('');
+  const m60 = put('t.txt', many(60)), m61 = put('t.txt', many(61)); ok(m60.length === 50 && m61.some(m => !m60.includes(m)), 'more than 50 in one file: another one still changes the marks');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 console.log('synthetic finding (value must never be printed)');
 {
   const dir = tmpRepo();
@@ -91,6 +106,10 @@ console.log('synthetic finding (value must never be printed)');
   try { out = cp.execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'ops', 'secretscan.js'), dir], { encoding: 'utf8' }); }
   catch (e) { out = e.stdout || ''; }
   ok(out.indexOf(token) === -1, 'the CLI output never prints the matched value either', out);
+  const cli = ci => { try { return cp.execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'ops', 'secretscan.js'), dir], { encoding: 'utf8', env: Object.assign({}, process.env, { GITHUB_ACTIONS: ci }) }); } catch (e) { return (e.status === 1 ? '' : 'exit ' + e.status) + (e.stdout || ''); } };
+  const local = cli(''), pub = cli('true');
+  ok(/GitHub token in config\/leaked\.txt/.test(local) && !local.includes(token) && !local.includes(r.findings[0].marks[0]), 'on a PC: kind and file, no value and no digest', local);
+  ok(/possible secret in 1 place/.test(pub) && !/leaked|GitHub token/.test(pub) && !pub.includes(token), 'in CI, whose logs are public: only how many', pub);
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

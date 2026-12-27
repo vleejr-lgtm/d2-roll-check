@@ -126,6 +126,8 @@ changes, inventory writes. When recovery fails, the last good data stays live an
   after 1.
 - **Dedupe and cooldown**: one incident per component; the same open incident is repeated at most once a day, at once
   if its severity rises. Alerts that fail to send are retried next run (never marked sent).
+- **Security alarms** (Owner checks, Secret scan) are the exception: they never close by themselves. Detected, acknowledged, cleared,
+  resolved; a return is a new occurrence (`operations-runbook.md`, Close a security alarm).
 - **Recovery notices**: one "Recovered" message per incident that had alerted, sent only when this run performed the
   check and it passed. A check that was skipped, could not run, or is missing from a run never resolves an incident
   (an aged out browser report, Bungie not answering, no review file, a daily check on a 6 hourly run).

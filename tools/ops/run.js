@@ -6,11 +6,15 @@
    dashboard reads.
 
    CLI: node tools/ops/run.js --data <ops-data checkout> --intel <intel-data checkout> [--mode health|integrity|weekly|diagnostics]
-        [--smoke <smoke.json>] [--no-notify] [--dry-run]
+        [--smoke <smoke.json>] [--no-notify] [--dry-run] [--first-run]
+        node tools/ops/run.js --stopped     only tells the private channel that a run stopped
+   The state of earlier runs must be readable: without it open incidents would be forgotten, so the run stops instead of starting
+   empty (--first-run, or a dry run, may start without one).
    Env: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID, BUNGIE_AUTOMATION_API_KEY (the
         monitor's own outbound probe key, separate from every key the site or the retired Pages build uses),
         PROD_KEY_PRESENT (boolean only, "is the production BUNGIE_API_KEY secret present" -- its value is never
         read by this job), BUNGIE_CLIENT_ID (presence only), DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES_WEBHOOK_URL (never printed),
+        ACK_ID (optional, the id of a security alarm the owner acknowledges; only counts from the owner's account on main),
         CLIENT_REPORT (optional, a sanitized browser report), GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
    Budget per run: 2 Bungie calls (+1 sign-in page, +1 through the site's own gateway), 9 plain requests to the site, 1 to GitHub's
    raw files, about 6 GitHub API calls; integrity adds the snapshot
@@ -43,6 +47,33 @@ async function req(F, url, init, o){
   }
   throw new Error(O.sanitize((last && (last.name === 'AbortError' ? 'timed out' : last.message)) || 'request failed', 120));
 }
+
+// the operations state of the last run. A file that is there but cannot be read, or a missing state, is never "no incidents"
+function readState(dir, mayStart, log){
+  // the history and the public status hold no open incident: a broken one starts again instead of stopping the monitor
+  const extra = (n, ok) => { try { const v = file(n); if (v === undefined || ok(v)) return v; } catch { /* below */ } (log || console.log)('the last ' + n + ' cannot be read: it starts again'); return undefined; };
+  const file = n => { const f = path.join(dir, n); if (!fs.existsSync(f)) return undefined; try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { throw new Error('unreadable'); } };
+  const plain = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  const history = extra('history.json', Array.isArray), status = extra('status.json', plain);
+  let ops, why = '';
+  try { ops = file('state.json'); if (ops === undefined) why = 'the last state.json is missing'; else if (!plain(ops) || ops.schema !== 1 || !plain(ops.incidents) || !Array.isArray(ops.resolved || [])) why = 'the last state.json does not have the expected shape'; }
+  catch { why = 'the last state.json cannot be read'; }
+  if (why){
+    if (!mayStart) throw new Error(why + ': stopped, nothing was changed');
+    (log || console.log)(why + ': starting without open incidents');
+    return { ops: { schema: 1, incidents: {}, resolved: [], recovery: [], recoveryAt: {}, notified: [], clan: {} }, history: history || [], status: status || null };
+  }
+  return { ops, history: history || [], status: status || null };
+}
+// an acknowledgment counts only from the repository owner, started by hand on main (a re-run keeps its first actor, so both are checked)
+const byOwner = env => env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITHUB_REF === 'refs/heads/main'
+  && !!env.GITHUB_REPOSITORY_OWNER && env.GITHUB_ACTOR === env.GITHUB_REPOSITORY_OWNER && env.GITHUB_TRIGGERING_ACTOR === env.GITHUB_REPOSITORY_OWNER;
+// without the webhook the owner was never told what is wrong, and two findings cannot be told apart: nothing to acknowledge yet
+const ackFrom = env => /^[0-9a-f]{8}$/.test(String(env.ACK_ID || '').trim()) && byOwner(env) && !!env.DISCORD_HEALTH_WEBHOOK_URL ? String(env.ACK_ID).trim() : '';
+/* What an alarm is about, as marks that may be stored in the public state: keyed with a value only this job has, so that nobody can
+   try out what they stand for. Without the webhook there is no such value: then only how many. A new webhook makes every open alarm a
+   new occurrence, which is the safe side. */
+const marksOf = (env, id, items) => env.DISCORD_HEALTH_WEBHOOK_URL ? items.map(i => crypto.createHmac('sha256', env.DISCORD_HEALTH_WEBHOOK_URL).update('ops-alarm|' + id + '|' + i).digest('hex').slice(0, 16)) : ['n' + items.length];
 
 /* ===================== probes ===================== */
 async function probeBungie(F, key){
@@ -204,8 +235,7 @@ async function run(opts){
   const o = Object.assign({ env: process.env, fetch: globalThis.fetch, mode: 'health', notify: true, dryRun: false, log: console.log, now: new Date().toISOString() }, opts);
   const { env, log, now } = o, F = o.fetch, mode = o.mode;
   const D = path.join(o.data, 'ops');
-  const ops = readJson(path.join(D, 'state.json'), { schema: 1, incidents: {}, resolved: [], recovery: [], recoveryAt: {}, notified: [], clan: {} });
-  const history = readJson(path.join(D, 'history.json'), []);
+  const { ops, history, status: lastStatus } = readState(D, o.firstRun || o.dryRun, log);
   const runUrl = (env.GITHUB_SERVER_URL || 'https://github.com') + '/' + (env.GITHUB_REPOSITORY || 'vleejr-lgtm/d2-roll-check') + '/actions/runs/' + (env.GITHUB_RUN_ID || '0');
 
   // a browser report passed in by hand (sanitized here again; anything unexpected is dropped)
@@ -230,7 +260,10 @@ async function run(opts){
     p.secrets = require('./secretscan.js').scan(ROOT);
   }
 
-  let result = O.carry(O.evaluate(p, null, now), readJson(path.join(D, 'status.json'), null));
+  ops.scanAt = ops.scanAt || now; p.scanAt = ops.scanAt;
+  if (p.secrets && !p.secrets.enumerationFailed && !(p.secrets.unreadable || []).length) ops.scanAt = now;
+  let result = O.carry(O.evaluate(p, null, now), lastStatus);
+  for (const c of result.checks) if (c.alarm) c.marks = marksOf(env, c.id, c.items || []);
   // safe automatic recovery, then the attempts are part of the incident
   const plan = all ? O.recoveryPlan(result, ops, now) : [];
   const done = await doRecovery(F, env, plan, o.dryRun || !env.GITHUB_TOKEN, log);
@@ -241,7 +274,9 @@ async function run(opts){
     const target = { 'enable-sync': 'actions-sync', 'dispatch-sync': result.checks.find(c => c.id === 'actions-sync' && c.status !== 'operational') ? 'actions-sync' : 'manifest' }[a.kind];
     const c = result.checks.find(x => x.id === target); if (c) c.recovery.push(a.what + (a.ok ? '' : ' (failed: ' + (a.note || 'unknown') + ')'));
   }
-  const life = O.lifecycle(result, ops, now);
+  const ack = ackFrom(env);
+  const life = O.lifecycle(result, ops, now, { ack, newId: () => crypto.randomBytes(4).toString('hex') });
+  if (env.ACK_ID) log(life.acked ? 'acknowledgment recorded' : 'acknowledgment ignored: no open alarm with this id, or not from the owner on main');
   ops.incidents = life.incidents; ops.resolved = life.resolved;
 
   // GitHub issues for persistent problems that need a person or a code change
@@ -254,7 +289,7 @@ async function run(opts){
     for (const msg of O.discordHealth(items, runUrl)){ const r = await discord(F, env.DISCORD_HEALTH_WEBHOOK_URL, msg, o.dryRun); if (r.ok) sent.health += msg.embeds.length; else sent.skipped = 'health: ' + r.why; }
   }
   // an alert that did not go out is not marked as sent: the next run tries again
-  if (!o.notify || sent.skipped.startsWith('health')) for (const n of life.notify){ n.incident.notifiedAt = n.prevAt || ''; n.incident.notifiedSev = n.prevSev || ''; }
+  if (!o.notify || sent.skipped.startsWith('health')) for (const n of life.notify){ n.incident.notifiedAt = n.prevAt || ''; n.incident.notifiedSev = n.prevSev || ''; if (n.incident.alarm){ n.incident.alarm.told = n.prevTold; n.incident.alarm.detail = n.prevDetail; } }
   if (o.notify && intel && intel.changes && mode !== 'report'){
     const cu = O.clanUpdate(intel.changes, ops.clan, now);
     if (cu.post){ const r = await discord(F, env.DISCORD_UPDATES_WEBHOOK_URL, cu.post, o.dryRun); if (r.ok){ ops.clan = cu.clan; sent.clan++; } else sent.skipped += ' updates: ' + r.why; }
@@ -292,11 +327,19 @@ async function run(opts){
   return { result, life, doc, sent, done };
 }
 
-if (require.main === module){
+// a run that stopped cannot tell anybody through its own state: one fixed sentence to the private channel, no details
+async function tellStopped(env, F){
+  const runUrl = (env.GITHUB_SERVER_URL || 'https://github.com') + '/' + (env.GITHUB_REPOSITORY || O.REPO) + '/actions/runs/' + (env.GITHUB_RUN_ID || '0');
+  return discord(F, env.DISCORD_HEALTH_WEBHOOK_URL, { content: 'The operations monitor stopped before it finished. What it found is not saved: the next run starts from the state before it, so a message can come twice, an alarm then with another id. [Run](' + runUrl + ')', allowed_mentions: { parse: [] } });
+}
+
+if (require.main === module && process.argv.includes('--stopped')){
+  tellStopped(process.env, globalThis.fetch).then(r => { console.log(r.ok ? 'told the private channel' : 'could not tell the private channel: ' + r.why); process.exit(r.ok ? 0 : 1); });
+} else if (require.main === module){
   const a = process.argv.slice(2), arg = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : ''; };
   const mode = arg('--mode') || 'health';
   if (!/^(health|integrity|weekly|diagnostics|report)$/.test(mode)){ console.error('unknown mode ' + mode); process.exit(2); }
-  run({ data: arg('--data') || path.join(ROOT, 'ops-data'), intel: arg('--intel') || path.join(ROOT, 'intel-data'), mode, smoke: arg('--smoke') || '', notify: !a.includes('--no-notify'), dryRun: a.includes('--dry-run') })
+  run({ data: arg('--data') || path.join(ROOT, 'ops-data'), intel: arg('--intel') || path.join(ROOT, 'intel-data'), mode, smoke: arg('--smoke') || '', notify: !a.includes('--no-notify'), dryRun: a.includes('--dry-run'), firstRun: a.includes('--first-run') && byOwner(process.env) })
     .then(r => {
       const sum = '### Operations: ' + r.result.label + ' (' + mode + ')\n\n| Component | Status | Summary |\n|---|---|---|\n' +
         r.result.checks.map(c => '| ' + c.name + ' | ' + c.label + ' | ' + O.sanitize(c.summary, 200).replace(/\|/g, '/') + ' |').join('\n') + '\n';
@@ -306,4 +349,4 @@ if (require.main === module){
     })
     .catch(e => { console.error('ops run failed: ' + O.sanitize(e && e.stack || e, 2000)); process.exit(1); });
 }
-module.exports = { run, probeBungie, probeSite, checkDataset, nextSlot, discord, gh, doRecovery, HOOK_RE };
+module.exports = { run, readState, ackFrom, tellStopped, probeBungie, probeSite, checkDataset, nextSlot, discord, gh, doRecovery, HOOK_RE };

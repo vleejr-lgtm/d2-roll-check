@@ -43,6 +43,22 @@ const healthy = (off) => { const H2 = h => H(h + (off || 0)); return {
   config: { BUNGIE_API_KEY: true, BUNGIE_CLIENT_ID: true, DISCORD_HEALTH: true, DISCORD_UPDATES: true }
 }; };
 
+console.log('the workflow: the state is read or the run stops, and saved only over what was read');
+{
+  const y = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ops-monitor.yml'), 'utf8').replace(/\r\n/g, '\n'), prod = y.slice(y.indexOf('\n  monitor:\n'));
+  ok(/rc=0; git ls-remote[^\n]*\|\| rc=\$\?/.test(prod) && /"\$rc" == 2 && "\$FIRST_RUN" == "true"/.test(prod) && /could not be read[^\n]*exit 1/.test(prod), 'only a missing branch with first_run may start without a state');
+  ok(!/push[^\n]*--force /.test(prod) && /--force-with-lease="refs\/heads\/ops-data:\$base"/.test(prod), 'saved with a lease on the commit that was read');
+  ok(/\(failure\(\) \|\| cancelled\(\)\) && steps\.mode\.outputs\.notify == 'true'/.test(prod) && /-z "\$ACK_ID"/.test(prod) && /group: ops-monitor\$\{\{ github\.event_name == 'pull_request'/.test(y) && /run\.js --stopped/.test(prod), 'a stopped run is told');
+  ok(!/run:[^\n]*\$\{\{ inputs\./.test(prod) && /ACK_ID: \$\{\{ inputs\.ack \}\}/.test(prod) && !/ACK_ID/.test(y.slice(0, y.indexOf('\n  monitor:\n'))), 'inputs reach the script only as environment values, and not in pull request runs');
+  // the push itself, against a local repository
+  const cp = require('child_process'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opslease-')), git = (d, ...a) => cp.spawnSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a], { encoding: 'utf8' });
+  const bare = path.join(tmp, 'r.git'); cp.spawnSync('git', ['init', '-q', '--bare', bare]);
+  const save = (text, base) => { const d = fs.mkdtempSync(path.join(tmp, 'p-')); git(d, 'init', '-q', '-b', 'ops-data'); fs.writeFileSync(path.join(d, 'f'), text); git(d, 'add', '-A'); git(d, 'commit', '-q', '-m', text); return git(d, 'push', '-q', '--force-with-lease=refs/heads/ops-data:' + base, bare, 'HEAD:refs/heads/ops-data').status; };
+  const head = () => git(bare, 'rev-parse', 'refs/heads/ops-data').stdout.trim();
+  ok(save('one', '') === 0, 'first run: creates the branch'); const one = head(); ok(save('two', '') !== 0 && head() === one, 'a second first run cannot replace it');
+  ok(save('three', one) === 0, 'saved over the state that was read'); const three = head(); ok(save('four', one) !== 0 && head() === three, 'not over one that changed meanwhile');
+}
+
 console.log('health classification');
 {
   const r = O.evaluate(healthy(), null, T0);
@@ -94,8 +110,9 @@ console.log('health classification');
   c.config.BUNGIE_CLIENT_ID = true; c.config.DISCORD_HEALTH = false;
   ok(by(O.evaluate(c, null, T0), 'config').status === 'degraded', 'missing webhook secret: Degraded only');
   c.config.DISCORD_HEALTH = true; c.secrets = { findings: [{ file: 'x.js', kind: 'GitHub token' }] };
-  const cs = by(O.evaluate(c, null, T0), 'config');
-  ok(cs.status === 'maintenance' && cs.labels.includes('security') && O.severityOf(cs) === 'critical', 'committed secret: critical security incident');
+  const cs = by(O.evaluate(c, null, T0), 'secret-scan');
+  ok(cs.status === 'maintenance' && O.severityOf(cs) === 'critical' && cs.alarm && !cs.needsIssue && /GitHub token in x\.js/.test(cs.priv.summary) && !/x\.js|GitHub token/.test(cs.summary + cs.cause + cs.action), 'committed secret: a critical alarm, kind and file only for the private channel, no public issue', cs);
+  ok(by(O.evaluate(c, null, T0), 'config').status === 'operational', 'and it is no longer mixed with the configuration check');
   // sources from the sync state
   const s = healthy(); Object.assign(s.intel.state.sources.voltron, { status: 'rejected', note: 'lines fell from 290000 to 10', usingLastGood: true });
   ok(by(O.evaluate(s, null, T0), 'source:voltron').status === 'degraded', 'rejected download with last good copy: Degraded');
@@ -148,9 +165,12 @@ console.log('the live production Worker: public site, private admin console');
   for (const [what, c] of [['one address unanswered', { '/admin': no }], ['none answered while the site does', every], ['a rate limit', { '/admin': { ok: false, open: false, status: 429, detail: 'HTTP 429' } }]]){
     const r = ev(c), x = by(r, 'owner-check'), one = O.lifecycle(r, {}, T0), two = O.lifecycle(r, { incidents: one.incidents }, H(6));
     ok(x.status === 'degraded' && O.severityOf(x) === 'warning' && !one.notify.length && two.notify.length === 1 && /nothing shows that the console is open/.test(x.priv.cause), what + ': not called open, told on the second observation', x); }
+  for (const [what, r] of [['503', { status: 503, detail: 'HTTP 503' }], ['no answer', { status: 0, detail: 'timed out' }], ['another file', { status: 200, detail: 'not the production Worker configuration' }]]){
+    const no1 = { config: Object.assign({ ok: false, keyExposed: false }, r) }; ok(at('owner-check', no1).status === 'degraded', 'configuration ' + what + ': not passed');
+    const f = O.lifecycle(ev({ config: { ok: false, keyExposed: true } }), {}, T0), id = f.incidents['owner-check'].alarm.id, x = O.lifecycle(ev(no1), { incidents: f.incidents }, H(6), { ack: id }).incidents['owner-check']; ok(x && !x.alarm.clearedAt && x.status === 'maintenance', 'and it never closes a key alarm that was acknowledged', x); }
   { const first = O.lifecycle(ev({ '/admin': { ok: false, open: true, status: 200 } }), {}, T0), later = O.lifecycle(ev({ '/admin': no }), { incidents: first.incidents }, H(25)), x = later.incidents['owner-check'];
     ok(x.severity === 'critical' && x.status === 'maintenance' && later.notify.some(n => /Still open/.test(n.check.priv.summary)) && !LEAK.test(JSON.stringify(x)), 'a check that could not be completed never plays down an open finding', x);
-    ok(!O.lifecycle(ev({}), { incidents: later.incidents }, H(31)).incidents['owner-check'], 'only a passed check closes it'); }
+    ok(O.lifecycle(ev({}), { incidents: later.incidents }, H(31)).incidents['owner-check'].alarm.clearedAt === H(31), 'a passed check alone does not close it: it waits for the acknowledgment'); }
   const all = at('owner-check', Object.assign({ page: { ok: false, status: 0 } }, every)); ok(all.skipped === true && /^Not checked/.test(all.summary), 'the whole site unanswered: not checked, so an open incident is never closed by it', all);
   ok(!O.lifecycle(ev({}), { incidents: { 'actions-pages': { id: 'actions-pages', component: 'x', count: 9 } } }, T0).incidents['actions-pages'], 'an incident of a removed check does not stay open for ever');
 
@@ -381,6 +401,60 @@ console.log('sync self-healing');
     ok(calls.length >= 2 && calls[0]['If-None-Match'] === 'E1' && !calls[1]['If-None-Match'] && fs.readFileSync(path.join(cache, 'src', 'l.txt'), 'utf8') === good, 'corrupted cached copy after a 304: downloaded again and replaced', { calls, r });
   }
 
+  console.log('security alarms: detected, acknowledged, cleared, resolved, detected again');
+  {
+    let n = 0; const ids = () => ('0000000' + (++n)).slice(-8);
+    const scan = (...f) => { const p = healthy(); p.secrets = { files: 700, unreadable: [], findings: f.map(([kind, file, m]) => ({ kind, file, marks: [m || 'm'] })) }; return p; };
+    const step = (p, ops, now, ack) => { const r = O.evaluate(p, null, now); for (const c of r.checks) if (c.alarm) c.marks = c.items; const l = O.lifecycle(r, ops, now, { newId: ids, ack }); const mine = l => l.filter(q => q.incident.id === 'secret-scan'); return Object.assign(l, { notify: mine(l.notify), recover: mine(l.recover), r, x: l.incidents['secret-scan'], ops: { incidents: JSON.parse(JSON.stringify(l.incidents)), resolved: JSON.parse(JSON.stringify(l.resolved)) } }); };
+    const A = ['GitHub token', 'a.js', '1'], B = ['GitHub token', 'b.js', '2'], notRun = healthy;
+    let s = step(scan(A), {}, H(0)); const first = s.x.alarm.id;
+    ok(s.notify.length === 1 && s.notify[0].kind === 'new' && O.alarmState(s.x.alarm) === 'detected' && s.r.overall === 'maintenance', 'detected: told at once', s.notify.length);
+    s = step(notRun(), s.ops, H(6)); ok(s.x && !s.x.alarm.clearedAt && !s.recover.length, 'a health run that does not scan leaves it open (it used to close it)', s.x);
+    s = step(scan(), s.ops, H(16)); ok(s.x && O.alarmState(s.x.alarm) === 'cleared' && !s.recover.length && s.notify.length === 1 && s.notify[0].kind === 'cleared' && by(s.r, 'secret-scan').status === 'degraded' && s.r.overall === 'degraded', 'a clean scan alone does not close it, and it is not shown as healthy', s.x);
+    const clearedOps = s.ops;
+    ok(!step(notRun(), s.ops, H(22)).notify.length && step(notRun(), s.ops, H(41)).notify[0].kind === 'cleared', 'waiting for the owner: repeated once a day, not every run');
+    for (const wrong of ['ffffffff', '', 'secret-scan']) ok(step(notRun(), clearedOps, H(23), wrong).x, 'an acknowledgment with another id closes nothing: ' + JSON.stringify(wrong));
+    s = step(notRun(), clearedOps, H(23), first); ok(!s.x && s.acked === 'secret-scan' && s.recover.length === 1 && s.resolved[0].alarm.log.map(l => l.what).join() === 'detected,cleared,acknowledged,resolved', 'cleared and acknowledged: resolved, with its history', s.resolved[0]);
+    const done = s.ops; s = step(scan(A), done, H(40)); ok(s.x.alarm.no === 2 && s.x.alarm.id !== first && s.notify[0].kind === 'again' && s.x.alarm.log[0].what === 'detected again', 'the same thing later: a new occurrence with a new id', s.x.alarm);
+    ok(step(scan(), s.ops, H(41), first).x, 'the old id does not acknowledge the new occurrence');
+    s = step(scan(A), clearedOps, H(30)); ok(s.x.alarm.no === 2 && s.x.alarm.id !== first && s.notify[0].kind === 'again' && O.alarmState(s.x.alarm) === 'detected' && step(scan(), s.ops, H(31), first).x, 'the same thing back after it had passed, before any acknowledgment: a new occurrence, the first id no longer counts', s.x.alarm);
+    // acknowledged first, fixed later
+    s = step(scan(A), {}, H(0)); const id1 = s.x.alarm.id; s = step(scan(A), s.ops, H(1), id1); ok(s.x && O.alarmState(s.x.alarm) === 'acknowledged' && s.x.severity === 'critical', 'an acknowledgment alone closes nothing', s.x);
+    const acked = s.ops; ok(!step(scan(), acked, H(24)).x, 'then the clean scan closes it');
+    s = step(scan(A, B), acked, H(24)); ok(s.x.alarm.id !== id1 && !s.x.alarm.ackedAt && s.notify.length === 1 && s.notify[0].kind === 'again', 'something new while the first one is acknowledged: told again, needs its own acknowledgment', s.x.alarm);
+    s = step(scan(['GitHub token', 'a.js', '9']), acked, H(24)); ok(!s.x.alarm.ackedAt, 'also another secret of the same kind in the same file');
+    s = step(scan(B), step(scan(A, B), {}, H(0)).ops, H(1)); ok(s.x.alarm.no === 1, 'one of two removed: still the same occurrence'); s = step(scan(A, B), s.ops, H(2)); ok(s.x.alarm.no === 2, 'and back again: a new one');
+    // the check cannot say anything
+    const broken = healthy(); broken.secrets = { findings: [], unreadable: [{ file: 'x' }], files: 3 };
+    s = step(broken, acked, H(24)); ok(s.x && !s.x.alarm.clearedAt && s.x.status === 'maintenance', 'an incomplete scan never clears an alarm', s.x);
+    ok(step(broken, step(scan(A), {}, H(0)).ops, H(25)).notify.length === 1, 'and the daily reminder goes on');
+    const inc = by(O.evaluate(broken, null, T0), 'secret-scan'); ok(inc.status === 'degraded' && /not counted as clean/.test(inc.summary), 'an incomplete scan is not clean without an alarm either');
+    broken.secrets = { findings: [], unreadable: [], files: 0, enumerationFailed: true }; ok(by(O.evaluate(broken, null, T0), 'secret-scan').status === 'degraded', 'nor one that could not list the files');
+    const old = healthy(); old.scanAt = H(-37); ok(by(O.evaluate(old, null, T0), 'secret-scan').status === 'stale', '37 hours without a complete scan: stale'); old.scanAt = H(-35); ok(by(O.evaluate(old, null, T0), 'secret-scan').skipped, 'no complete scan for 36 hours: stale, never healthy');
+    // the message: once a day although runs drift, also when the run does not scan, and until it really went out
+    s = step(scan(A), {}, H(0)); ok(step(scan(A), s.ops, H(23.5)).notify.length === 1 && step(notRun(), s.ops, H(23.5)).notify.length === 1 && !step(notRun(), s.ops, H(18)).notify.length, 'reminder after 23.5 hours, not after 18');
+    const lost = JSON.parse(JSON.stringify(s.ops)); Object.assign(lost.incidents['secret-scan'], { notifiedAt: '', notifiedSev: '' }); Object.assign(lost.incidents['secret-scan'].alarm, { told: '', detail: false });
+    s = step(notRun(), lost, H(6)); const text = n => JSON.stringify(O.discordHealth(n, 'https://run')); ok(s.notify.length === 1 && s.notify[0].kind === 'new' && /has not reached you/.test(text(s.notify)), 'not delivered: the next run tells it, also without a scan, and says that the details are missing');
+    ok(!step(notRun(), s.ops, H(12)).notify.length && /a\.js/.test(text(step(scan(A), s.ops, H(18)).notify)), 'then the next scan sends the details at once');
+    ok(/no longer shows it/.test(text(step(scan(), s.ops, H(18)).notify)), 'gone before the details went out: said so, before it can be acknowledged');
+    // an acknowledgment in a run that does not scan
+    s = step(notRun(), clearedOps, H(23), first); ok(by(s.r, 'secret-scan').status === 'operational' && /acknowledged by the owner/.test(by(s.r, 'secret-scan').summary), 'closed without a scan: no longer shown as waiting', by(s.r, 'secret-scan'));
+    s = step(broken, clearedOps, H(23), first); ok(s.x && !s.recover.length && !s.notify.length && /closes with the next completed check/.test(s.x.summary), 'not closed by a run whose scan was incomplete, and the owner is not asked again', s.x); ok(!step(scan(), s.ops, H(24)).x, 'closed by the next clean one');
+    // older incidents have no marks yet: the first scan adds them
+    s = step(notRun(), { incidents: { config: { id: 'config', component: 'x', status: 'maintenance', summary: 'Possible secret committed: x', count: 3 } } }, H(0)); s = step(scan(A), s.ops, H(1)); ok(s.x.alarm.no === 1 && step(scan(A, B), s.ops, H(2)).x.alarm.no === 2, 'an older incident is taken over once, not detected again');
+    // unit suites: no alarm, but only a run that performed them closes the incident
+    const bad = healthy(); bad.tests = { engine: false, intel: true }; const good = healthy(); good.tests = { engine: true, intel: true };
+    s = step(bad, {}, H(0)); ok(s.incidents['unit-suites'] && step(notRun(), s.ops, H(6)).incidents['unit-suites'] && !step(good, s.ops, H(24)).incidents['unit-suites'], 'failing unit suites: open until a run that performed them passes');
+    // history, and what is public
+    let many = { incidents: {}, resolved: [{ id: 'secret-scan', resolvedAt: H(0), alarm: { no: 3, log: [] } }, ...Array.from({ length: 80 }, (_, i) => ({ id: 'site', resolvedAt: H(i) }))] };
+    many = step(healthy(), many, H(90)); ok(many.resolved.filter(x => x.alarm).length === 1 && many.resolved.length === 51, 'many short incidents do not push an alarm out of the history'); ok(step(scan(A), many.ops, H(91)).x.alarm.no === 4, 'which still counts how often it came back');
+    s = step(scan(A), {}, H(0)); const pub = JSON.stringify(O.statusDoc(s.r, s, {}, {})); ok(!/a\.js|GitHub token/.test(pub) && !/marks/.test(pub) && pub.includes(s.x.alarm.id), 'the published status: state, times and id, not what or where', pub.match(/a\.js.{40}/));
+    ok(/a\.js/.test(JSON.stringify(O.discordHealth(s.notify, 'u'))) && JSON.stringify(O.discordHealth(s.notify, 'u')).includes('ack: ' + s.x.alarm.id), 'the private message: what, where and how to close it');
+    // incidents from before this version
+    const was = { incidents: { config: { id: 'config', component: 'Required configuration', status: 'maintenance', severity: 'critical', summary: 'Possible secret committed: x in y', count: 2, recovery: [], notifiedAt: H(-1) }, regression: { id: 'regression', status: 'maintenance', severity: 'error', summary: 'Unit suites failing on main: engine', count: 2, recovery: [] }, 'owner-check': { id: 'owner-check', status: 'maintenance', severity: 'critical', summary: 'A check needs the owner now', count: 1, recovery: [] } } };
+    s = step(notRun(), was, H(0)); ok(!s.incidents.config && !s.incidents.regression && s.incidents['unit-suites'] && s.x.alarm && s.incidents['owner-check'].alarm.clearedAt && !/ in y/.test(JSON.stringify(s.x)), 'open incidents of the older version move over and are not closed', Object.keys(s.incidents));
+  }
+
   console.log('runner with everything faked');
   {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsrun-')), data = path.join(tmp, 'ops-data'), idir = path.join(tmp, 'intel-data');
@@ -409,7 +483,7 @@ console.log('sync self-healing');
     const env = { GITHUB_TOKEN: 'ghs_faketoken0000', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k'.repeat(32), PROD_KEY_PRESENT: 'true', BUNGIE_CLIENT_ID: '1',
       DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/healthTOKEN', DISCORD_UPDATES_WEBHOOK_URL: 'https://discord.com/api/webhooks/222/updatesTOKEN' };
     const logs = []; const log = m => logs.push(m);
-    const go = (now, extra) => R.run(Object.assign({ data, intel: idir, env, fetch: fake, log, now, mode: 'health' }, extra));
+    const go = (now, extra) => R.run(Object.assign({ firstRun: true, data, intel: idir, env, fetch: fake, log, now, mode: 'health' }, extra));
     let r = await go(T0);
     ok(r.done.some(a => a.kind === 'dispatch-sync' && a.ok) && hits.some(([m, u]) => m === 'POST' && u.includes('roll-intelligence-sync.yml/dispatches')), 'missed sync: catch-up run started');
     ok(posts.filter(p => p[0] === 'health').length === 0, 'first observation: no alert');
@@ -429,8 +503,8 @@ console.log('sync self-healing');
     ok(!all.includes('healthTOKEN') && !all.includes('updatesTOKEN') && !all.includes('ghs_faketoken') && !all.includes('abcdefABCDEF123456') && !all.includes('k'.repeat(32)), 'no webhook, token, key or config value in posts, files or logs');
     // notify off (diagnostics): an incident is not marked as alerted, so a later run still alerts
     const d2 = path.join(tmp, 'ops2'); syncOk = H(-10);
-    await R.run({ data: d2, intel: idir, env, fetch: fake, log, now: T0, mode: 'health', notify: false });
-    await R.run({ data: d2, intel: idir, env, fetch: fake, log, now: H(6), mode: 'health', notify: false });
+    await R.run({ firstRun: true, data: d2, intel: idir, env, fetch: fake, log, now: T0, mode: 'health', notify: false });
+    await R.run({ firstRun: true, data: d2, intel: idir, env, fetch: fake, log, now: H(6), mode: 'health', notify: false });
     const s2 = JSON.parse(fs.readFileSync(path.join(d2, 'ops', 'state.json'), 'utf8'));
     ok(s2.incidents['actions-sync'] && !s2.incidents['actions-sync'].notifiedAt, 'notifications off: nothing recorded as sent');
     // a bad webhook secret is refused without a request
@@ -438,7 +512,7 @@ console.log('sync self-healing');
     ok(R.nextSlot('17 */6 * * *', '2026-11-29T20:45:00Z') === '2026-11-30T00:17:00.000Z', 'next sync slot');
     // a browser report through the runner
     const d3 = path.join(tmp, 'ops3'); syncOk = H(-1);
-    await R.run({ data: d3, intel: idir, env: Object.assign({}, env, { CLIENT_REPORT: JSON.stringify({ v: 1, at: H(-0.5), api: { 'action:InsertSocketPlugFree': { n: 4, thr: 1, p95: 1200 } }, perks: { runs: 4, applied: 3, failed: 1 } }) }), fetch: fake, log, now: T0, mode: 'report' });
+    await R.run({ firstRun: true, data: d3, intel: idir, env: Object.assign({}, env, { CLIENT_REPORT: JSON.stringify({ v: 1, at: H(-0.5), api: { 'action:InsertSocketPlugFree': { n: 4, thr: 1, p95: 1200 } }, perks: { runs: 4, applied: 3, failed: 1 } }) }), fetch: fake, log, now: T0, mode: 'report' });
     const s3 = JSON.parse(fs.readFileSync(path.join(d3, 'ops', 'status.json'), 'utf8'));
     ok(s3.client && s3.client.api['action:InsertSocketPlugFree'].n === 4 && s3.components.find(c => c.id === 'client').summary.includes('4 perk changes'), 'browser report stored and summarized');
   }
@@ -450,10 +524,41 @@ console.log('sync self-healing');
       const u = new URL(url); if (u.host === SITE_HOST && u.pathname === '/api/admin') return { status: 403, ok: false, headers: { get: () => null }, text: async () => '{"error":"access_required"}' };
       if (u.host === SITE_HOST || u.host === 'raw.githubusercontent.com') return worker(url, init);
       return { status: 200, ok: true, json: async () => ({ ErrorCode: 1, Response: { version: 'm-1' }, workflow_runs: [] }), text: async () => '{}' }; };
-    await R.run({ data: tmp, intel: path.join(tmp, 'none'), env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/x' }, fetch: fake, log: m => logs.push(m), now: T0 });
+    await R.run({ firstRun: true, data: tmp, intel: path.join(tmp, 'none'), env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/x' }, fetch: fake, log: m => logs.push(m), now: T0 });
     const files = fs.readdirSync(path.join(tmp, 'ops')).map(f => fs.readFileSync(path.join(tmp, 'ops', f), 'utf8')).join('\n');
     ok(posts.some(b => /\/api\/admin/.test(b)), 'the private Discord channel gets the address');
     ok(files.includes('owner-check') && !/\/api\/admin|Cloudflare Access/.test(files + logs.join('\n')) && !asked.some(([m, u]) => m === 'POST' && /\/issues$/.test(u)), 'status, state, history, log and issues do not', logs);
+  }
+
+  console.log('the runner: state, acknowledgment, public output');
+  {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opsack-')), posts = [], logs = []; let open = true, hook = true;
+    const fake = async (url, init) => { if (new URL(url).host === 'discord.com'){ posts.push(init.body); return { status: hook ? 200 : 500, ok: hook, json: async () => ({}) }; }
+      const u = new URL(url); if (open && u.host === SITE_HOST && u.pathname === '/api/admin') return { status: 403, ok: false, headers: { get: () => null }, text: async () => '{"error":"access_required"}' };
+      if (u.host === SITE_HOST || u.host === 'raw.githubusercontent.com') return worker(url, init);
+      return { status: 200, ok: true, json: async () => ({ ErrorCode: 1, Response: { version: 'm-1' }, workflow_runs: [] }), text: async () => '{}' }; };
+    const HOOK = 'https://discord.com/api/webhooks/111/x', owner = { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY_OWNER: 'me', GITHUB_ACTOR: 'me', GITHUB_TRIGGERING_ACTOR: 'me' };
+    const go = (now, env, more) => R.run(Object.assign({ data: tmp, intel: path.join(tmp, 'none'), env: Object.assign({ GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', DISCORD_HEALTH_WEBHOOK_URL: HOOK }, env), fetch: fake, log: m => logs.push(m), now }, more));
+    const read = f => fs.readFileSync(path.join(tmp, 'ops', f), 'utf8'), state = () => JSON.parse(read('state.json')), err = async f => { try { await f(); return ''; } catch (e){ return e.message; } };
+    ok(/missing/.test(await err(() => go(T0))) && !fs.existsSync(path.join(tmp, 'ops')) && !posts.length, 'no earlier state: stopped, nothing written or sent');
+    await go(T0, {}, { firstRun: true }); const id = state().incidents['owner-check'].alarm.id;
+    ok(/^[0-9a-f]{8}$/.test(id) && posts.some(b => b.includes('ack: ' + id)), 'the private message names the id');
+    for (const [what, e] of [['another person', { GITHUB_ACTOR: 'eve' }], ['a re-run by another person', { GITHUB_TRIGGERING_ACTOR: 'eve' }], ['another branch', { GITHUB_REF: 'refs/heads/x' }], ['a scheduled run', { GITHUB_EVENT_NAME: 'schedule' }], ['no known owner', { GITHUB_REPOSITORY_OWNER: '', GITHUB_ACTOR: '', GITHUB_TRIGGERING_ACTOR: '' }]]){ await go(H(1), Object.assign({ ACK_ID: id }, owner, e)); ok(!state().incidents['owner-check'].alarm.ackedAt, 'not acknowledged by ' + what); }
+    open = false; hook = false; await go(H(6)); ok(state().incidents['owner-check'].alarm.clearedAt && state().incidents['owner-check'].alarm.told !== 'cleared', 'a message that did not go out counts as not told'); hook = true; const before = posts.length; await go(H(7)); ok(posts.length === before + 1 && /Waiting for you/.test(posts[posts.length - 1]), 'and is sent by the next run');
+    await go(H(8), Object.assign({ ACK_ID: ' ' + id + ' ' }, owner)); ok(!state().incidents['owner-check'] && state().resolved[0].alarm.ackedAt === H(8) && /Closed: /.test(posts[posts.length - 1]), 'acknowledged by the owner after it passed: closed', state().resolved[0]);
+    open = true; await go(H(12), Object.assign({ ACK_ID: id }, owner)); ok(state().incidents['owner-check'].alarm.no === 2 && !state().incidents['owner-check'].alarm.ackedAt && logs.some(l => /acknowledgment ignored/.test(l)), 'the same request again does not cover a new occurrence');
+    const files = ['state.json', 'status.json', 'history.json'].map(read).join('\n') + logs.join('\n'); ok(!/\/api\/admin|Cloudflare Access|webhooks/.test(files), 'state, status, history and log do not say what is wrong');
+    ok(R.ackFrom(Object.assign({ ACK_ID: 'zzzzzzzz' }, owner)) === '' && R.ackFrom(Object.assign({ ACK_ID: '$(id)' }, owner)) === '', 'an id has eight hexadecimal characters, nothing else is passed on');
+    ok(R.ackFrom(Object.assign({ ACK_ID: id, DISCORD_HEALTH_WEBHOOK_URL: HOOK }, owner)) === id && R.ackFrom(Object.assign({ ACK_ID: id }, owner)) === '', 'without the private channel nothing can be acknowledged');
+    const good = read('state.json');
+    for (const [what, text] of [['cut off', good.slice(0, 200)], ['empty', ''], ['a list', '[]'], ['another shape', '{"schema":1}'], ['another version', good.replace('"schema": 1', '"schema": 9')]]){ fs.writeFileSync(path.join(tmp, 'ops', 'state.json'), text); const n = posts.length; ok(/cannot be read|expected shape/.test(await err(() => go(H(20)))) && read('state.json') === text && posts.length === n, 'state ' + what + ': stopped, untouched');
+      open = false; await go(H(20), {}, { firstRun: true }); ok(state().schema === 1 && !Object.values(state().incidents).some(x => x.alarm) && JSON.parse(read('history.json')).length > 1, 'and first_run repairs it, the history stays'); open = true; }
+    fs.writeFileSync(path.join(tmp, 'ops', 'state.json'), good); await go(H(20), {}, { firstRun: true }); ok(state().incidents['owner-check'].alarm.id === JSON.parse(good).incidents['owner-check'].alarm.id, 'first_run never replaces a state that can be read');
+    for (const f of ['history.json', 'status.json']){ fs.writeFileSync(path.join(tmp, 'ops', f), '{cut'); await go(H(21)); ok(JSON.parse(read(f)) && state().incidents['owner-check'], 'a broken ' + f + ' starts again and stops nothing'); }
+    fs.writeFileSync(path.join(tmp, 'ops', 'state.json'), '{cut'); ok(await err(() => go(H(22), {}, { dryRun: true, notify: false })) === '' && read('state.json') === '{cut', 'the dry run of a pull request goes on without it and writes nothing');
+    fs.unlinkSync(path.join(tmp, 'ops', 'state.json')); ok(/missing/.test(await err(() => go(H(20)))), 'state gone while the other files are there: stopped');
+    fs.rmSync(path.join(tmp, 'ops'), { recursive: true }); open = true; hook = false; await go(H(30), {}, { firstRun: true }); { const a = state().incidents['owner-check']; ok(!a.notifiedAt && !a.alarm.detail && !a.alarm.told, 'the first message did not go out: neither it nor its details count as sent', a); } hook = true;
+    const said = []; await R.tellStopped({ DISCORD_HEALTH_WEBHOOK_URL: HOOK, GITHUB_REPOSITORY: 'me/repo', GITHUB_RUN_ID: '5' }, async (u, i) => { said.push(i.body); return { status: 200, ok: true }; }); ok(said.length === 1 && /stopped before it finished/.test(said[0]) && /runs\/5/.test(said[0]), 'a stopped run tells the private channel');
   }
 
   console.log('the runner and hosting');
