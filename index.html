@@ -2620,9 +2620,10 @@ function homeSyncAttn(){
   const say = y.status === 'reset' ? ['Stopped', 'cloud data was reset: choose what to do in Settings']
     : !y.enabled ? null
     : y.status === 'reconnect' ? ['Sign in', 'sign in again so your changes can sync']
-    : n ? [String(n), (n === 1 ? 'one change differs' : 'changes differ') + ' between devices: choose in Settings'] : null;
+    : n ? [String(n), (n === 1 ? 'one change differs' : 'changes differ') + ' between devices: choose in Settings']
+    : y.status === 'partial' && y.kept ? [String(y.kept), (y.kept === 1 ? 'record' : 'records') + ' not synced or not confirmed: see Settings'] : null;
   if (!say) return;
-  box.insertAdjacentHTML('afterbegin', homeStat('Cloud Sync', say[0], say[1], 'gold', '#settings-general'));
+  box.insertAdjacentHTML('afterbegin', homeStat('Cloud Sync', say[0], say[1], 'gold', '#settings-cloud'));
   box.firstElementChild.setAttribute('data-syncattn', '');
 }
 if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { homeSyncAttn(); } catch {} });

@@ -263,4 +263,31 @@ console.log('6. only the signed-in player\'s own reads reconcile transaction car
   const res = await context.bungie('/Destiny2/3/Profile/100001/?components=102,201,205');
   ok(res && res.ok === 1, 'a failing reconciliation never fails the read', res);
 }
+console.log('sync runs: progress, an account switch in the middle, trying again by itself');
+{
+  const { context } = sandbox(), M = context.D2RC_CLOUD, made = [], timers = [];
+  context.localStorage.setItem('acctOwner', '100:100001'); context.idb = () => {}; context.Loadouts = { store: () => ({}) }; context.dispatchEvent = () => {}; context.console = { log(){}, warn(){}, error(){} };
+  const st = (status, o) => Object.assign({ enabled: true, status, pending: 0, conflicts: [], localOnly: [], removed: [], wait: null }, o);
+  const adapter = () => ({});
+  context.CloudAdapters = { ownership: adapter, tags: adapter, notes: adapter, settings: adapter, searches: adapter };
+  context.CloudSync = { idbKv: adapter, buildAdapter: adapter, createSync: o => { const e = { o, status: async () => st('synced', { enabled: false }), sync: () => new Promise(r => { e.finish = r; }) }; made.push(e); return e; } };
+  await M.ready(); await M.refresh();   // the first sign-in only reloads the page; the page after it starts the engine
+  for (let i = 0; i < 20 && !M.sync; i++) await new Promise(r => setTimeout(r, 5));
+  ok(made.length === 1 && M.engine === made[0], 'the engine of the signed in account', made.length);
+  context.setTimeout = (f, ms) => { timers.push(ms); return timers.length; }; context.clearTimeout = () => {};
+  let pages = 0, panel = 0; M.onChange(() => { pages++; }); M.onProgress(() => { panel++; });
+  M.sync = st('pending'); let run = M.run(); await new Promise(r => setImmediate(r)); pages = 0;
+  for (const n of [75, 50, 25]) made[0].o.onProgress(n);
+  ok(pages === 0 && panel === 3 && M.sync.pending === 25, 'progress reaches the panel that shows it and redraws no page', [pages, panel, M.sync.pending]);
+  // the account is switched while the run is out, and the new one asks for its own run
+  const other = { sync: async () => st('synced') }; M.engine = other; M.sync = st('pending', { mine: true }); await M.run(); timers.length = 0;
+  made[0].finish(st('conflict', { pending: 9 })); await run;
+  ok(M.sync.mine === true && M.sync.status === 'pending', 'a result of the account before is not shown for this one', M.sync);
+  ok(timers.includes(500), 'and the run this account asked for still comes', timers);
+  const retries = async s => { M.sync = s; timers.length = 0; M.later(); return timers.length === 1; };
+  ok(await retries(st('offline', { pending: 3, wait: { why: 'daily_sync_limit', until: Date.now() + 9e6 } })), 'offline tries again by itself, also with a limit running: receiving is allowed');
+  ok(await retries(st('offline', { pending: 3 })) && await retries(st('conflict', { pending: 3 })), 'so do offline without a limit and a conflict with changes left');
+  ok(!await retries(st('deferred', { pending: 3, wait: { why: 'daily_sync_limit', until: Date.now() + 9e6 } })) && !await retries(st('conflict')) && !await retries(st('synced')), 'a limit, a bare conflict and synced do not');
+}
+
 process.exit(done() ? 1 : 0);

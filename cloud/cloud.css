@@ -7,6 +7,17 @@
 .cl-panel .bar{display:flex; flex-wrap:wrap; gap:var(--s2)}
 .cl-panel .ilist li{display:flex; flex-direction:column; gap:var(--s1); align-items:flex-start; overflow-wrap:anywhere}
 .cl-panel .iscroll{max-width:100%; overflow-x:auto}
+.cl-panel .iwarn button{margin:var(--s1) 0 var(--s1)}
+/* the lines that change with the state keep their place, so the buttons under them do not jump */
+.cl-panel .cl-last{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+@media (max-width:640px){ .cl-panel .cl-lead{min-height:3em} }
+.cl-panel h4:focus{outline:none}
+.cl-panel input[type=checkbox]:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+/* what is only on this device: rows, not cards; a long text takes two lines at most */
+.cl-panel .cl-rows{gap:0; flex:1 0 100%}
+.cl-panel .cl-rows li{background:none; border:0; border-top:1px solid var(--line); border-radius:0; padding:var(--s2) 0; width:100%}
+.cl-panel .cl-rows li:first-child{border-top:0}
+.cl-what{min-height:1.5em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
 .cl-state{display:inline-block; padding:1px 8px; border-radius:var(--radius-xs); border:1px solid var(--line2); font-size:var(--fs-xs); font-weight:700; white-space:nowrap}
 .cl-state.cl-good{color:var(--v-keep, #3FB37F); border-color:currentColor}
 .cl-state.cl-warn{color:var(--v-review, #E0A23A); border-color:currentColor}
@@ -14,6 +25,7 @@
 .cl-state.cl-off{color:var(--dim)}
 .cl-menu{display:flex; align-items:center; justify-content:space-between; gap:var(--s2); padding:8px 10px; color:inherit; text-decoration:none}
 .cl-menu:hover, .cl-menu:focus-visible{background:var(--panel3)}
+.cl-menu .cl-state.cl-bad{color:color-mix(in srgb, var(--v-trash, #E5534B) 78%, #fff)}   /* readable on the lighter menu */
 .acct-btn.cl-attn{box-shadow:inset 0 -2px 0 var(--v-review, #E0A23A)}
 .cl-body{white-space:normal}
 .cl-body p{margin:0 0 var(--s2)}
@@ -21,4 +33,4 @@
 .cl-pick{border:1px solid var(--line); border-radius:var(--radius-sm); padding:var(--s2) var(--s3); max-height:220px; overflow:auto; margin:0 0 var(--s2)}
 .cl-body input[type=text]{display:block; margin-top:var(--s1); max-width:100%}
 .cl-panel button.danger{border-color:var(--v-trash, #E5534B)}
-@media (pointer:coarse){ .cl-panel button, .cl-dlg button{min-height:40px} .cl-body .setcheck{min-height:32px} }
+@media (pointer:coarse){ .cl-panel button, .cl-dlg button, .cl-panel .setcheck{min-height:40px} .cl-panel input[type=checkbox]{width:20px; height:20px} .cl-body .setcheck{min-height:32px} }

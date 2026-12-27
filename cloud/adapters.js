@@ -19,6 +19,8 @@
     const key = OWNED(o.owner);
     return {
       async ids(){ const r = await o.kv.get(key); return r && r.owner === o.owner ? new Set(r.ids) : new Set(); },
+      // false: this browser has not read all of the account's gear yet (an entry from an earlier version does not say, and counts as read)
+      async known(){ const r = await o.kv.get(key); return !!(r && r.owner === o.owner && r.whole !== false); },
       async note(profile){
         if (!profile) return false;
         const lists = [];
@@ -28,7 +30,7 @@
         const ids = lists.flatMap(l => (l || []).map(i => i.itemInstanceId)).filter(Boolean).map(String);
         if (!ids.length) return false;
         const whole = !!(vault && inv && eq);
-        await o.kv.update(key, cur => ({ owner: o.owner, at: Date.now(), ids: [...new Set([...(!whole && cur && cur.owner === o.owner ? cur.ids : []), ...ids])] }));
+        await o.kv.update(key, cur => ({ owner: o.owner, at: Date.now(), whole: whole || !!(cur && cur.owner === o.owner && cur.whole !== false), ids: [...new Set([...(!whole && cur && cur.owner === o.owner ? cur.ids : []), ...ids])] }));
         return true;
       }
     };
@@ -43,7 +45,8 @@
       content: o.content || (b => b),
       merge: o.merge,
       get,
-      list: async () => { const out = []; for (const id of await o.ids()){ const x = await get(id); if (stable(x.body) !== emptyText) out.push(x); } return out; },
+      // `all`: every body at once. Reading the whole map again for each of thousands of ids made one look take a second
+      list: async () => { const out = [], all = o.all ? await o.all() : null; for (const id of all ? all.keys() : await o.ids()){ const x = all ? { id, body: all.get(id), rev: stable(all.get(id)), absent: false } : await get(id); if (x.rev !== emptyText) out.push(x); } return out; },
       put: async (id, body, expectRev) => {
         const cur = await get(id);
         if (expectRev != null && cur.rev !== expectRev) throw new Error('That changed on this device while syncing');
@@ -59,20 +62,23 @@
     return natural({
       empty: o2.empty, content: o2.content, merge: o2.merge,
       ids: async () => { const mine = await o.ownership.ids(), m = map(); return Object.keys(m).filter(id => mine.has(id) && /^\d{1,20}$/.test(id)); },
+      all: async () => { const mine = await o.ownership.ids(), m = map(); return new Map(Object.keys(m).filter(id => mine.has(id) && /^\d{1,20}$/.test(id)).map(id => [id, o2.toBody(m[id])])); },
       read: async id => { const v = map()[id]; return v === undefined ? undefined : o2.toBody(v); },
       write: async (id, body) => { const m = map(); if (body === undefined) delete m[id]; else m[id] = o2.fromBody(body); o.storage.setItem(o2.key, JSON.stringify(m)); }
     });
   };
-  const gone = (a, o) => Object.assign(a, { gone: async id => (await o.ownership.ids()).has(id) && (await a.get(id)).absent });
+  const gone = (a, o, key) => Object.assign(a, { gone: async id => (await o.ownership.ids()).has(id) && (await a.get(id)).absent,
+    // ids written here that nobody can place yet, because this browser has not read the account's gear
+    unread: async () => { if (await o.ownership.known()) return []; try { return Object.keys(JSON.parse(o.storage.getItem(key) || '{}')).filter(id => /^\d{1,20}$/.test(id)); } catch { return []; } } });
 
   const tagList = v => (Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : []).map(t => String(t).slice(0, 40)).slice(0, 12);
   function tags(o){
     return gone(owned(o, { key: 'tags', empty: () => ({ tags: [] }), toBody: v => ({ tags: tagList(v) }), fromBody: b => tagList(b.tags),
-      merge: (a, b) => ({ tags: [...new Set([...a.tags, ...b.tags])].slice(0, 12) }) }), o);
+      merge: (a, b) => ({ tags: [...new Set([...a.tags, ...b.tags])].slice(0, 12) }) }), o, 'tags');
   }
   function notes(o){
     return gone(owned(o, { key: 'notes', empty: () => ({ note: '' }), toBody: v => ({ note: String(v || '').slice(0, 2000) }), fromBody: b => String(b.note || '').slice(0, 2000),
-      merge: (a, b) => ({ note: a.note === b.note ? a.note : [a.note, b.note].filter(Boolean).join('\n---\n').slice(0, 2000) }) }), o);
+      merge: (a, b) => ({ note: a.note === b.note ? a.note : [a.note, b.note].filter(Boolean).join('\n---\n').slice(0, 2000) }) }), o, 'notes');
   }
 
   /* Preferences of this account: rollPrefs (favourite, protect, your call, activities) and the optimizer settings.

@@ -396,6 +396,7 @@
     if (M.searchesOn(owner)) adapters.search = root.CloudAdapters.searches(args);
     engineOwner = owner; M.kv = kv;
     M.engine = root.CloudSync.createSync({ owner, api, kv, adapters,
+      onProgress: left => { if (M.sync && M.sync.status === 'syncing' && engineOwner === owner){ M.sync = Object.assign({}, M.sync, { pending: left }); for (const f of progress) f(); } },
       alive: () => get('acctOwner') === owner && !!(M.session && M.session.signedIn && M.session.owner === owner) });
     // 05L: reading the saved sync state waits on the browser's storage; if that never answers the footer says so and the page goes on
     const eng = M.engine, real = eng.status().catch(e => ({ status: 'unavailable', error: 'storage', enabled: false, conflicts: [], localOnly: [], removed: [] }));   // unreadable is not "off": nothing offers to turn sync on
@@ -423,16 +424,20 @@
     try {
       if (await ownAccount()){
         M.sync = Object.assign(M.sync || {}, { status: 'syncing' }); emit();
-        M.sync = await M.engine.sync();
-        snapshot = watched();
-        if (M.sync.applied){
-          M.applied += M.sync.applied;
-          root.dispatchEvent(new CustomEvent('d2rc:loadouts', { detail: { why: 'sync' } }));
-          const st = pageState();
-          if (typeof root.render === 'function' && st && st.items && st.items.length){ try { root.render(); } catch (e){ console.warn(e); } }
+        const eng = M.engine, r = await eng.sync();
+        if (M.engine === eng){   // else the account was switched meanwhile: that result is not this one's
+          M.sync = r;
+          snapshot = watched();
+          if (r.applied){
+            M.applied += r.applied;
+            root.dispatchEvent(new CustomEvent('d2rc:loadouts', { detail: { why: 'sync' } }));
+            const st = pageState();
+            if (typeof root.render === 'function' && st && st.items && st.items.length){ try { root.render(); } catch (e){ console.warn(e); } }
+          }
         }
       }
     } finally { running = false; emit(); }
+    later();
     if (again){ again = false; schedule(500); }
     return M.sync;
   };
@@ -442,6 +447,16 @@
     timer = setTimeout(() => { if (!root.document.hidden) M.run(); }, delay == null ? 1500 : delay);
   }
   M.schedule = schedule;
+  // how many are left while a run goes on: only for the panel that shows it. The other listeners draw whole pages again
+  const progress = []; M.onProgress = f => { progress.push(f); };
+  // not finished, and nobody asked it to wait: once more after a minute, then ever later, at most every ten minutes
+  let retry = 0, tries = 0;
+  function later(){
+    clearTimeout(retry); const y = M.sync;
+    if (!y || !y.enabled || (y.wait && y.status !== 'offline') || !(['pending', 'offline', 'busy'].includes(y.status) || (y.status === 'conflict' && y.pending))){ tries = 0; return; }
+    retry = setTimeout(() => schedule(0), tms(Math.min(600e3, 65e3 * 2 ** tries++)));
+  }
+  M.later = later;   // also for a run that was not started here (turning sync on)
   root.document.addEventListener('visibilitychange', () => {
     if (root.document.hidden) return;
     if (M.session && M.session.signedIn) refresh().then(() => schedule(200)).catch(() => {});

@@ -45,3 +45,23 @@ removed version is kept. Tags and notes are emptied, never deleted.
 
 A record saved by a newer app version stops a device's pull with an error. Many pushes at the same moment for one account
 can answer 503 and retry. Not tested across real devices or browsers other than Chromium.
+
+## What each state means
+"Synced" is said only when every record of this device is in the cloud, apart from those you chose to keep here. Anything else has its own name:
+
+| State | Means | What happens next |
+|---|---|---|
+| Synced | nothing of this device is missing in the cloud; records you chose to keep here are counted | |
+| Waiting to send | changes are not sent yet | the page tries again by itself, after a minute and then less often |
+| Waiting, not all sent | the server asked to wait: a limit, or no room for new records. Deleting saved builds still works when there is no room | receives as usual, asks for nothing before the time (never more than 25 hours), then goes on when the app is open |
+| Not all synced | the server does not take some records (too large, too many, not storable) | they stay on this device with the reason; tried again when you change them or ask for it. The cloud keeps the version before |
+| Not confirmed | it is not known whether some saved builds arrived | they stay here; upload them as a copy if your other devices do not show them |
+| Gear not read yet | this browser has tags or notes, but has not read the account's gear, so it cannot tell which belong to it | goes on after My Weapons or the Vault was opened |
+| Offline, Sign in again, Sync problem, Conflict | as named | nothing is lost on this device |
+
+A refusal that stored nothing leaves no doubt about a record. A lost answer does: the same operation is sent again under its own id,
+and the server applies it once. After old deletions were removed from the account, a missing build may have been deleted on another
+device, so it is not sent again without you. Tags, notes and preferences are never deleted, only emptied, so they always go again. Changes made during a run go in the same run, a few times; the rest is shown as waiting.
+The panel draws every fact from its own number (conflicts, waiting, refused, older version kept, not confirmed, gear not read), so one
+state never hides another. While a run goes on it shows how many changes are left, and the buttons stay where they are.
+Tests: `tests/cloud/states_tests.mjs`, `tests/e2e_cloud_states.py`.
