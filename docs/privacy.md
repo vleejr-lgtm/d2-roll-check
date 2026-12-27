@@ -1,6 +1,6 @@
 # Privacy notice
 
-*Describes the live app as of December 26, 2026.*
+*Describes the live app as of December 27, 2026. The browser compatibility measurements start with the first release that contains them.*
 
 D2 Command Center is a free, non-commercial fan app for Destiny 2, run by one person. It is independent and is not affiliated with, endorsed by or sponsored by Bungie.
 
@@ -30,6 +30,7 @@ If you open another player's profile, our server asks Bungie for it. Bungie retu
 | A started sign-in: hashes, your trusted-device choice, the page to return to, expiry | to finish the sign-in safely | usable for 10 minutes; set to be removed by the next daily cleanup |
 | Security log: time, kind of event, result, and a code made from your Bungie.net id | to see when and how often something went wrong | set to 90 days |
 | Request counters, under your IP address, a code made from it, a session id or your Bungie.net id | to limit abuse | set to be removed by the next daily cleanup |
+| Browser compatibility measurements: daily totals for all players together, see below | to see whether old versions of the app are still in use | in the request counters until the daily cleanup after that day, then in the security log, set to 90 days |
 | Your setting for in-game changes | to respect your choice | until you delete your cloud data |
 
 The security log holds no IP address and no Bungie name. Its code is the same each time for the same account, so entries of one account can be matched with each other.
@@ -48,6 +49,22 @@ It can store builds, item tags, item notes, weapon preferences and optimizer set
 - **Technical sync records** (an entry for your account with counters and its creation time; for each change an id, a content hash and a time) have no time limit.
 
 Opening the sync preview creates an empty entry for your account, even if you cancel. Inactive accounts are not deleted automatically.
+
+## Browser compatibility measurements
+
+**What we store:** how many sync requests came from older and from current versions of the app. These are normally two numbers a day (UTC), for all players together.
+
+We count one kind of request: the one that asks our server for the state of your synced data. The app sends it at the start of a sync, for example, or when you open the sync preview. It is counted only while you are signed in.
+
+Counting stops at 200 requests a day from older versions and 20 from current ones. A number at its limit means "at least that many". The numbers count requests, not players, devices or browser tabs: one open tab can send many. A day without a number for older versions does not prove that no old tab is open.
+
+**Why:** to see whether older versions of the app still send sync requests, so that we can handle browser compatibility safely.
+
+**How long:** the numbers stay in the request counters until the daily cleanup after that day. Then they move to the security log, where they are set to 90 days.
+
+Current versions send a fixed marker with their sync requests. It is the same for everybody and does not identify you. Older versions do not send it.
+
+The measurements contain no account ids, IP addresses, device ids or browser fingerprints. This is true of these numbers only. Other records can be linked to you, such as the other request counters and the other entries in the security log. They are described above.
 
 ## What stays in your browser
 
@@ -73,7 +90,7 @@ We have switched off our own request logging at Cloudflare. Cloudflare keeps its
 
 ## Who can see your data
 
-The operator can technically read what is in the database, including synced builds and notes. The administration page shows totals and the security log. Whoever controls the server and its keys could technically use the stored Bungie tokens.
+The operator can technically read what is in the database, including synced builds and notes. The administration page, which only the operator can open, shows totals, the browser compatibility measurements of the last 7 days and the security log. Whoever controls the server and its keys could technically use the stored Bungie tokens.
 
 ## Your choices
 
@@ -86,7 +103,7 @@ In Settings, in the Cloud and devices panel:
 
 Disconnect and Delete need a sign-in from the last 15 minutes. To remove the app's permission at Bungie, go to bungie.net, Settings, Accounts and Linking.
 
-**After Delete cloud data**, some things remain for a while: security log entries (set to 90 days), request counters (set to go with the next daily cleanup) and the database history below. The dialog in the app says that everything is deleted. That is not exact; this page is.
+**After Delete cloud data**, some things remain for a while: security log entries (set to 90 days), request counters (set to go with the next daily cleanup) and the database history below. The browser compatibility measurements do not change, because nothing in them belongs to an account. The dialog in the app says that everything is deleted. That is not exact; this page is.
 
 **Database history.** A deletion is final in the app: there is no undo, and we do not restore single accounts. Cloudflare keeps the history of the whole database for 7 days on our present plan, so deleted data stays in that history until then. It would be used only to repair the whole database after a serious failure. Data deleted since the restored moment would then come back at first, and we would have to delete it again.
 
