@@ -1,8 +1,7 @@
 # Incident response (05I)
 
-One person (the owner) detects, decides, acts and communicates. There is no on call cover. Commands below are for a
-deployment that does not exist yet and **have not been run**; check them against current Wrangler documentation in
-staging. Before any `wrangler` command: `$env:WRANGLER_SEND_METRICS = 'false'`.
+One person (the owner) detects, decides, acts and communicates. There is no on call cover. The app is live on Cloudflare
+Workers. The switches below **have not been rehearsed** on the live app; check a command against current Wrangler documentation. Before any `wrangler` command: `$env:WRANGLER_SEND_METRICS = 'false'`.
 
 ## Severity
 
@@ -24,11 +23,11 @@ cause, impact, what changes.
 | Stop | How |
 |---|---|
 | The whole API (pages still load) | set `TOKEN_KEY_CURRENT` to `0` and deploy: every request answers 503 `not_configured` |
-| In-game changes | `WRITES_ENABLED` is already `"false"` |
+| In-game changes | `WRITES_ENABLED` is `"false"` on the live app. On the test environment it is `"true"`: set it to `"false"` and deploy |
 | The dashboard | remove `ADMIN_BNET_IDS` or the Access settings |
 | Every session | `DELETE FROM sessions` on the database |
 | Every stored token | run the grant and session lines of `worker/app/ops/post-restore.sql` |
-| The website | revert the merge on `main` and let Pages redeploy; or disable Pages in repository settings |
+| The website | go back to an earlier Worker version (`disaster-recovery.md`, "Roll back a release"), or take the address offline in the Cloudflare dashboard. **Reverting `main` does not change the live site**; GitHub Pages is retired |
 | Automation | disable the workflow on GitHub |
 
 ## Scenarios

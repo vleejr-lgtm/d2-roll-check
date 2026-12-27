@@ -1,40 +1,39 @@
-# Data inventory and retention (05I app server, not deployed)
+# What the server stores, and for how long
 
-Classes: **Secret** (grants access), **Private** (a player's own content or identifiers), **Pseudonymous**, **Public**.
+*Describes the live app as of December 26, 2026.* The app runs on a Cloudflare Worker with a D1 database. "Set to" means that a cleanup is scheduled once a day to remove rows after that time. We have seen that it is started. We have not yet confirmed that every run happened and removed everything it should. If a run is missed or fails, rows stay longer.
 
-| Table or place | Content | Class | Kept | Removed by |
-|---|---|---|---|---|
-| `grants` | sealed access and refresh tokens, expiry | Secret | until replaced, disconnected, deleted; cleared when sign-in is needed again | player actions |
-| `sessions` | cookie hash, device handle, account and membership ids, times | Private | until idle or absolute limit | sign out, revoke; daily cleanup |
-| `oauth_states` | hashes of state and browser binding | Pseudonymous | 10 minutes | use; daily cleanup |
-| `game_changes` | account, on or off | Private | while the account exists | delete account |
-| `records` | synced builds, tags, notes, preferences, searches | Private | until deleted; a deletion keeps an empty record **180 days** | player; daily cleanup |
-| `retired` | hashes of ids whose deletion record was purged | Pseudonymous | until the account's data is deleted | delete account |
-| `sync_owners` | account, epoch, counters | Private | while the account exists | delete account |
-| `sync_ops` | applied operation ids and payload hashes | Pseudonymous, keyed by account | **no limit approved** (`OPS_DAYS` unset) | delete account |
-| `action_ops` | operation ids, operation names, outcomes (writes are off) | Private | **no limit approved** | delete account |
-| `limits` | counters keyed by hashed address, session handle or **account id** | Private | window of up to an hour, then removed at the next daily cleanup | daily cleanup |
-| `events` | time, type, outcome, keyed account hash | Pseudonymous | **90 days** | daily cleanup. **Not** removed by account deletion |
-| `admin_reviews` | public article ids, state, keyed owner hash | Public ids | no limit | manual |
-| Worker secrets | keys, client secret | Secret | until rotated | owner |
-| D1 Time Travel | the whole database as it was | all of the above | **7 days** on the free plan | ages out |
-| Cloudflare logs | request metadata if enabled | Private if URLs are logged | free Access logs 24 hours; Worker logs 3 days (free) | platform; keep request logging off |
-| GitHub `intel-data`, `ops-data` | public roll and operations data | Public | latest, with limited history | workflows |
-| Browser | `CLAUDE.md` lists the keys | the player's device | until the player removes them | player |
+| Data | What it is | How long | Removed by |
+|---|---|---|---|
+| Bungie sign-in | access and refresh token, encrypted | no time limit | a new sign-in, a failed or unclear renewal, Disconnect Bungie, Delete cloud data |
+| Sessions | hash of the cookie, account ids, times | 90 days (14 unused) on a trusted device; otherwise 24 hours (12 unused); an expired row is set to go with the next daily cleanup | Sign out, Sign out everywhere, Disconnect Bungie, Delete cloud data, a renewal Bungie refuses, the daily cleanup |
+| Started sign-ins | hashes, your trusted-device choice, the page to return to, expiry | usable for 10 minutes; the row is set to go with the next daily cleanup | use, the daily cleanup |
+| Synced data | builds, tags, notes, preferences, searches | until deleted; a deleted build leaves an empty entry for at least 180 days | the app, Delete cloud data |
+| Hashes of deleted build ids | keep a deleted build from coming back | no time limit | Delete cloud data |
+| Sync records | account entry (account ids, counters, creation time); operation id, content hash, time | no time limit | Delete cloud data |
+| In-game change setting and records | choice; operation id, result, time. Changes are switched off on the live app | no time limit | Delete cloud data |
+| Request counters | a count under **the IP address** (public game data), a code made from it (sign-in), a session id or the account id | the count covers a minute, for some account actions an hour; the row is set to go with the next daily cleanup | the daily cleanup |
+| Security log | time, kind, result, a code made from the account id | set to 90 days | the daily cleanup. **Not** removed by Delete cloud data |
+| Administrator passkeys | the operator's own public keys, and records of their use, recovery and reviews | until removed by the operator | the operator |
+| Database history | the whole database as it was | 7 days on the present plan ([Cloudflare](https://developers.cloudflare.com/d1/reference/time-travel/)) | ages out |
 
-## Rules per class
+Not stored: your inventory as a whole, passwords, files you import, tracking of your play.
 
-| Class | Storage | In logs | In exports | Access |
-|---|---|---|---|---|
-| Secret | encrypted or hashed; keys outside the database | never | never | server code only |
-| Private | owner scoped queries | never | the player's own export | the player; the operator through the database |
-| Pseudonymous | keyed hashes | allowed in events | no | owner dashboard |
-| Public | any | allowed | yes | anyone |
+Request logging and tracing for the app (Cloudflare Workers Logs and Traces) are switched off. Cloudflare keeps its own operating data under its own terms.
 
-Encryption at rest of the database is the provider's and has not been verified for this project.
+Tokens are encrypted by the app. Other data is not. Encryption of the database by the provider has not been verified for this project.
 
-## Approved and undecided
+The browser also keeps data on your device. See the privacy notice.
 
-Approved (owner, Dec 1 2026): deletion records 180 days with permanent resurrection protection until account deletion;
-security events 90 days. Undecided: `sync_ops` and `action_ops` retention (proposal: 180 days for `sync_ops`, matching
-deletion records, and 90 days for `action_ops`); whether account deletion should also remove the player's events early.
+## Deleting your cloud data
+
+In Settings, in the Cloud and devices panel, choose **Delete cloud data** and type DELETE. You need a sign-in from the last 15 minutes. It covers every Destiny account on your Bungie account.
+
+| Deleted at once | Stays for a while | Not touched |
+|---|---|---|
+| synced builds, tags, notes, preferences and searches | security log entries: set to 90 days. They hold a code made from your account id, which is the same if you sign in again | tags, notes, builds and saved results in your browser: clear the site's data to remove them |
+| your encrypted Bungie sign-in and all sessions | request counters: set to go with the next daily cleanup | the permission at Bungie: bungie.net, Settings, Accounts and Linking |
+| your in-game change setting, sync records and records of in-game changes | the history of the whole database at our host: 7 days | |
+
+The dialog in the app says that everything on the server is deleted. That is not exact; this table is. A deletion is final in the app: there is no undo, and we do not restore single accounts. If you sign in again, you start with an empty account.
+
+There is one exception. If the whole database had to be repaired after a serious failure, it could be set back to a moment within those 7 days. Data deleted since that moment would come back at first, and we would have to delete it again.

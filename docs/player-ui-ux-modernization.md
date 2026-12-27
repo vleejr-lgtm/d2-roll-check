@@ -200,5 +200,7 @@ and 390 px). Banner weight is 39 to 113 kB. Not measured on a phone or over a re
 
 ## Rollback
 
+> **Out of date since Dec 21 2026:** a merge or a revert no longer changes the live site. Use `disaster-recovery.md`, "Roll back a release".
+
 Revert the pull request's commits (or the single merge result) and let Pages redeploy. No data migration, schema or
 stored value changes: `invView` and sessionStorage `vOverview` are the only new keys and older code ignores them.

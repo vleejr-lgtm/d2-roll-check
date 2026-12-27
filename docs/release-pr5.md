@@ -160,6 +160,8 @@ before trying Update Current Build on an important build; Update keeps the same 
 
 ## 10. Rollout, rollback and owner acceptance
 
+> **Out of date since Dec 21 2026:** a merge or a revert no longer changes the live site. Use `disaster-recovery.md`, "Roll back a release".
+
 Rollout: merge only after owner approval; Pages deploys `main`. Apply loadouts stays off for every account by default.
 If production only OAuth prevents a preview, deploy with writes left off (the default) and run the checklist below.
 Rollback: turn Apply loadouts off (Settings, General), then revert the merge commit with approval. Saved builds and

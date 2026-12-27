@@ -1,59 +1,95 @@
-# Privacy notice (draft)
+# Privacy notice
 
-**Draft for the owner's approval. Not legal advice, not published in the app.** The cloud parts describe a service that
-is not deployed. Dated Dec 1 2026.
+*Describes the live app as of December 26, 2026.*
 
-## The website today
+D2 Command Center is a free, non-commercial fan app for Destiny 2, run by one person. It is independent and is not affiliated with, endorsed by or sponsored by Bungie.
 
-- Your Bungie API key setting, sign-in token (about an hour), tags, notes, builds and cached results stay in your
-  browser. The site has no server of its own and no analytics or advertising.
-- Your browser asks Bungie.net for your data, GitHub for published roll data and community wishlists, any wishlist
-  address you add, and DIM's public share server when you paste a DIM share link and press Read.
-- GitHub (which hosts the site) and those services see your network address and requests under their own terms.
-- If Bungie never says whether a change to an item happened, the browser keeps a small record (account, character and
-  item ids) so it is not sent twice. It stays through sign out and Clear my cached account data until you review it or
-  the change shows. Clearing the site's browser data removes it.
-- After Bungie accepts a move, equip or lock, the browser remembers that change (item ids and hashes, character ids,
-  where it went) for up to 3 minutes, so a late answer does not draw it back, and the time Bungie stamped on the newest
-  answer it has read, for up to an hour. It is one account's, is deleted on sign
-  out, account switch and Clear my cached account data, and is never synced, exported or sent anywhere.
-- Remove it all by signing out, using Settings, Clear my cached account data, and clearing the site's browser data.
-  Tags, notes and saved builds stay until you remove them.
+## The short version
 
-This browser also keeps request and action timings, and counts of changes the app refused before sending or could not confirm, for 7 days (numbers under fixed names; no ids, names, error text or inventory). Nothing is uploaded. See `docs/05m-phase0-instrumentation.md`.
+- You sign in on bungie.net. We never see your password.
+- Our server keeps your Bungie sign-in in encrypted form, so it can read your account for you.
+- Your inventory passes through our server to your browser. The app does not save it in its database, except for what you sync in builds, tags and notes.
+- Tags, notes and builds stay in your browser unless you turn on cloud sync.
+- **Our server stores your IP address for a short time to limit abuse.**
+- There is no advertising and no analytics script.
+- The live app cannot change anything in your game.
 
-## The app server version (proposed)
+## If you do not sign in
 
-Everything above about your browser still applies. In addition, if you sign in there:
+Our server handles some public game data for you. To limit abuse, it counts requests **under your IP address**. The count covers one minute. The entry itself is set to be removed by a cleanup that is scheduled once a day. If that works as planned, it is gone within about a day.
 
-| We would keep | Why |
-|---|---|
-| Your Bungie.net id and Destiny membership ids | to know whose data is whose |
-| Your Bungie access and refresh tokens, encrypted | to read your account for you without signing in each hour |
-| Your sessions: a hash of the cookie, device trust, times | sign-in and the device list |
-| Only if you turn sync on: builds, tags, notes, preferences, and saved searches you opt in | to share them between your devices |
-| Security events with a keyed hash of your account | to investigate abuse and faults |
-| Identifiers of sync operations (and of in-game change attempts, which are switched off) | so that nothing is applied twice |
-| Short lived counters, under a hashed network address, a session handle or your account id, for about a day | to limit abuse |
+If you open another player's profile, our server asks Bungie for it. Bungie returns what that player's privacy settings allow.
 
-Not kept: your inventory, the game's manifest, files you import, passwords (Bungie handles sign-in), or tracking of
-your play.
+## If you sign in
 
-- **Who can see it:** the operator of the service has database access and could read synced builds and notes. Tokens are
-  encrypted with keys held by the server. The owner dashboard shows totals only. No one else is given your data.
-  Cloudflare processes it as the hosting provider.
-- **How long:** see `docs/data-retention.md`.
-- **Your controls:** sync is off until you turn it on; export your cloud data; revoke a device; sign out everywhere;
-  disconnect (removes tokens and sessions); delete your cloud data. To withdraw the app at Bungie, use bungie.net,
-  Settings, Accounts and Linking.
-- **Deletion and backups:** deleting removes the records from the database at once. The provider's point in time
-  recovery can still contain them for up to 7 days on the free plan; if the database were restored, the operator must
-  delete them again. Security events keep the keyed hash until they expire. Copies on your devices stay until you remove
-  them.
-- **Incidents:** if your data is exposed, you will be told what is known, through the site and the project page.
-- **Contact:** the project's GitHub page. *(Owner decision pending: a private contact channel.)*
+| What we store | Why | How long |
+|---|---|---|
+| Your Bungie.net id | to know whose data is whose | while we hold your sign-in or synced data |
+| Your Bungie access and refresh tokens, encrypted | to read your account without asking you to sign in every hour | until you disconnect or delete, sign in again, or a renewal fails or gets no clear answer. **Signing out does not remove them.** There is no time limit if you simply stop using the app |
+| Your sign-ins: a hash of the cookie, your Destiny account ids and platforms, times | to keep you signed in and show your devices | up to 90 days on a device you chose to trust (14 days without use); otherwise up to 24 hours (12 hours without use). An expired entry is set to go with the next daily cleanup |
+| A started sign-in: hashes, your trusted-device choice, the page to return to, expiry | to finish the sign-in safely | usable for 10 minutes; set to be removed by the next daily cleanup |
+| Security log: time, kind of event, result, and a code made from your Bungie.net id | to see when and how often something went wrong | set to 90 days |
+| Request counters, under your IP address, a code made from it, a session id or your Bungie.net id | to limit abuse | set to be removed by the next daily cleanup |
+| Your setting for in-game changes | to respect your choice | until you delete your cloud data |
 
-## Open points for approval
+The security log holds no IP address and no Bungie name. Its code is the same each time for the same account, so entries of one account can be matched with each other.
 
-Whether a legal notice, age statement or regional rights wording is needed; a private contact; who may sign in
-(`docs/threat-model.md` T12).
+"Set to" means that a cleanup is scheduled once a day to remove these entries after that time. We have seen that it is started. We have not yet confirmed that every run happened and removed everything it should. If a run is missed or fails, entries stay longer.
+
+## If you turn on cloud sync
+
+Sync is off until you turn it on. You see a list first and choose what to upload. After that, changes sync automatically.
+
+It can store builds, item tags, item notes, weapon preferences and optimizer settings, and saved searches if you tick their box. This can include ids of your items, characters and Destiny account, and anything you write in a note or build. Please do not put sensitive information there.
+
+- **Turning sync off** stops that device. The copy on our server stays.
+- **Deleting a build** removes its content. An entry with its id stays for at least 180 days. After that, a scrambled form of the id stays until you delete your cloud data. This keeps an old device from bringing the build back.
+- **Clearing a tag or note** empties it. The item's id stays until you delete your cloud data.
+- **Technical sync records** (an entry for your account with counters and its creation time; for each change an id, a content hash and a time) have no time limit.
+
+Opening the sync preview creates an empty entry for your account, even if you cancel. Inactive accounts are not deleted automatically.
+
+## What stays in your browser
+
+Your browser keeps tags, notes, builds, settings, saved results, drop history, public game data and some request timings. The timings are not sent to us.
+
+Signing out does **not** erase this data. On a shared computer, clear the site's data in the browser settings as well. That also deletes tags, notes and builds you have not synced or exported. "Clear my cached account data" in Settings removes saved results, drop history, timings, character choices, and your favourites, protection marks and own calls on weapons. It does not remove tags, notes or builds.
+
+## Cookies
+
+Two cookies, both for signing in: `__Host-d2rc_pre` protects a sign-in in progress for 10 minutes, and `__Host-d2rc_s` keeps you signed in.
+
+## Other services
+
+| Service | When | What it can see |
+|---|---|---|
+| Cloudflare | always: it hosts the app and its database | your IP address and requests, and the data stored on our server. Supporting browsers may also report failed connections to Cloudflare |
+| Bungie | when you sign in, and when game data or images load | your sign-in, our server's requests for your account, and your IP address when your browser loads images or game files |
+| GitHub | when roll recommendations load | your IP address, and that the request came from this site |
+| A list address you add yourself | when that list loads | the same as GitHub |
+| DIM (Destiny Item Manager) | when you paste a dim.gg link and press Read | your IP address and the share id |
+
+We have switched off our own request logging at Cloudflare. Cloudflare keeps its own operating data under its own terms. Other sites are contacted only when you open a link to them. If you open a DIM link for a build, the link contains that build.
+
+## Who can see your data
+
+The operator can technically read what is in the database, including synced builds and notes. The administration page shows totals and the security log. Whoever controls the server and its keys could technically use the stored Bungie tokens.
+
+## Your choices
+
+In Settings, in the Cloud and devices panel:
+
+- **Download cloud data**: the synced data and in-game change setting of the Destiny account you have selected, and your sign-ins. If you have several Destiny accounts, repeat it for each. It does not include the security log, counters or technical sync records.
+- **Show devices, Sign out, Sign out everywhere**: ends sign-ins. The encrypted Bungie tokens stay.
+- **Disconnect Bungie**: deletes the Bungie tokens and all sign-ins. Synced data stays.
+- **Delete cloud data**: deletes synced data, Bungie tokens, sign-ins, your in-game change setting and sync records.
+
+Disconnect and Delete need a sign-in from the last 15 minutes. To remove the app's permission at Bungie, go to bungie.net, Settings, Accounts and Linking.
+
+**After Delete cloud data**, some things remain for a while: security log entries (set to 90 days), request counters (set to go with the next daily cleanup) and the database history below. The dialog in the app says that everything is deleted. That is not exact; this page is.
+
+**Database history.** A deletion is final in the app: there is no undo, and we do not restore single accounts. Cloudflare keeps the history of the whole database for 7 days on our present plan, so deleted data stays in that history until then. It would be used only to repair the whole database after a serious failure. Data deleted since the restored moment would then come back at first, and we would have to delete it again.
+
+## Contact
+
+Security and privacy problems can be reported privately as described in `SECURITY.md`. GitHub issues are public, so do not post personal data there.

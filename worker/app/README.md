@@ -1,8 +1,8 @@
-# App worker (05I): local development only
+# App worker
 
-Server side Bungie sign-in, account scoped cloud sync and a gated Bungie proxy. **Nothing here is provisioned or
-deployed.** `wrangler.toml` holds a placeholder database id and no secrets. Creating any Cloudflare resource, entering
-any secret or deploying needs the owner's approval (`docs/05i-preflight.md` section 10).
+Server side Bungie sign-in, account scoped cloud sync and a gated Bungie proxy. **It serves the live app and a separate
+test environment.** `wrangler.toml` holds no secrets. Creating any Cloudflare resource, entering any secret or deploying
+needs the owner's approval.
 
 Design, security decisions and test evidence: `docs/05i-checkpoint-2.md`, `docs/05i-checkpoint-3.md` and
 `docs/05i-checkpoint-4.md`. Owner dashboard: `docs/admin-operations.md`. **After any database restore, run
@@ -48,16 +48,16 @@ $env:WRANGLER_SEND_METRICS = 'false'
 
 ## Allow In-Game Changes on this worker: off by default
 
-Approved security default (owner, Dec 1 2026). It differs from the website on purpose.
+Approved security default (owner, Dec 1 2026). It differs from the browser's own setting on purpose.
 
 - The worker keeps its own setting per account (`bnetId:membershipId`). **No record means off.**
 - It is turned on only by an explicit, signed-in, same origin request with the CSRF token
-  (`POST /api/settings/game-changes`). Signing in, syncing, importing or the website's setting never turn it on, and it
+  (`POST /api/settings/game-changes`). Signing in, syncing, importing or the browser's own setting never turn it on, and it
   is not a synced record.
 - Deleting the account's data removes it, so it is off again afterwards.
-- Even when on, nothing is sent while `WRITES_ENABLED` is not `"true"`, which it is nowhere.
-- No screen turns it on: the pages this worker serves hide the website's switch and refuse every in-game change.
-  The website at GitHub Pages keeps its own 05H setting and default, unchanged.
+- Even when on, nothing is sent while `WRITES_ENABLED` is not `"true"`. It is `"false"` on the live app and `"true"` on the
+  test environment, for four operations.
+- The Cloud and devices panel offers the switch only where the server allows changes.
 
 ## Layout
 
