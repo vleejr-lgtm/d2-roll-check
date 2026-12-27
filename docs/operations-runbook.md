@@ -143,6 +143,25 @@ What the monitor makes of the runs on main:
 **"Re-run failed jobs" stays red** unless every shard runs again, because the
 other receipts are from the earlier attempt. Find the cause first; if a rerun is justified, use **"Re-run all jobs"**.
 
+### Ubuntu packages (`tools/ci/ubuntu-packages.sh`)
+WebKit needs about 190 Ubuntu packages (140 MB) that GitHub's machines do not have. Usually that takes seconds. Sometimes the mirror only
+trickles, and apt never leaves a mirror that is slow, only one that is silent (actions/runner-images#14823): Dec 27 2026 one machine needed 20 of
+the job's 30 minutes. So the packages are downloaded first, with limits:
+
+| Step | First mirror (the machine's own) | Second mirror (archive.ubuntu.com) |
+|---|---|---|
+| Package lists | 60 s | 60 s |
+| Packages | 60 s | 180 s |
+
+Together at most 6 minutes, up to 5 seconds more for each of the four steps to stop, and a few seconds to ask Playwright what is missing and to
+switch. What is complete stays; the second mirror fetches the rest. Then everything is installed from these files, without the network and without a limit: an
+installation is never stopped. apt checks Ubuntu's signatures and every file as always. The browsers themselves come from Playwright's own
+server afterwards, and `pip` from PyPI before: these limits do not cover them.
+
+In the log of a shard, lines with `UBUNTU PACKAGES`: how long each step took, whether the second mirror was used, `complete`. **`FAILED`** says why and
+makes the shard red: neither mirror delivered (look at status.canonical.com; it says nothing about the change under test), Playwright did
+not name its packages, or the runner image has changed. Nothing is skipped and no test is left out.
+
 ## Website scripts: Degraded
 The daily smoke check saw an uncaught script error on a page (with Bungie answering "maintenance"). Open that page,
 F12 Console, reproduce; fix in a PR and add a test.

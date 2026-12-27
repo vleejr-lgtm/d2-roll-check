@@ -363,7 +363,8 @@ ${each(i => '      s' + i + ': ${{ steps.receipt.outputs.s' + i + ' }}')}
       - name: Install Playwright, Chromium, WebKit and Firefox
         run: |
           pip install playwright==# pillow
-          python -m playwright install --with-deps chromium webkit firefox
+          tools/ci/ubuntu-packages.sh chromium webkit firefox
+          python -m playwright install chromium webkit firefox
       - name: Run page tests
         env:
           SHARD_INDEX: \${{ strategy.job-index }}
@@ -444,6 +445,9 @@ ${each(i => '            ${{ needs.shards.outputs.s' + i + ' }}')}
     change('a step that may fail', '      - name: Run page tests\n', '      - name: Run page tests\n        continue-on-error: true\n');
     change('shards that can be skipped', '  shards:\n', "  shards:\n    if: github.event_name != 'pull_request'\n");
     change('a condition as the first line of a step', '      - name: Secret scan (tracked files)\n', "      - if: github.event_name == 'schedule'\n        name: Secret scan (tracked files)\n");
+    change('an Ubuntu package step that cannot fail', 'ubuntu-packages.sh chromium webkit firefox\n', 'ubuntu-packages.sh chromium webkit firefox || true\n');
+    change('a browser without its Ubuntu packages', 'ubuntu-packages.sh chromium webkit firefox\n', 'ubuntu-packages.sh chromium firefox\n');
+    change('Ubuntu packages without a time limit again', 'python -m playwright install chromium', 'python -m playwright install --with-deps chromium');
     change('a secret scan that cannot fail', 'run: node tools/ops/secretscan.js\n', 'run: node tools/ops/secretscan.js; exit 0\n');
     change('a test removed before the run', '      - name: Run page tests\n', '      - run: rm tests/e2e_cloud_robust.py\n      - name: Run page tests\n');
     change('a receipt that can be skipped', '        id: receipt\n', '        id: receipt\n        if: always()\n');
