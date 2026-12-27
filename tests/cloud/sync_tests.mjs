@@ -236,6 +236,17 @@ console.log('7. validation, limits, failures');
   ok((await push(a, s, [note(1, 'a')])).json.results[0].status === 'ok', 'and the client can retry');
 }
 
+console.log('7b. the quota counts live records, for each kind by itself');
+{
+  const a = await fresh(); const s = await state(a), fill = (kind, n, gone) => W.db.prepare("WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < ?3) INSERT INTO records (owner, kind, id, rev, seq, deleted, body, updated_at) SELECT ?1, ?2, 'q' || CAST(i AS INTEGER), 1, i, ?4, '{}', 0 FROM c").bind(a.owner, kind, n, gone).run();
+  await fill('search', 200, 0); await W.db.prepare('UPDATE sync_owners SET seq = 200 WHERE owner = ?1').bind(a.owner).run();
+  const search = (id, over) => Object.assign({ opId: opId(), kind: 'search', id, baseRev: 0, deleted: false, body: { q: 'x' } }, over), at = async () => (await W.db.prepare('SELECT seq FROM sync_owners WHERE owner = ?1').bind(a.owner).first()).seq;
+  const send = async ops => (await a.post('/api/sync/push', { owner: a.owner, epoch: s.epoch, cursor: await at(), ops })).json.results.map(r => r.status + (r.reason ? ':' + r.reason : ''));
+  let r = await send([note(1, 'first'), search('full')]); ok(r.join() === 'ok,invalid:quota', 'one upload adds to two kinds, only the full one is refused', r);
+  r = await send([search('q1', { baseRev: 1, deleted: true, body: null })]); const again = await send([search('fits', {})]), over = await send([search('one-more', {})]);
+  ok(r.join() === 'ok' && again.join() === 'ok' && over.join() === 'invalid:quota', 'a removed record makes room for exactly one', [r, again, over]);
+}
+
 console.log('8. push is rate limited before its body is read (checkpoint 5, L3)');
 {
   const a = await fresh(); const s = await state(a);

@@ -111,19 +111,26 @@ export async function push(deps, env, s, req){
   await ownerRow(deps, env, s);
   for (let attempt = 0; attempt < 4; attempt++){
     const n = ops.length;
-    const creating = ops.some(x => !x.deleted && x.baseRev === 0);   // quota counting reads every live row: only when needed
-    const [o, recs, ret, done, counts] = await db.batch([
+    /* Every statement here is found through an index that begins with the owner, so other accounts never make it dearer
+       (tests/cloud/cost_tests.mjs). Two things that look right and are not: `id IN (...)` without the kind reads all records of
+       the account, and `deleted = 0` without the + reads the live records of every account through records_deleted.
+       One lookup for each kind: owner, kind and 50 ids stay under D1's 100 bound values. The quota is counted only for kinds
+       that something new is added to: it reads every record of that kind. */
+    const kinds = [...new Set(ops.map(x => x.kind))], adding = [...new Set(ops.filter(x => !x.deleted && x.baseRev === 0).map(x => x.kind))];
+    const answers = await db.batch([
       db.prepare('SELECT * FROM sync_owners WHERE owner = ?1').bind(owner),
-      db.prepare('SELECT kind, id, rev, seq, deleted, body FROM records WHERE owner = ?1 AND id IN (' + marks(n, 2) + ')').bind(owner, ...ops.map(x => x.id)),
       db.prepare('SELECT id_hash FROM retired WHERE owner = ?1 AND id_hash IN (' + marks(n, 2) + ')').bind(owner, ...ops.map(x => x.retiredHash)),
       db.prepare('SELECT op_id, op_hash, rev, seq FROM sync_ops WHERE owner = ?1 AND op_id IN (' + marks(n, 2) + ')').bind(owner, ...ops.map(x => x.opId)),
-      creating ? db.prepare('SELECT kind, COUNT(*) AS n FROM records WHERE owner = ?1 AND deleted = 0 GROUP BY kind').bind(owner) : db.prepare('SELECT 1 AS kind, 0 AS n WHERE 0')]);
+      ...kinds.map(k => { const ids = ops.filter(x => x.kind === k).map(x => x.id);
+        return db.prepare('SELECT kind, id, rev, seq, deleted, body FROM records WHERE owner = ?1 AND kind = ?2 AND id IN (' + marks(ids.length, 3) + ')').bind(owner, k, ...ids); }),
+      ...adding.map(k => db.prepare('SELECT COUNT(*) AS n FROM records WHERE owner = ?1 AND kind = ?2 AND +deleted = 0').bind(owner, k))]);
+    const [o, ret, done] = answers, recs = answers.slice(3, 3 + kinds.length).flatMap(r => r.results);
     const head = o.results[0];
     if (!head || head.epoch !== b.epoch) throw new HttpError(409, 'epoch_changed');
     if (b.cursor < head.floor || b.cursor > head.seq) throw new HttpError(409, 'resync_required', { floor: head.floor });
-    const current = new Map(recs.results.map(r => [r.kind + '|' + r.id, r]));
+    const current = new Map(recs.map(r => [r.kind + '|' + r.id, r]));
     const retired = new Set(ret.results.map(r => r.id_hash)), applied = new Map(done.results.map(r => [r.op_id, r]));
-    const live = Object.fromEntries(counts.results.map(r => [r.kind, r.n]));
+    const live = Object.fromEntries(adding.map((k, i) => [k, answers[3 + kinds.length + i].results[0].n]));
     let seq = head.seq; const writes = [], results = [];
     for (const x of ops){
       const was = applied.get(x.opId), cur = current.get(x.key);
@@ -177,7 +184,9 @@ export async function purgeDeletions(deps, env, days, maxOwners = 10){   // 3 qu
   for (const { owner } of owners.results){
     const head = await db.prepare('SELECT ver, floor FROM sync_owners WHERE owner = ?1').bind(owner).first();
     if (!head) continue;
-    const rows = (await db.prepare('SELECT kind, id, seq FROM records WHERE owner = ?1 AND deleted = 1 AND deleted_at < ?2 ORDER BY seq LIMIT 40').bind(owner, cut).all()).results;
+    // the + again: this account in the order of its changes, never the old deletions of everybody. At worst it reads the account's
+    // own records once, for at most ten accounts a day
+    const rows = (await db.prepare('SELECT kind, id, seq FROM records WHERE owner = ?1 AND +deleted = 1 AND deleted_at < ?2 ORDER BY seq LIMIT 40').bind(owner, cut).all()).results;
     if (!rows.length) continue;
     const stmts = [db.prepare('INSERT INTO sync_guard (ok) SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_owners WHERE owner = ?1 AND ver = ?2) THEN 1 END').bind(owner, head.ver)];
     for (const r of rows){
