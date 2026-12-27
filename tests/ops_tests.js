@@ -430,7 +430,7 @@ console.log('sync self-healing');
     ok(step(broken, step(scan(A), {}, H(0)).ops, H(25)).notify.length === 1, 'and the daily reminder goes on');
     const inc = by(O.evaluate(broken, null, T0), 'secret-scan'); ok(inc.status === 'degraded' && /not counted as clean/.test(inc.summary), 'an incomplete scan is not clean without an alarm either');
     broken.secrets = { findings: [], unreadable: [], files: 0, enumerationFailed: true }; ok(by(O.evaluate(broken, null, T0), 'secret-scan').status === 'degraded', 'nor one that could not list the files');
-    const old = healthy(); old.scanAt = H(-37); ok(by(O.evaluate(old, null, T0), 'secret-scan').status === 'stale', '37 hours without a complete scan: stale'); old.scanAt = H(-35); ok(by(O.evaluate(old, null, T0), 'secret-scan').skipped, 'no complete scan for 36 hours: stale, never healthy');
+    const old = healthy(); old.scanAt = H(-37); ok(by(O.evaluate(old, null, T0), 'secret-scan').status === 'degraded', '37 hours without a complete scan: degraded'); old.scanAt = H(-35); ok(by(O.evaluate(old, null, T0), 'secret-scan').skipped, '35 hours: not yet');
     // the message: once a day although runs drift, also when the run does not scan, and until it really went out
     s = step(scan(A), {}, H(0)); ok(step(scan(A), s.ops, H(23.5)).notify.length === 1 && step(notRun(), s.ops, H(23.5)).notify.length === 1 && !step(notRun(), s.ops, H(18)).notify.length, 'reminder after 23.5 hours, not after 18');
     const lost = JSON.parse(JSON.stringify(s.ops)); Object.assign(lost.incidents['secret-scan'], { notifiedAt: '', notifiedSev: '' }); Object.assign(lost.incidents['secret-scan'].alarm, { told: '', detail: false });
@@ -442,6 +442,13 @@ console.log('sync self-healing');
     s = step(broken, clearedOps, H(23), first); ok(s.x && !s.recover.length && !s.notify.length && /closes with the next completed check/.test(s.x.summary), 'not closed by a run whose scan was incomplete, and the owner is not asked again', s.x); ok(!step(scan(), s.ops, H(24)).x, 'closed by the next clean one');
     // older incidents have no marks yet: the first scan adds them
     s = step(notRun(), { incidents: { config: { id: 'config', component: 'x', status: 'maintenance', summary: 'Possible secret committed: x', count: 3 } } }, H(0)); s = step(scan(A), s.ops, H(1)); ok(s.x.alarm.no === 1 && step(scan(A, B), s.ops, H(2)).x.alarm.no === 2, 'an older incident is taken over once, not detected again');
+    // public: one line, the worst of both, also in runs that do not scan
+    s = step(scan(A), {}, H(0)); const pubOf = q => O.publicChecks(q.r.checks).filter(c => /security|owner|secret/i.test(c.id)); ok(pubOf(s).length === 1 && pubOf(s)[0].summary === 'Security attention required' && !('priv' in JSON.parse(JSON.stringify(pubOf(s)[0]))), 'public: one generic line', pubOf(s));
+    ok(pubOf(step(notRun(), s.ops, H(6)))[0].status === 'maintenance', 'and it stays in a run that does not scan'); s = step(broken, {}, H(0)); ok(pubOf(step(notRun(), s.ops, H(6)))[0].summary === 'A security check is not complete', 'also when a scan was only incomplete');
+    const sd = JSON.stringify(O.statusDoc(s.r, s, {}, {})) + JSON.stringify(O.statusDoc(step(scan(A), {}, H(0)).r, step(scan(A), {}, H(0)), {}, {})); ok(!/owner-check|secret-scan|Secret scan|a\.js|GitHub token/.test(sd), 'status with incidents, maintenance reports and prompts: no name, no file', (sd.match(/.{60}(owner-check|secret-scan|Secret scan|a\.js|GitHub token).{40}/) || [])[0]);
+    { const a = step(notRun(), step(scan(A), {}, H(0)).ops, H(24)); ok(a.notify.length === 1 && a.notify[0].incident === a.x && a.notify[0].prevAt === H(0), 'the message belongs to the incident that is saved: a reminder that fails in a run without a scan is not kept as sent'); }
+    { let a = step(scan(A), {}, H(0)); for (const h of [6, 12, 18]) a = step(notRun(), a.ops, H(h)); ok(a.x.count === 4 && a.x.lastSeen === H(18), 'counted alike in runs that do not scan: the numbers do not tell which check it is', a.x); }
+    ok(!/ghp|a\.js|Possible/.test(JSON.stringify(O.statusDoc(s.r, O.lifecycle(O.evaluate(healthy(), null, H(1)), { resolved: [{ id: 'config', component: 'Required configuration', summary: 'Possible secret committed: GitHub token in a.js' }] }, H(1)), {}, {}))), 'an old resolved entry no longer says kind and file');
     // unit suites: no alarm, but only a run that performed them closes the incident
     const bad = healthy(); bad.tests = { engine: false, intel: true }; const good = healthy(); good.tests = { engine: true, intel: true };
     s = step(bad, {}, H(0)); ok(s.incidents['unit-suites'] && step(notRun(), s.ops, H(6)).incidents['unit-suites'] && !step(good, s.ops, H(24)).incidents['unit-suites'], 'failing unit suites: open until a run that performed them passes');
@@ -527,7 +534,7 @@ console.log('sync self-healing');
     await R.run({ firstRun: true, data: tmp, intel: path.join(tmp, 'none'), env: { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/x' }, fetch: fake, log: m => logs.push(m), now: T0 });
     const files = fs.readdirSync(path.join(tmp, 'ops')).map(f => fs.readFileSync(path.join(tmp, 'ops', f), 'utf8')).join('\n');
     ok(posts.some(b => /\/api\/admin/.test(b)), 'the private Discord channel gets the address');
-    ok(files.includes('owner-check') && !/\/api\/admin|Cloudflare Access/.test(files + logs.join('\n')) && !asked.some(([m, u]) => m === 'POST' && /\/issues$/.test(u)), 'status, state, history, log and issues do not', logs);
+    ok(files.includes('Security attention required') && !/owner-check|secret-scan|Owner checks"|Secret scan/.test(files) && !/\/api\/admin|Cloudflare Access/.test(files + logs.join('\n')) && !asked.some(([m, u]) => m === 'POST' && /\/issues$/.test(u)), 'status, state, history, log and issues do not', logs);
   }
 
   console.log('the runner: state, acknowledgment, public output');
@@ -539,7 +546,7 @@ console.log('sync self-healing');
       return { status: 200, ok: true, json: async () => ({ ErrorCode: 1, Response: { version: 'm-1' }, workflow_runs: [] }), text: async () => '{}' }; };
     const HOOK = 'https://discord.com/api/webhooks/111/x', owner = { GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY_OWNER: 'me', GITHUB_ACTOR: 'me', GITHUB_TRIGGERING_ACTOR: 'me' };
     const go = (now, env, more) => R.run(Object.assign({ data: tmp, intel: path.join(tmp, 'none'), env: Object.assign({ GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k', DISCORD_HEALTH_WEBHOOK_URL: HOOK }, env), fetch: fake, log: m => logs.push(m), now }, more));
-    const read = f => fs.readFileSync(path.join(tmp, 'ops', f), 'utf8'), state = () => JSON.parse(read('state.json')), err = async f => { try { await f(); return ''; } catch (e){ return e.message; } };
+    const read = f => fs.readFileSync(path.join(tmp, 'ops', f), 'utf8'), state = () => R.openState({ DISCORD_HEALTH_WEBHOOK_URL: HOOK }, JSON.parse(read('state.json'))), err = async f => { try { await f(); return ''; } catch (e){ return e.message; } };
     ok(/missing/.test(await err(() => go(T0))) && !fs.existsSync(path.join(tmp, 'ops')) && !posts.length, 'no earlier state: stopped, nothing written or sent');
     await go(T0, {}, { firstRun: true }); const id = state().incidents['owner-check'].alarm.id;
     ok(/^[0-9a-f]{8}$/.test(id) && posts.some(b => b.includes('ack: ' + id)), 'the private message names the id');
@@ -553,11 +560,20 @@ console.log('sync self-healing');
     const good = read('state.json');
     for (const [what, text] of [['cut off', good.slice(0, 200)], ['empty', ''], ['a list', '[]'], ['another shape', '{"schema":1}'], ['another version', good.replace('"schema": 1', '"schema": 9')]]){ fs.writeFileSync(path.join(tmp, 'ops', 'state.json'), text); const n = posts.length; ok(/cannot be read|expected shape/.test(await err(() => go(H(20)))) && read('state.json') === text && posts.length === n, 'state ' + what + ': stopped, untouched');
       open = false; await go(H(20), {}, { firstRun: true }); ok(state().schema === 1 && !Object.values(state().incidents).some(x => x.alarm) && JSON.parse(read('history.json')).length > 1, 'and first_run repairs it, the history stays'); open = true; }
-    fs.writeFileSync(path.join(tmp, 'ops', 'state.json'), good); await go(H(20), {}, { firstRun: true }); ok(state().incidents['owner-check'].alarm.id === JSON.parse(good).incidents['owner-check'].alarm.id, 'first_run never replaces a state that can be read');
+    fs.writeFileSync(path.join(tmp, 'ops', 'state.json'), good); await go(H(20), {}, { firstRun: true }); ok(state().incidents['owner-check'].alarm.id === Object.values(JSON.parse(good).incidents).find(x => x.alarm).alarm.id, 'first_run never replaces a state that can be read');
     for (const f of ['history.json', 'status.json']){ fs.writeFileSync(path.join(tmp, 'ops', f), '{cut'); await go(H(21)); ok(JSON.parse(read(f)) && state().incidents['owner-check'], 'a broken ' + f + ' starts again and stops nothing'); }
     fs.writeFileSync(path.join(tmp, 'ops', 'state.json'), '{cut'); ok(await err(() => go(H(22), {}, { dryRun: true, notify: false })) === '' && read('state.json') === '{cut', 'the dry run of a pull request goes on without it and writes nothing');
     fs.unlinkSync(path.join(tmp, 'ops', 'state.json')); ok(/missing/.test(await err(() => go(H(20)))), 'state gone while the other files are there: stopped');
     fs.rmSync(path.join(tmp, 'ops'), { recursive: true }); open = true; hook = false; await go(H(30), {}, { firstRun: true }); { const a = state().incidents['owner-check']; ok(!a.notifiedAt && !a.alarm.detail && !a.alarm.told, 'the first message did not go out: neither it nor its details count as sent', a); } hook = true;
+    // the public files never say which security check it is, and a changed webhook loses no alarm
+    const names = () => ['state.json', 'status.json', 'history.json'].map(read).join('\n'), kept = read('state.json');
+    ok(/"security-[0-9a-f]{8}"/.test(kept) && /Security attention required/.test(names()) && !/owner-check|secret-scan|Secret scan|"Owner checks"/.test(names()), 'state, status and history name no security check');
+    const doc = JSON.parse(read('status.json')); ok(doc.components.filter(c => /security/i.test(c.name)).length === 1 && doc.components.find(c => c.id === 'security').status === 'maintenance' && doc.overall === 'maintenance', 'one public line for all of them', doc.components.map(c => c.id));
+    const NEW = 'https://discord.com/api/webhooks/222/y', sealed = () => Object.values(JSON.parse(read('state.json')).incidents).filter(x => x.alarm); open = false; const old = sealed()[0].alarm.id;
+    await go(H(31), { DISCORD_HEALTH_WEBHOOK_URL: NEW }); ok(sealed().some(x => x.alarm.id === old && !x.alarm.clearedAt), 'another webhook: the alarm stays, a run that performed only one of the checks does not clear it', sealed());
+    { const d = JSON.parse(read('status.json')), c = d.components.filter(x => /^security/.test(x.id)); ok(c.length === 1 && c[0].status === 'maintenance' && d.overall === 'maintenance', 'and the public line and the whole status still say so', c); }
+    { const inc = Object.assign({}, sealed()[0]), all = healthy(); all.secrets = { files: 1, findings: [], unreadable: [] }; const l = O.lifecycle(O.evaluate(all, null, H(40)), { incidents: { [inc.id]: inc } }, H(40), { ack: old }); ok(!l.incidents[inc.id] && l.resolved.length === 1, 'all of them passed and it was acknowledged: closed'); }
+    fs.writeFileSync(path.join(tmp, 'ops', 'state.json'), kept);
     const said = []; await R.tellStopped({ DISCORD_HEALTH_WEBHOOK_URL: HOOK, GITHUB_REPOSITORY: 'me/repo', GITHUB_RUN_ID: '5' }, async (u, i) => { said.push(i.body); return { status: 200, ok: true }; }); ok(said.length === 1 && /stopped before it finished/.test(said[0]) && /runs\/5/.test(said[0]), 'a stopped run tells the private channel');
   }
 

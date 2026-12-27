@@ -70,6 +70,20 @@ const byOwner = env => env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.GITH
   && !!env.GITHUB_REPOSITORY_OWNER && env.GITHUB_ACTOR === env.GITHUB_REPOSITORY_OWNER && env.GITHUB_TRIGGERING_ACTOR === env.GITHUB_REPOSITORY_OWNER;
 // without the webhook the owner was never told what is wrong, and two findings cannot be told apart: nothing to acknowledge yet
 const ackFrom = env => /^[0-9a-f]{8}$/.test(String(env.ACK_ID || '').trim()) && byOwner(env) && !!env.DISCORD_HEALTH_WEBHOOK_URL ? String(env.ACK_ID).trim() : '';
+/* state.json is public too. The security checks' incidents are kept under a keyed id, the same key as the marks below, and without
+   the name of their check. Without the webhook there is no key: then the ids are only numbered, and
+   this source tells which is which. */
+const sealId = (env, id) => 'security-' + (env.DISCORD_HEALTH_WEBHOOK_URL ? crypto.createHmac('sha256', env.DISCORD_HEALTH_WEBHOOK_URL).update('ops-id|' + id).digest('hex').slice(0, 8) : '0000000' + (O.SECURITY.indexOf(id) + 1));
+function sealState(env, ops){
+  const hide = x => O.SECURITY.includes(x.id) ? Object.assign({}, O.publicIncident(x), { id: sealId(env, x.id) }) : x;
+  return Object.assign({}, ops, { incidents: Object.fromEntries(Object.values(ops.incidents || {}).map(hide).map(x => [x.id, x])), resolved: (ops.resolved || []).map(hide),
+    notified: (ops.notified || []).map(n => O.isSecurity(n.id) ? Object.assign({}, n, { id: 'security' }) : n) });
+}
+function openState(env, ops){
+  const back = Object.fromEntries(O.SECURITY.map(id => [sealId(env, id), id])), NAME = { 'owner-check': 'Owner checks', 'secret-scan': 'Secret scan' };
+  const show = x => back[x.id] ? Object.assign({}, x, { id: back[x.id], component: NAME[back[x.id]] }) : x;
+  return Object.assign(ops, { incidents: Object.fromEntries(Object.values(ops.incidents).map(show).map(x => [x.id, x])), resolved: (ops.resolved || []).map(show) });
+}
 /* What an alarm is about, as marks that may be stored in the public state: keyed with a value only this job has, so that nobody can
    try out what they stand for. Without the webhook there is no such value: then only how many. A new webhook makes every open alarm a
    new occurrence, which is the safe side. */
@@ -235,7 +249,7 @@ async function run(opts){
   const o = Object.assign({ env: process.env, fetch: globalThis.fetch, mode: 'health', notify: true, dryRun: false, log: console.log, now: new Date().toISOString() }, opts);
   const { env, log, now } = o, F = o.fetch, mode = o.mode;
   const D = path.join(o.data, 'ops');
-  const { ops, history, status: lastStatus } = readState(D, o.firstRun || o.dryRun, log);
+  const { ops, history, status: lastStatus } = readState(D, o.firstRun || o.dryRun, log); openState(env, ops);
   const runUrl = (env.GITHUB_SERVER_URL || 'https://github.com') + '/' + (env.GITHUB_REPOSITORY || 'vleejr-lgtm/d2-roll-check') + '/actions/runs/' + (env.GITHUB_RUN_ID || '0');
 
   // a browser report passed in by hand (sanitized here again; anything unexpected is dropped)
@@ -316,11 +330,11 @@ async function run(opts){
   });
   doc.regression = { suites: p.tests || null, pageTests: p.gh && p.gh.tests && p.gh.tests.runs[0] ? { conclusion: p.gh.tests.runs[0].conclusion, at: p.gh.tests.runs[0].created } : null };
   doc.actions = p.gh ? { sync: p.gh.sync ? { state: p.gh.sync.state, last: p.gh.sync.runs.slice(0, 5) } : null } : null;
-  doc.notifications = { sent, recent: ops.notified.slice(0, 10) };
-  const rec = { at: now, mode, overall: result.overall, s: Object.fromEntries(result.checks.map(c => [c.id, c.status])), notified: sent.health + sent.clan, recovery: done.map(a => a.kind) };
+  doc.notifications = { sent, recent: sealState(env, ops).notified.slice(0, 10) };
+  const rec = { at: now, mode, overall: result.overall, s: Object.fromEntries(O.publicChecks(result.checks).map(c => [c.id, c.status])), notified: sent.health + sent.clan, recovery: done.map(a => a.kind) };
   if (!o.dryRun){
     writeJson(path.join(D, 'status.json'), doc);
-    writeJson(path.join(D, 'state.json'), Object.assign(ops, { schema: 1, at: now }));
+    writeJson(path.join(D, 'state.json'), Object.assign(sealState(env, ops), { schema: 1, at: now }));
     writeJson(path.join(D, 'history.json'), [rec, ...history].slice(0, O.KEEP.history));
   }
   log('overall ' + result.label + '; incidents ' + Object.keys(life.incidents).length + ', notified ' + (sent.health + sent.clan) + (sent.skipped ? ' (' + sent.skipped.trim() + ')' : '') + ', recovery ' + (done.map(a => a.kind).join(', ') || 'none'));
@@ -342,11 +356,11 @@ if (require.main === module && process.argv.includes('--stopped')){
   run({ data: arg('--data') || path.join(ROOT, 'ops-data'), intel: arg('--intel') || path.join(ROOT, 'intel-data'), mode, smoke: arg('--smoke') || '', notify: !a.includes('--no-notify'), dryRun: a.includes('--dry-run'), firstRun: a.includes('--first-run') && byOwner(process.env) })
     .then(r => {
       const sum = '### Operations: ' + r.result.label + ' (' + mode + ')\n\n| Component | Status | Summary |\n|---|---|---|\n' +
-        r.result.checks.map(c => '| ' + c.name + ' | ' + c.label + ' | ' + O.sanitize(c.summary, 200).replace(/\|/g, '/') + ' |').join('\n') + '\n';
+        O.publicChecks(r.result.checks).map(c => '| ' + c.name + ' | ' + c.label + ' | ' + O.sanitize(c.summary, 200).replace(/\|/g, '/') + ' |').join('\n') + '\n';
       if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, sum);
       if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'overall=' + r.result.overall + '\n');
       process.exit(0);
     })
     .catch(e => { console.error('ops run failed: ' + O.sanitize(e && e.stack || e, 2000)); process.exit(1); });
 }
-module.exports = { run, readState, ackFrom, tellStopped, probeBungie, probeSite, checkDataset, nextSlot, discord, gh, doRecovery, HOOK_RE };
+module.exports = { run, sealState, openState, readState, ackFrom, tellStopped, probeBungie, probeSite, checkDataset, nextSlot, discord, gh, doRecovery, HOOK_RE };

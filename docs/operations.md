@@ -127,7 +127,8 @@ changes, inventory writes. When recovery fails, the last good data stays live an
 - **Dedupe and cooldown**: one incident per component; the same open incident is repeated at most once a day, at once
   if its severity rises. Alerts that fail to send are retried next run (never marked sent).
 - **Security alarms** (Owner checks, Secret scan) are the exception: they never close by themselves. Detected, acknowledged, cleared,
-  resolved; a return is a new occurrence (`operations-runbook.md`, Close a security alarm).
+  resolved; a return is a new occurrence (`operations-runbook.md`, Close a security alarm). The public files show both as one line,
+  Security checks, with "Security attention required". Which check and what it found is told only in the private channel.
 - **Recovery notices**: one "Recovered" message per incident that had alerted, sent only when this run performed the
   check and it passed. A check that was skipped, could not run, or is missing from a run never resolves an incident
   (an aged out browser report, Bungie not answering, no review file, a daily check on a 6 hourly run).
@@ -190,7 +191,7 @@ when the last health check itself is over 9 h old.
 
 See the runbook sections *Rollback*, *Sync stopped*, *Site behind*, *Dataset invalid*. In short: data rolls back with
 the sync's `rollback` input (pins until `unpin`); code rolls back with a revert PR (main is protected); the ops state can
-be reset by deleting the `ops-data` branch (the next run recreates it; open issues are found again by their marker).
+be reset by deleting the `ops-data` branch and one run by the owner with **first_run** (without it the monitor stops; open issues are found again by their marker).
 
 ## 10. Security considerations
 
@@ -258,7 +259,7 @@ Sequence at that time:
    Administration, Operations: it says "No operations data yet" until step 3.
 3. **First diagnostics run**: Actions, Operations monitor, Run workflow, mode `diagnostics`, notify **off**. Expect
    Operational everywhere (Bungie, sign-in page, sources, manifest, schedule, deploy, site, published data, dataset,
-   scripts, configuration). The run creates the `ops-data` branch; reload the dashboard.
+   scripts, configuration). With **first_run** the run creates the `ops-data` branch; reload the dashboard.
 4. **Discord validation**: run *Discord webhook test* (both) to confirm the two webhooks; then Operations monitor,
    mode `weekly`, notify **on**, once: `#d2-system-health` gets the weekly summary and `#d2-command-center` gets
    "This week in god rolls" only if there was news. Alerts themselves only appear when something is wrong.

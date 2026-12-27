@@ -97,7 +97,7 @@ Do not write the details into a public issue.
 ### Secret scan
 - **Critical, a possible secret in a tracked file**: replace that secret at its provider first, then remove it from the file. The history
   stays public, so removing the text alone does not help. `node tools/ops/secretscan.js` in your checkout names kind and file.
-- **Degraded, could not read everything** or **Stale, no complete scan**: nothing was found, but nothing is proven either. Read the last
+- **Degraded, could not read everything** or **Degraded, no complete scan**: nothing was found, but nothing is proven either. Read the last
   integrity run, or start one.
 
 ### Close a security alarm

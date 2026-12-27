@@ -42,7 +42,7 @@ const T = {
   issueRuns: 3,
   recoverCooldownH: 6,           // one automatic recovery action per kind every 6 h
   alarmRemindH: 20,               // an open security alarm: once a day, also when the daily run starts a little early
-  scanLateH: 36,                 // no complete daily secret scan for this long: stale, never shown as healthy
+  scanLateH: 36,                 // no complete daily secret scan for this long: degraded, never shown as healthy
   recoverMax: 2                  // and at most 2 unsuccessful per kind in 24 h, then a person is asked (no loops)
 };
 const KEEP = { resolved: 50, recovery: 50, history: 120, notified: 200 };
@@ -85,7 +85,10 @@ function sanitizeClient(raw){
 }
 
 /* ===================== health checks ===================== */
-const OPEN_ALARM = 'A check needs the owner now';
+const OPEN_ALARM = 'Security attention required';
+// the checks whose public result never says which of them it is about (status, history, summary: folded; state.json: sealed ids, run.js)
+const SECURITY = ['owner-check', 'secret-scan'], SEALED = /^security-[0-9a-f]{8}$/;
+const isSecurity = id => SECURITY.includes(id) || SEALED.test(id);
 const hours = (a, b) => (Date.parse(b) - Date.parse(a)) / 3600e3;
 const ago = (t, now) => !t ? 'never' : (h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + ' h ago' : Math.round(h / 24) + ' days ago')(hours(t, now));
 function C(id, name, category){ return { id, name, category, status: 'operational', origin: 'internal', summary: '', cause: '', certain: false, action: '', link: DOC, recovery: [], needsIssue: false, labels: [], data: {} }; }
@@ -314,7 +317,7 @@ function evaluate(p, prev, now){
     action: 'Replace that secret at its provider first, then remove it from the file. The history stays public: removing the text alone does not help.' } }));
   else if (p.secrets && (p.secrets.enumerationFailed || (p.secrets.unreadable || []).length)) set(ss, 'degraded', { summary: 'The secret scan could not read everything' + (p.secrets.enumerationFailed ? '' : ' (' + p.secrets.unreadable.length + ' files)') + ': not counted as clean', cause: 'The checkout or a file could not be read', certain: true, action: 'Run node tools/ops/secretscan.js in a local checkout; it names the files.' });
   else if (p.secrets) ss.summary = 'Nothing found in ' + (p.secrets.files || 0).toLocaleString('en-US') + ' tracked files';
-  else if (p.scanAt && hours(p.scanAt, now) > T.scanLateH) set(ss, 'stale', { summary: 'No complete scan for ' + Math.round(hours(p.scanAt, now)) + ' h', cause: 'The daily integrity run did not happen, did not finish, or could not read everything', certain: false, action: 'Actions, Operations monitor: read the last integrity run, or start one (Run workflow, mode integrity).' });
+  else if (p.scanAt && hours(p.scanAt, now) > T.scanLateH) set(ss, 'degraded', { summary: 'No complete scan for ' + Math.round(hours(p.scanAt, now)) + ' h', cause: 'The daily integrity run did not happen, did not finish, or could not read everything', certain: false, action: 'Actions, Operations monitor: read the last integrity run, or start one (Run workflow, mode integrity).' });
   else Object.assign(ss, { summary: 'Checked daily (integrity run)', skipped: true });
   out.push(ss);
 
@@ -409,8 +412,8 @@ const keepResolved = list => { const n = { a: 0, b: 0 }; return list.filter(x =>
 function lifecycle(result, ops, now, opts){
   ops = ops || {}; now = now || result.at;
   const { ack = '', newId = () => Math.random().toString(16).slice(2, 10).padEnd(8, '0') } = opts || {};
-  const inc = {}, resolved = [...(ops.resolved || [])];
-  for (const [id, x] of Object.entries(ops.incidents || {})) inc[id] = x.alarm ? Object.assign({}, x, { alarm: Object.assign({}, x.alarm) }) : x;
+  const inc = {}, resolved = (ops.resolved || []).map(r => r.id === 'config' && /^Possible secret committed/.test(r.summary || '') ? Object.assign({}, r, { id: 'secret-scan', component: 'Secret scan', summary: 'Closed', cause: '', action: '' }) : r);
+  for (const [id, x] of Object.entries(ops.incidents || {})) inc[id] = Object.assign({}, x, x.alarm ? { alarm: Object.assign({}, x.alarm) } : {});   // copies, changed in place below: run.js takes back what was not sent
   const notify = [], recover = [], issues = [];
   for (const id of REMOVED) delete inc[id];   // a check that no longer exists could never close its incident
   const start = (x, marks, times) => { x.alarm = { id: newId(), no: times + 1, detectedAt: now, ackedAt: '', clearedAt: '', marks, log: (x.alarm && x.alarm.log) || [] }; note(x.alarm, now, times ? 'detected again' : 'detected'); x.notifiedAt = ''; x.notifiedSev = ''; };
@@ -426,7 +429,7 @@ function lifecycle(result, ops, now, opts){
   }
   const bad = new Set();
   for (const c of result.checks){
-    if (c.skipped){ if (inc[fpOf(c)]) bad.add(fpOf(c)); continue; }   // not checked this run: an open incident stays as it is
+    if (c.skipped){ const x = inc[fpOf(c)]; if (x){ bad.add(fpOf(c)); if (SECURITY.includes(c.id)) Object.assign(c, { status: x.status, label: x.label }); } continue; }   // not checked this run: an open incident stays as it is
     if (c.status === 'operational') continue;
     const id = fpOf(c); bad.add(id);
     // an open alarm stays as it is while its check cannot say anything: neither worse nor better
@@ -460,6 +463,8 @@ function lifecycle(result, ops, now, opts){
       issues.push({ op: x.issue ? 'update' : 'open', incident: x, check: c });
   }
   const healthy = new Set(result.checks.filter(c => !c.skipped && c.status === 'operational').map(c => fpOf(c)));
+  // an alarm sealed with an earlier webhook: nobody can say any more which check it was, so it needs all of them to pass
+  if (SECURITY.every(id => healthy.has(id))) for (const id of Object.keys(inc)) if (SEALED.test(id)) healthy.add(id);
   for (const [id, x] of Object.entries(inc)){
     // resolved only when this run performed the check and it passed: a missing or skipped check keeps the incident open
     const a = x.alarm;
@@ -486,6 +491,12 @@ function lifecycle(result, ops, now, opts){
     resolved.unshift(done); delete inc[id];
     if (x.notifiedAt) recover.push({ kind: 'resolved', incident: done });
     if (x.issue) issues.push({ op: 'close', incident: done });
+  }
+  // the security incidents count every run alike, performed or not: otherwise the public numbers would tell which check it is. One that
+  // is sealed with an earlier webhook belongs to no check of this run: it still counts in the status
+  for (const [id, x] of Object.entries(inc)) if (isSecurity(id)){
+    if (x.lastSeen !== now){ x.count = (x.count || 0) + 1; x.lastSeen = now; }
+    if (SEALED.test(id)) result.checks.push({ id, name: 'Security checks', category: 'security', origin: 'config', status: x.status, label: x.label, summary: x.summary, skipped: true, recovery: [], labels: ['security'] });
   }
   overall(result);
   return { incidents: inc, resolved: keepResolved(resolved), notify, recover, issues, acked };
@@ -536,7 +547,7 @@ function embedFor(n, runUrl){
     { name: x.certain ? 'Cause' : 'Probable cause (uncertain)', value: clip(x.cause || 'Unknown', 1000) },
     { name: 'Automated recovery', value: clip((x.recovery || []).map(r => '• ' + r.what).join('\n') || 'None attempted', 1000) },
     { name: 'Recommended action', value: clip(resolved ? (x.alarm ? 'None. The check passed and you acknowledged it.' : 'None. Recovered on its own.') : x.action || 'None', 1000) },
-    ...(n.blind ? [{ name: 'Look before you acknowledge', value: clip('The message that says what exactly was found has not reached you. ' + (x.id === 'secret-scan' ? 'Run node tools/ops/secretscan.js in a checkout of main from ' + x.alarm.detectedAt.slice(0, 16) + ' UTC' : 'Run the live check (runbook, Owner checks)') + (x.alarm.clearedAt ? '. It passes now, so the current state no longer shows it.' : ', or wait for the next run that performs the check.'), 1000) }] : []),
+    ...(n.blind ? [{ name: 'Look before you acknowledge', value: clip('The message that says what exactly was found has not reached you. ' + (x.id === 'secret-scan' ? 'Run node tools/ops/secretscan.js in a checkout of main from ' + x.alarm.detectedAt.slice(0, 16) + ' UTC' : (SEALED.test(x.id) ? 'Run node tools/ops/secretscan.js in your checkout, and the live check' : 'Run the live check') + ' (runbook, Owner checks)') + (x.alarm.clearedAt ? '. It passes now, so the current state no longer shows it.' : ', or wait for the next run that performs the check.'), 1000) }] : []),
     ...(!resolved && x.alarm && !x.alarm.ackedAt ? [{ name: 'Close this alarm', value: clip('Only when it is dealt with: ' + ackHow(x.alarm) + '. It closes when the check has passed as well.', 1000) }] : []),
     { name: 'Links', value: clip('[Run](' + runUrl + ') · [Runbook](' + DOC + ')' + (x.issue ? ' · [Issue #' + x.issue + '](https://github.com/' + REPO + '/issues/' + x.issue + ')' : ''), 1000) }
   ];
@@ -695,14 +706,25 @@ function issueFor(x, runUrl){
 /* ===================== the public status file the dashboard reads ===================== */
 // what the public file says about an alarm: state and times, never the marks
 const alarmDoc = a => ({ state: alarmState(a), id: a.id, times: a.no, detectedAt: a.detectedAt, ackedAt: a.ackedAt, clearedAt: a.clearedAt, log: a.log || [] });
+// what the public files say: one line for all security checks, and alarms without the name of their check
+function publicChecks(checks){
+  const S = checks.filter(c => isSecurity(c.id)); if (!S.length) return checks;
+  const w = S.reduce((a, b) => STATUS[b.status] > STATUS[a.status] ? b : a), seen = S.map(c => c.skipped ? c.checkedAt : 'now').find(Boolean) || '';
+  const one = Object.assign({}, w, { id: 'security', name: 'Security checks', category: 'security', origin: 'config', skipped: seen !== 'now', checkedAt: seen === 'now' ? '' : seen, cause: '', action: '', priv: undefined,
+    summary: w.status === 'operational' ? 'Nothing open' : w.status === 'maintenance' ? OPEN_ALARM : /acknowledge/.test(w.summary) ? w.summary : 'A security check is not complete' });
+  return checks.flatMap(c => c === S[0] ? [one] : S.includes(c) ? [] : [c]);
+}
+const publicIncident = x => !isSecurity(x.id) ? x : Object.assign({}, x, { id: 'security' + (x.alarm ? '-' + x.alarm.id : ''), component: 'Security checks', category: 'security', origin: 'config', certain: true, cause: 'Not shown here', recovery: [], labels: ['security'],
+  summary: x.alarm ? x.summary : 'A security check is not complete', action: x.alarm ? x.action : 'Owner: docs/operations-runbook.md, Owner checks' });
 function statusDoc(result, life, ops, extra){
   extra = extra || {};
+  life = Object.assign({}, life, { incidents: Object.fromEntries(Object.entries(life.incidents).map(([k, x]) => [k, publicIncident(x)])), resolved: life.resolved.map(publicIncident) });
   const maint = Object.values(life.incidents).filter(x => x.status === 'maintenance' || SEV[x.severity] >= SEV.error)
     .map(x => ({ id: x.id, problem: x.summary, affected: x.component, severity: x.severity, detected: x.firstSeen, recovery: x.recovery.length, action: x.action, issue: x.issue || 0, report: report(x), prompt: claudePrompt(x) }));
   return {
     schema: 1, ops: VERSION, at: result.at, mode: extra.mode || 'health', overall: result.overall, label: result.label,
     versions: extra.versions || {}, sync: extra.sync || {}, next: extra.next || {},
-    components: result.checks.map(c => ({ id: c.id, name: c.name, status: c.status, label: c.label, origin: c.origin, summary: sanitize(c.summary, 300), category: c.category, checkedAt: c.skipped ? (c.checkedAt || '') : result.at })),
+    components: publicChecks(result.checks).map(c => ({ id: c.id, name: c.name, status: c.status, label: c.label, origin: c.origin, summary: sanitize(c.summary, 300), category: c.category, checkedAt: c.skipped ? (c.checkedAt || '') : result.at })),
     incidents: Object.values(life.incidents).map(x => ({ id: x.id, component: x.component, status: x.status, label: x.label, severity: x.severity, origin: x.origin, summary: x.summary, cause: x.cause, certain: x.certain, action: x.action, firstSeen: x.firstSeen, lastSeen: x.lastSeen, count: x.count, issue: x.issue || 0 })),
     resolved: life.resolved.slice(0, 20).map(x => Object.assign({ id: x.id, component: x.component, summary: x.summary, firstSeen: x.firstSeen, resolvedAt: x.resolvedAt }, x.alarm ? { alarm: alarmDoc(x.alarm) } : {})),
     maintenance: maint,
@@ -712,5 +734,5 @@ function statusDoc(result, life, ops, extra){
   };
 }
 
-const api = { VERSION, SITE, REPO, STATUS, LABEL, SEV, T, KEEP, sanitize, sanitizeClient, evaluate, carry, overall, severityOf, lifecycle, alarmState, recoveryPlan, discordHealth, embedFor, clanUpdate, weekly, classifyChanges, report, claudePrompt, issueFor, marker, ISSUE_LABELS, statusDoc, hours };
+const api = { VERSION, SITE, REPO, STATUS, LABEL, SEV, T, KEEP, sanitize, sanitizeClient, evaluate, carry, overall, severityOf, lifecycle, alarmState, recoveryPlan, discordHealth, embedFor, clanUpdate, weekly, classifyChanges, report, claudePrompt, issueFor, marker, ISSUE_LABELS, statusDoc, publicChecks, publicIncident, isSecurity, SECURITY, hours };
 if (typeof module === 'object' && module.exports) module.exports = api;
