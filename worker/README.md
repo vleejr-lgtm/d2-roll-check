@@ -1,6 +1,6 @@
 # Workers
 
-Two separate things live here. The website needs neither.
+Two separate things live here. The live app is the second one.
 
 ## 1. Keepalive cron (optional): `keepalive-worker.js`
 
@@ -38,7 +38,7 @@ does not change a worker that is already deployed. If you ever deployed it:
 
 Run the sync by hand on GitHub: Actions, Roll intelligence sync, Run workflow.
 
-## 2. App worker (05I, local development only): `app/`
+## 2. App worker: `app/`
 
-Server side Bungie sign-in, cloud sync and the gated Bungie proxy. Nothing of it is provisioned or deployed. See
+The live app: pages, server side Bungie sign-in, cloud sync and the gated Bungie proxy. A separate test environment runs the same code. See
 `app/README.md` and `docs/05i-checkpoint-2.md`.

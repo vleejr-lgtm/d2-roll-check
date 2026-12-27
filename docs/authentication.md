@@ -1,11 +1,11 @@
 # Authentication and sessions
 
-## Website (production, unchanged by 05I except removal of an unused refresh path)
+## Own copy without the Worker (localhost)
 
 Public Bungie OAuth client. The browser holds `{token, exp, bnetId}` for about an hour; no refresh token. Renewal sends
 the player through Bungie again. The `state` value is built with `Math.random` (known, to be replaced).
 
-## App worker (not deployed)
+## App worker (the live app and the test environment)
 
 One authentication path: Bungie's authorization code flow run by the server with a **confidential** client. The app has
 no passwords and issues no second factors; account protection is Bungie's.

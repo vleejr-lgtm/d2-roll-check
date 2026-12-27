@@ -382,6 +382,9 @@ an applicable pass/fail condition.
 
 ## 10. Rollback procedure
 
+> **Out of date since Dec 21 2026.** The live app is a Cloudflare Worker and GitHub Pages is retired. Reverting `main` does not
+> change the live site. Use `disaster-recovery.md`, "Roll back a release". The text below is kept as the record of that time.
+
 05M Phase 4's changes reached production the same way every prior 05M-and-earlier change has: a squash-merged PR
 to `main` triggers `.github/workflows/pages.yml` (`on: push: branches: [main]`), which builds and deploys to
 GitHub Pages. The project's existing, standard rollback path for a website regression is unchanged by this
@@ -392,6 +395,8 @@ touches the Worker, so the Worker's own separate rollback path (`npx wrangler ro
 previous commit) is unaffected and not invoked by anything in this report.
 
 ## 11. Deployment recommendation
+
+> **Out of date since Dec 21 2026**, see section 10: a merge no longer deploys anything.
 
 This is a documentation-only final step. Every Phase 4 application-code change (the `autoRefreshOk` floor raises
 and the seven-page backoff additions) already reached production through the repository's own normal pipeline on

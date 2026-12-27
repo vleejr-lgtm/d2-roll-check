@@ -1,4 +1,4 @@
-# Cloud sync (app worker, not deployed)
+# Cloud sync (app worker)
 
 Local first: the browser's own storage is the working copy. Sync is **off** until the player turns it on and sees a
 preview. Design detail and evidence: `05i-checkpoint-2.md` sections 4 and 5, `05i-checkpoint-3.md` section 2.

@@ -95,6 +95,8 @@ other browsers, save and sync latency against a deployed worker.
 
 ## Compatibility, rollback and release
 
+> **Out of date since Dec 21 2026:** a merge or a revert no longer changes the live site. Use `disaster-recovery.md`, "Roll back a release".
+
 No schema, storage key, database or API change. Builds repaired for fragment sorting are only rewritten on the next
 Update, and the previous version reads them. Rollback is a revert of the pull request and a new Pages deployment;
 saved builds are not restored or rewritten. Release order: owner review, staging check, merge, Pages deployment, check of

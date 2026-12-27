@@ -1,6 +1,7 @@
 # Backup, recovery and rollback (05I)
 
-Commands are for a deployment that does not exist and **have not been run against Cloudflare**; verify them in staging.
+The live app is one Cloudflare Worker that serves the pages and the API. **A change on `main` alone changes nothing live**, neither
+does a revert: only a deployment does. The database restore below has been tried on a local copy only, never on Cloudflare.
 Set `$env:WRANGLER_SEND_METRICS = 'false'` first.
 
 ## What can be lost, and where copies are
@@ -19,7 +20,7 @@ Set `$env:WRANGLER_SEND_METRICS = 'false'` first.
 |---|---|
 | Database data loss window (RPO) | minutes within 7 days (Time Travel); up to 7 days of older loss unless weekly exports are kept |
 | Time to restore service (RTO) | 24 hours (one maintainer) |
-| Website | independent of the worker: unaffected by a worker outage |
+| Website | served by the same Worker. A failed release or an outage there affects the pages and the sign-in together |
 
 Weekly encrypted export, kept privately for 30 days, is **proposed**; it contains player data and sealed tokens.
 
@@ -50,7 +51,7 @@ npx wrangler d1 execute <database> --remote --file=worker/app/ops/post-restore.s
 
 6. **Re-apply what was deleted after the restore point, by hand** (no script exists yet). From the export of step 2:
    accounts with a `delete_account` event after the restore point must be deleted again (the statements in
-   `account.js deleteAccount`); records that were deleted must be deleted again (a deleted `records` row, or a hash in
+   `account.js deleteAccount`; the event holds a keyed code, so matching it to an account needs the `HASH_KEY` of that time); records that were deleted must be deleted again (a deleted `records` row, or a hash in
    `retired`). Until then they are live again.
 7. Check: no sessions, no active grants, Allow In-Game Changes off, a new epoch per account, no active admin passkey
    (`SELECT COUNT(*) FROM admin_wa_credentials WHERE revoked_at IS NULL` is 0) and one new row in `admin_wa_restores`.
@@ -66,7 +67,7 @@ npx wrangler d1 execute <database> --remote --file=worker/app/ops/post-restore.s
 | What | How | Note |
 |---|---|---|
 | Before a merge | close or leave the draft pull request | nothing is live |
-| Website after a merge | revert the squash commit on `main`; Pages redeploys | browser data is unaffected. The earlier code ignores the new IndexedDB records (`d2rcImport`, `d2rcArchive`); imported builds remain ordinary builds |
+| Website, live | the same as Worker code, next row: pages and server go back together. Then revert the commit on `main`, so that the next release does not bring it back | GitHub Pages is retired: reverting `main` alone does nothing for players. Browser data is unaffected. The earlier code ignores the new IndexedDB records (`d2rcImport`, `d2rcArchive`); imported builds remain ordinary builds |
 | Worker code | `tools\deploy\deploy-<environment>.ps1 -Rollback -RollbackVersion <version id>` checks and prints the command (`production-setup.md` 9.7, 9.9). Never raw Wrangler, never while a deployment is open | secrets and data stay |
 | A migration | forward only: write a new migration | `0002` only adds a table; earlier code ignores it |
 | A secret | set the previous value | if it was exposed, never |

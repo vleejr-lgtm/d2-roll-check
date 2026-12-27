@@ -1,7 +1,7 @@
 # Operational runbooks (05I)
 
 Website monitoring and roll data: `operations.md` and `operations-runbook.md`. Incidents: `incident-response.md`.
-Recovery: `disaster-recovery.md`. The app worker entries apply only after a deployment.
+Recovery: `disaster-recovery.md`. The app worker serves the live app and the test environment.
 
 ## CI security checks
 
@@ -17,7 +17,9 @@ State on Dec 1 2026 (read through the GitHub API, nothing changed): dependency g
 SBOM endpoints refuse for the repository owner), Dependabot alerts off, secret scanning and push protection off. The last
 three are free for public repositories and recommended; they are the owner's settings.
 
-Update Dec 1 2026 (checkpoint 5): the dependency graph is enabled; `Dependency review` passed on `7e7efd1` (Security checks run 46713402232). Dependabot security updates are on. Secret scanning and push protection are still off (read through the API).
+Update Dec 1 2026 (checkpoint 5): the dependency graph is enabled; `Dependency review` passed on `7e7efd1` (Security checks run 46713402232). Dependabot security updates are on.
+
+Update Dec 26 2026 (read through the API): secret scanning and push protection are on.
 
 ## App worker
 
