@@ -77,8 +77,13 @@ export async function gameChangesWrite(deps, env, s, req){
   requireOwner(s, b.owner);
   if (typeof b.on !== 'boolean') throw new HttpError(400, 'bad_request');
   await limit(deps, env, 'gc|' + s.owner, 30, 60);
-  await env.DB.prepare('INSERT INTO game_changes (owner, bnet_id, allow, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (owner) DO UPDATE SET allow = excluded.allow, updated_at = excluded.updated_at')
-    .bind(s.owner, s.bnet_id, b.on ? 1 : 0, deps.now()).run();
+  await deps.hook('consent-write', { owner: s.owner });
+  // on: only while this session still exists, so that a request already under way when the account was deleted leaves no
+  // consent behind for the next sign-in. Off always counts (no row = off), also when the session has just ended.
+  const r = !b.on ? await env.DB.prepare('UPDATE game_changes SET allow = 0, updated_at = ?1 WHERE owner = ?2').bind(deps.now(), s.owner).run()
+    : await env.DB.prepare('INSERT INTO game_changes (owner, bnet_id, allow, updated_at) SELECT ?1, ?2, 1, ?3 WHERE EXISTS (SELECT 1 FROM sessions WHERE id_hash = ?4) ON CONFLICT (owner) DO UPDATE SET allow = excluded.allow, updated_at = excluded.updated_at')
+      .bind(s.owner, s.bnet_id, deps.now(), s.id_hash).run();
+  if (b.on && !r.meta.changes) throw new HttpError(401, 'signin_required');
   await audit(deps, env, 'game_changes', s.bnet_id, b.on ? 'on' : 'off');
   return json({ owner: s.owner, on: b.on, writesEnabled: env.WRITES_ENABLED === 'true' });
 }

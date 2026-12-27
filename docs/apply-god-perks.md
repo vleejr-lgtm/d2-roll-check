@@ -58,7 +58,7 @@ The detail view said "Your selected perks score as well as the curated Boss DPS 
 ## Rollback
 - Instant, per browser: untick the setting (or run `localStorage.removeItem('applyPerks')`). Off is the default for every other browser.
 - Perks on a weapon: **Restore previous perks** after a run, or switch them back in game (only free, reversible perk switches are ever made).
-- Code: open a PR that reverts the squash merge commit (`git revert <sha>` on a new branch; main is protected), merge it; Pages redeploys from main. No storage key or saved data changes shape in this PR (one new key, `applyPerks`), so a revert needs no data cleanup.
+- Code: open a PR that reverts the squash merge commit (`git revert <sha>` on a new branch; main is protected), merge it. That alone does not change the live app (`disaster-recovery.md`, "Roll back a release"). No storage key or saved data changes shape in this PR (one new key, `applyPerks`), so a revert needs no data cleanup.
 
 ## Task 03A: every owned weapon surface, speed and feedback (`fix/perk-application-performance`)
 The panel and every weapon perk change are one shared implementation now: `perkpanel.js` (`window.PerkPanel`) on every page, on top of `applyplan.js` (rules, plan, executor) and `weaponeval.js` (evaluation). My Weapons mounts it in the detail view; the roll card (stream.js) mounts it from its action line on Vault, Characters, All + vault, Postmaster and the Activity stream. No page has its own copy.

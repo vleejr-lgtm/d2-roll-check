@@ -1,9 +1,7 @@
 # Staging setup: the owner's exact steps (05I checkpoint 5)
 
-**Steps 1 and 2 are done. Step 3 (Access) is in progress, with one open item before it can be trusted.**
-Step 4's Bungie application is reported done by the owner. `docs/05i-checkpoint-5-review.md` sections 16 to 18
-have the full record. Nothing here was deployed: no Worker exists at the real hostname, and no secret has been
-entered (step 5). Claude does not have the Bungie credentials step 4 describes.
+**The test environment is deployed and in use.** The steps are kept as the record of how it was set up; for a release use section 7.
+`docs/05i-checkpoint-5-review.md` sections 16 to 18 have the full record.
 
 Scope: one staging deployment, invitation-only. Live Bungie writes were left off (`WRITES_ENABLED = "false"`)
 through checkpoint 5; as of 05M Phase 1 (owner approval, Dec 21 2026) staging's own `WRITES_ENABLED` is
@@ -344,7 +342,7 @@ nothing and need no Cloudflare change. Do not run any step as a live deployment 
    was deployed.
 7. **Done on Dec 15 to 16 2026 under the owner's written authorization; kept for the next deployment.** Before any live staging deployment, a separate authorization is needed, with these manual prerequisites checked by you:**
    your explicit go for deploying (`docs/05i-checkpoint-5-review.md` section 8), pending D1 migrations reviewed and applied
-   by hand, `WRITES_ENABLED = "false"` in `[env.staging.vars]`, the Cloudflare Access application and its second factor
+   by hand, `WRITES_ENABLED` in `[env.staging.vars]` as last approved (`"true"` for four operations since Dec 21 2026), the Cloudflare Access application and its second factor
    in place and verified (`docs/admin-operations.md`), the current rollback identifier known
    (`docs/05i-checkpoint-5-review.md` section 7.4), and the build id and revision written down.
 8. **During that separately authorized deployment:** `.\tools\deploy\deploy-staging.ps1 -Build <id> -Deploy -AuthorizeDeploy <id> -Authorization <authorization id>`.

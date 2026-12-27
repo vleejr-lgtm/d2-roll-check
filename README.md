@@ -6,9 +6,7 @@ D2 Command Center is an independent, unofficial, non-commercial community compan
 
 © Bungie, Inc. All rights reserved. Destiny, the Destiny Logo, Bungie and the Bungie logo are among the trademarks of Bungie, Inc.
 
-The repository and site address are unchanged until the owner approves a cutover.
-
-A local page that grades your Destiny 2 weapons against several community god roll lists. You can also open any weapon to see its perks and stats like godroll.tv, save your own god roll, and (signed in) lock, pull and apply perks in game.
+A local page that grades your Destiny 2 weapons against several community god roll lists. You can also open any weapon to see its perks and stats like godroll.tv, and save your own god roll. The features that lock, pull or change gear in game are switched off on the live app.
 
 ## Files
 
@@ -28,26 +26,19 @@ A local page that grades your Destiny 2 weapons against several community god ro
 
 ## Use it online
 
-The app is hosted on GitHub Pages: **https://vleejr-lgtm.github.io/d2-roll-check/**. Friends open the link and click **Sign in with Bungie** with their own account. There is nothing to set up on their side.
+The app is at **https://d2rc-app-production.d2commandcenter.workers.dev**. Open the link and choose **Sign in with Bungie**. There is nothing to set up. Weapon Lookup, Today and Shaders also work without signing in.
 
-How it works: the site uses one shared Bungie app. Its API key and OAuth client_id are stored as GitHub repository secrets, and the deploy workflow (`.github/workflows/pages.yml`) writes them into `config.js` on the live site only. They are never committed. On the hosted site, Settings hides the key fields and only shows the god roll lists.
+**The live app is read only.** It shows, rates and plans, but it cannot move, equip, lock or change anything in your game. Features described below that change gear are switched off there.
 
-One time setup (repo owner):
+How it works:
 
-1. Create a Bungie app at bungie.net/en/Application for the hosted site:
-   * OAuth Client Type: **Public**
-   * Redirect URL: `https://vleejr-lgtm.github.io/d2-roll-check/`
-   * Origin Header: `https://vleejr-lgtm.github.io`
-   * Scope: the same three as below
-2. Save the key and client_id as repo secrets (`gh secret set BUNGIE_API_KEY` and `gh secret set BUNGIE_CLIENT_ID`, each prompts for the value).
-3. Switch Pages to deploy from the workflow: `gh api -X PUT repos/vleejr-lgtm/d2-roll-check/pages -f build_type=workflow`.
-4. Every merge to `main` redeploys. To change the key, update the secret and re-run the workflow (`gh workflow run "Deploy site"`).
+- The site, the sign-in and the optional sync run on one Cloudflare Worker with its own database.
+- You sign in at bungie.net. The server keeps your Bungie sign-in encrypted. Your browser gets a session cookie, and no Bungie key or token.
+- Images and large public game data files come straight from bungie.net. Published roll data comes from this repository's `intel-data` branch on GitHub.
+- Tags, notes and builds stay in your browser unless you turn on cloud sync in Settings.
+- You stay signed in for up to 24 hours, or up to 90 days on a device you choose to trust.
 
-The key can still be read from the live site in a browser, which is how every Bungie web app works. It only works from the app's Origin, and nobody can touch an account without signing in with it.
-
-Tags, notes and sign-in are saved per browser, so each friend's tags stay their own.
-
-Bungie sign-ins last about an hour. After you've signed in once, the site renews it for you: when it runs out it takes a quick trip through bungie.net and comes straight back (no Approve screen, as long as you're still logged in to bungie.net). It never does this in the middle of a scan or in a background tab. Sign out turns it off.
+A separate test environment with its own database and keys is used before releases. It is not for players. The earlier GitHub Pages address is retired and no longer works.
 
 ## One time setup (run it on your PC)
 
@@ -58,7 +49,7 @@ Bungie sign-ins last about an hour. After you've signed in once, the site renews
    * Origin Header: `https://localhost:8443`
    * Save Changes. Copy the **API Key** and the **OAuth client_id**.
 2. Run `powershell -ExecutionPolicy Bypass -File .\start-server-https.ps1`. Accept the one admin prompt. It creates a certificate for localhost, trusts it on this PC, and binds it to port 8443. Remove it any time with `-Uninstall`.
-3. In the app, open Settings, paste the API key and client_id, Save.
+3. Run `tools\dev\setup-local-config.ps1` once and enter the API key and client_id. They stay in a local file that Git ignores.
 4. Click **Sign in with Bungie**, approve on bungie.net, and the app scans your weapons.
 
 Sign-in lasts about an hour (Bungie gives this kind of app no refresh token). Click Sign in again when it expires.

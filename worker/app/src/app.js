@@ -131,20 +131,26 @@ export function createApp(overrides){
         return json({ error: 'internal' }, 500, timed);
       }
     },
-    // expired temporary rows always; records and events only when the owner set a retention period
+    // expired temporary rows always; records and events only when the owner set a retention period. One failing step does
+    // not stop the others. Every run leaves one event without an account (cleanup: ok or partial); a failed step fails the run
     async scheduled(event, env){
       if (!env.DB) return;
       const db = env.DB, now = deps.now();
-      await db.batch([
+      let failed = 0, left = false;
+      const step = async f => { try { await f(); } catch (e){ failed++; console.error('cleanup step failed:', e && e.name); } };
+      await step(() => db.batch([
         db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?1').bind(now),
         db.prepare('DELETE FROM sessions WHERE expires_at <= ?1 OR ?1 - last_seen >= idle_ms').bind(now),
         db.prepare('DELETE FROM limits WHERE expires_at <= ?1').bind(now),
         db.prepare('DELETE FROM admin_wa_challenges WHERE expires_at <= ?1').bind(now)
-      ]);
+      ]));
       const t = retentionDays(env.TOMBSTONE_DAYS), a = retentionDays(env.AUDIT_DAYS), o = retentionDays(env.OPS_DAYS);
-      if (t) await sync.purgeDeletions(deps, env, t);
-      if (a) await db.prepare('DELETE FROM events WHERE at < ?1').bind(now - a * 864e5).run();
-      if (o) await db.batch([db.prepare('DELETE FROM sync_ops WHERE at < ?1').bind(now - o * 864e5), db.prepare('DELETE FROM action_ops WHERE at < ?1').bind(now - o * 864e5)]);
+      if (a) await step(() => db.prepare('DELETE FROM events WHERE at < ?1').bind(now - a * 864e5).run());
+      if (o) await step(() => db.batch([db.prepare('DELETE FROM sync_ops WHERE at < ?1').bind(now - o * 864e5), db.prepare('DELETE FROM action_ops WHERE at < ?1').bind(now - o * 864e5)]));
+      if (t) await step(async () => { left = (await sync.purgeDeletions(deps, env, t)).left; });   // the largest step last
+      // written directly, not through audit(): a run that cannot record itself must not look like a good one
+      await db.prepare("INSERT INTO events (at, type, actor, outcome) VALUES (?1, 'cleanup', '-', ?2)").bind(now, failed || left ? 'partial' : 'ok').run();
+      if (failed) throw new Error('cleanup incomplete');
     }
   };
 }

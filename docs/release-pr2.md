@@ -166,7 +166,10 @@ Modified: `index.html`, `armor.html`, `vault.html`, `character.html`, `vendors.h
 
 Deploy: owner marks PR #54 ready, reviews, merges to `main`; `pages.yml` deploys and stamps `__BUILD__` (new scripts
 `weaponeval.js`, `weaponview.js` are copied by `*.js`). The intel-data branch and sync workflow need no change.
-Rollback: revert the merge commit on `main` (Pages redeploys the previous build); saved data stays compatible
+
+> **Out of date since Dec 21 2026:** a merge or a revert no longer changes the live site. Use `disaster-recovery.md`, "Roll back a release".
+
+Rollback at that time: revert the merge commit on `main` (Pages redeploys the previous build); saved data stays compatible
 (new keys `rollPrefs`, `charInvOpen`, `tagLockSyncOk` and sessionStorage `wFilters` are ignored by the old build;
 `verdicts:weapons` entries keep their first five fields). Intel data rollback: run the sync workflow with
 `rollback <version>` (pins the snapshot), `unpin` to resume.

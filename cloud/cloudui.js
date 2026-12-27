@@ -125,7 +125,7 @@
     if (gone.length) h += '<details class="drawer" id="clRemoved"><summary>Removed by sync (' + gone.length + ')</summary><div class="drawer-body"><ul class="ilist">' + gone.map((x, i) => '<li><b>' + esc(x.body && x.body.name || 'Build') + '</b> <span class="dim-lbl">' + esc(when(x.at)) + '</span> <button type="button" class="ghost" data-clrestore="' + i + '">Restore as a copy</button></li>').join('') + '</ul></div></details>';
     return h;
   }
-  const dataHtml = () => !M.session || !M.session.signedIn ? '' : '<h4>Your cloud data</h4><p class="dim-lbl">The server keeps what you sync, your sign-ins and a short security log (kept 90 days). It never keeps your inventory.</p>' +
+  const dataHtml = () => !M.session || !M.session.signedIn ? '' : '<h4>Your cloud data</h4><p class="dim-lbl">The server keeps what you sync, your sign-ins, your Bungie sign-in in encrypted form, technical records of syncs and in-game changes, short lived request counters, and a security log set to expire after 90 days. Your inventory passes through it and is not saved, except for what you sync in builds, tags and notes.</p>' +
     '<div class="bar"><button type="button" class="ghost" data-cl="export">Download cloud data</button><button type="button" class="ghost" data-cl="disconnect">Disconnect Bungie</button><button type="button" class="ghost danger" data-cl="delete">Delete cloud data</button></div>';
   // 05M Phase 1 (owner approval, Dec 21 2026): the native "Allow In-Game Changes" box (#gameChangesOn) is not
   // usable here -- it sits inside index.html's #setHooks, which 05J hides unconditionally on every build (it
@@ -234,14 +234,14 @@
       if (act === 'signin') await M.askSignIn();
       else if (act === 'devices'){ const r = await M.api.get('/api/sessions'); if (r.status !== 200) throw new Error((r.data || {}).error); devices = r.data.sessions; }
       else if (act === 'out'){ if (await root.signOut()) root.location.reload(); else throw new Error('Could not confirm sign-out with the server. Try again.'); }
-      else if (act === 'outall'){ if (await ask({ title: 'Sign out everywhere', body: 'Every device and browser signed in with your account is signed out, this one too. Your builds stay on each device.', ok: 'Sign out everywhere', danger: true })){ if (await call('/api/auth/logout-all')){ M.localSignOut(); root.location.reload(); } } }
+      else if (act === 'outall'){ if (await ask({ title: 'Sign out everywhere', body: 'Every device and browser signed in with your account is signed out, this one too. Your builds stay on each device. The server can keep your encrypted Bungie sign-in until you disconnect Bungie or delete your cloud data.', ok: 'Sign out everywhere', danger: true })){ if (await call('/api/auth/logout-all')){ M.localSignOut(); root.location.reload(); } } }
       else if (act === 'preview') await preview();
       else if (act === 'now') await M.run();
       else if (act === 'off'){ if (await ask({ title: 'Turn off sync', body: 'This device stops sending and receiving. Nothing is deleted here or in the cloud.', ok: 'Turn off' })) M.sync = await M.engine.disable(); }
       else if (act === 'export') await exportData();
       else if (act === 'disconnect'){ if (await ask({ title: 'Disconnect Bungie', body: 'The server forgets your Bungie sign-in and signs out every device. Synced data is kept. To also remove the app at Bungie, use bungie.net, Settings, Accounts and Linking.', ok: 'Disconnect', danger: true })){ if (await call('/api/account/disconnect')){ M.localSignOut(); root.location.reload(); } } }
       else if (act === 'delete'){
-        const r = await dialog('Delete cloud data', '<p>Everything the server holds for your Bungie account is deleted and every device is signed out. What is saved in this browser stays here.</p><p class="dim-lbl">Backups the host keeps age out on their own within 7 days.</p><label>Type DELETE to confirm <input type="text" id="clDeleteWord" autocomplete="off"></label>',
+        const r = await dialog('Delete cloud data', '<p>Your synced data, your Bungie sign-in, your sessions, your in-game change setting and the records of syncs and in-game changes are deleted from the server, and every device is signed out. What is saved in this browser stays here.</p><p class="dim-lbl">Not deleted right away: security log entries with a scrambled form of your account id, set to expire after 90 days; request counters, within about a day; and backups the host keeps, within 7 days.</p><label>Type DELETE to confirm <input type="text" id="clDeleteWord" autocomplete="off"></label>',
           [{ id: 'no', label: 'Cancel' }, { id: 'go', label: 'Delete', primary: true, danger: true }]);
         if (r && r.id === 'go'){
           if (r.root.querySelector('#clDeleteWord').value !== 'DELETE') say('Nothing was deleted: type DELETE exactly.', true);

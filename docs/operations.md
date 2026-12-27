@@ -38,7 +38,7 @@ webhooks); this PR adds one workflow, one branch of status files and a few hundr
 | Workflow | `.github/workflows/ops-monitor.yml` | Schedules, modes, saves the `ops-data` branch |
 | Browser telemetry | `core.js` (`opsNote`, `opsPerk`, `opsReport`) | localStorage `opsTelemetry`, aggregated, 7 days |
 | Perk monitoring | `perkpanel.js` (`track`, `confirmAfterThrottle`), `stream.js` | Perk run outcomes, KI-03A-1 recheck |
-| Dashboard | `worker/app/src/adminpage.js` (owner only, `docs/admin-operations.md`) | The monitor's status, incidents and recovery. Not deployed yet |
+| Dashboard | `worker/app/src/adminpage.js` (owner only, `docs/admin-operations.md`) | The monitor's status, incidents and recovery |
 | Browser diagnostics | `index.html` (`renderOpsDash`, `#opsBox`, `#opsDash`) | Settings, Developer diagnostics, This browser |
 | Worker | `worker/keepalive-worker.js` (cron only) | Keepalive for both workflows |
 
@@ -248,7 +248,9 @@ plan are unchanged. No paid AI: the Claude Code prompt is text for the admin to 
 
 ## 15. Deployment
 
-Nothing here is deployed until the owner merges. Sequence:
+> **Out of date since Dec 21 2026:** a merge or a revert no longer changes the live site. Use `disaster-recovery.md`, "Roll back a release".
+
+Sequence at that time:
 
 1. **Merge PR #58** (squash, approval required). The push to main runs *Deploy site* (pages.yml): the site gets the
    new core.js telemetry, perk monitoring and the Operations dashboard. No secret changes are needed.
@@ -283,4 +285,4 @@ Cloudflare Workers free plan (two cron triggers a day, a handful of requests); D
   `automation` issues can be closed by hand; deleting the `ops-data` branch resets the monitor's memory.
 - Worker: `wrangler rollback` in `worker/` (or delete the worker).
 - Data: Roll intelligence sync, Run workflow, rollback `<version>` (see the runbook).
-- Code: revert PR on main; Pages redeploys.
+- Code of the live app: `disaster-recovery.md`, "Roll back a release". Reverting main alone changes nothing live.
