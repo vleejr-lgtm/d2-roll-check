@@ -646,8 +646,8 @@ try:
     perf = 'PERF 1500 pieces: 2801 ms engine, 3.1 s wall, max gap %d ms'
     with open(os.path.join(HERE, 'e2e_build_creator.py'), encoding='utf-8') as f:
         real_test = f.read()
-    check("'PERF 1500 pieces: %d ms engine, %.1f s wall, max gap %d ms'" in real_test and 'check(gaps[0] < 200, ' in real_test,
-          'the real test still prints the line that is read here, and its limit is still 200 ms')
+    check("print('PERF 1500 pieces: %d ms engine, %.1f s wall, max gap %d ms' % (ms, time.time() - t1, gaps[0]), flush=True)" in real_test
+          and 'check(gaps[0] < 200, ' in real_test, 'the real test still prints the line that is read here at once, and its limit is still 200 ms')
     late = "print(%r); print('errors', [%r])" % (perf % 213, sig)
     first, again = 'TIMING e2e_build_creator.py, first attempt: ', 'TIMING e2e_build_creator.py, retry: '
     for i, (label, one, two, want, lines) in enumerate((
@@ -656,13 +656,13 @@ try:
             ('red twice', late, late.replace('213', '250'), 1, [first + (perf % 213)[5:], again + (perf % 250)[5:]]),
             ('red without a retry', "print(%r); print('errors', ['something else'])" % (perf % 900), '', 1, [first + (perf % 900)[5:]]),
             ('a hang after the measurement', "print(%r); sys.stdout.flush(); time.sleep(30)" % (perf % 40), '', 1, [first + (perf % 40)[5:]]),
-            ('a crash before it', "raise RuntimeError('x')", '', 1, [first + 'not measured']),
-            ('green without it', "print('errors []')", '', 0, [first + 'not measured']),
-            ('retried, the retry without it', late, "print('errors []')", 0, [first + (perf % 213)[5:], again + 'not measured']))):
+            ('a crash before it', "raise RuntimeError('x')", '', 1, [first + 'no measurement in the output']),
+            ('green without it', "print('errors []')", '', 0, [first + 'no measurement in the output']),
+            ('retried, the retry without it', late, "print('errors []')", 0, [first + (perf % 213)[5:], again + 'no measurement in the output']))):
         flag = os.path.join(tmp, 'timing-%d.flag' % i)
         folder = make_suite('timing_%d' % i, {'e2e_other.py': "print('PERF 1500 pieces: 1 ms engine, 1.0 s wall, max gap 1 ms'); print('errors []')\n", 'e2e_build_creator.py': (
             "import os, sys, time\nif os.path.exists(%r):\n    %s\nelse:\n    open(%r, 'w').close(); %s\n") % (flag, two or 'pass', flag, one)})
-        if 'hang' in label: ra.run = lambda p, timeout=1.5: real_run(p, timeout)
+        if 'hang' in label: ra.run = lambda p, timeout=8: real_run(p, timeout)  # long enough for a slow start: the line must be out before
         try: rec = fresh(); code, out = run_main(folder, ['--shard', '0/1', '--receipt', rec])
         finally: ra.run = real_run
         check(code == want and os.path.exists(rec) == (not want) and [l for l in out.splitlines() if l.startswith('TIMING')] == lines,

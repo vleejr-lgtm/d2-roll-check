@@ -408,7 +408,7 @@ async def main():
         gaps = await pg.evaluate("(() => { clearInterval(GT); const g = GAPS.slice().sort((a, b) => b - a); return [Math.round(g[0] || 0), g.length]; })()")
         check(st in ('optimal', 'best-found'), '1,500 pieces (3 classes) with demanding goals and every tuning: %s in %d ms' % (st, ms))
         check(gaps[0] < 200, 'page stays responsive during the run (longest timer gap %d ms over %d ticks)' % tuple(gaps))
-        print('PERF 1500 pieces: %d ms engine, %.1f s wall, max gap %d ms' % (ms, time.time() - t1, gaps[0]))
+        print('PERF 1500 pieces: %d ms engine, %.1f s wall, max gap %d ms' % (ms, time.time() - t1, gaps[0]), flush=True)  # run_all.py reports it, also when the test hangs later
         # an older page run can not overwrite a newer one: start a long run, change a goal, start again
         await pg.evaluate("""(() => { const o = OptView.opt(); o.items = OptGen.inventory(1500, 7); o.modTable = OptGen.MOD_TABLE; o.result = null;
             o.s = BuildOpt.normalizeSettings(Object.assign(BuildOpt.defaults(2), { stats: Object.assign(BuildOpt.defaults(2).stats, { Grenade: { min: 150, max: 200 }, Health: { min: 100, max: 200 }, Class: { min: 70, max: 200 } }), upgrades: { masterwork: 'assume', tuning: 'optimize' } }));

@@ -73,14 +73,14 @@ ASSERTION_ALLOWLIST = {
 
 # A measurement that is reported for every run of a test, green or red, the first attempt and the retry apart. Reporting
 # only: it is read from what the test printed anyway, after the test has ended, and decides nothing about pass, fail or
-# retry. It shows how long the page stood still, not why.
+# retry. It is the longest gap between two ticks of a page timer during one search, and does not say why it was that long.
 TIMING = {'e2e_build_creator.py': re.compile(r'^PERF (1500 pieces: \d+ ms engine, \d+\.\d s wall, max gap \d+ ms)$', re.M)}
 measured = {}  # name -> the measurement of its latest attempt, taken out when it is printed
 
 
 def print_timing(name, attempt):
     if name in TIMING:
-        print('TIMING %s, %s: %s' % (name, attempt, measured.pop(name, None) or 'not measured'), flush=True)
+        print('TIMING %s, %s: %s' % (name, attempt, measured.pop(name, None) or 'no measurement in the output'), flush=True)
 
 
 def classify(ok, returncode, text, lines, timed_out):
