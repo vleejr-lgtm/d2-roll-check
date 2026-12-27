@@ -30,7 +30,7 @@ async function device(bnet, data, o = {}){
   };
   const adapter = kind => ({ newId: () => String(9e14 + Math.floor(Math.random() * 1e12)), gone: async id => !data[kind].has(id), list: async () => [...data[kind]].map(([id, body]) => ({ id, body, rev: 1 })),
     get: async id => data[kind].has(id) ? { id, body: data[kind].get(id), rev: 1 } : null, put: async (id, b) => void data[kind].set(id, b), remove: async id => void data[kind].delete(id), content: b => b,
-    copy: async (id, n) => { data[kind].set(n, data[kind].get(id)); return n; } });
+    copy: async (id, n) => { data[kind].set(n, data[kind].get(id)); if (D.failCopy && !--D.failCopy) throw new Error('storage'); return n; } });
   D.engine = () => CS.createSync({ owner: br.owner, api: API.createApi({ fetch: send }), kv, now: () => W.now() + (D.skew || 0), lock: null, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 5))), alive: () => D.live, onProgress: n => { (D.left = D.left || []).push(n); if (D.badScreen) throw new Error('screen'); }, adapters: { tag: adapter('tag'), note: adapter('note') } });
   D.sync = D.engine(); D.run = () => D.sync.sync();
   D.start = async () => { const p = await D.sync.preview(); return D.sync.enable({ upload: p.upload.map(x => x.key) }); };
@@ -65,6 +65,14 @@ console.log('1. told to wait at the first upload');
   const key = [...D.m.keys()].find(k => D.m.get(k) && D.m.get(k).localOnly); const st = copy(D.m.get(key)); for (const id of many) st.localOnly['note/' + id] = 'quota'; D.m.set(key, st);
   D.m.set = (k, v) => { writes++; return set(k, v); }; const r = await D.sync.upload(many.map(id => 'note/' + id)); D.m.set = set;
   ok(writes <= 3 && r.kept === 0 && r.status !== 'synced', 'all of 3,000 kept records marked with a write or two, not one each', [writes, r.kept, r.status]);
+}
+{
+  // several builds that may have arrived, uploaded as copies in one step, and the storage fails on the second
+  const D = await device(fresh(), records(6)); await D.sync.preview(); await D.sync.enable({ upload: [] }); const ids = [...D.data.note.keys()], key = [...D.m.keys()].find(k => D.m.get(k) && D.m.get(k).localOnly), st = copy(D.m.get(key));
+  for (const id of ids) st.localOnly['note/' + id] = 'unconfirmed_upload'; D.m.set(key, st); const bodies = ids.map(id => JSON.stringify(D.data.note.get(id))).sort();
+  D.failCopy = 2; let threw = false; try { await D.sync.upload(ids.map(id => 'note/' + id)); } catch { threw = true; } D.failCopy = 0;
+  let r = await D.run(); for (const x of r.localOnly) await D.sync.upload(x.key); r = await D.run();
+  ok(threw && r.status === 'synced' && [...D.data.note.values()].map(b => JSON.stringify(b)).sort().join() === bodies.join() && same(await D.compare()), 'a failure in the middle of several copies: each record is there once, here and in the cloud', [threw, brief(r), D.data.note.size]);
 }
 console.log('2. told to wait in the middle');
 {

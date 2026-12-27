@@ -180,7 +180,7 @@
     if (y.status === 'unavailable') return h + '<p class="dim-lbl" id="clUnavailable">The saved sync state could not be read in this browser right now, so nothing is changed. Your builds stay where they are. Reload the page to try again.</p>';
     if (y.status === 'reset') h += '<div class="iwarn"><p>The cloud data of this account was deleted. Nothing was removed here and nothing is sent until you turn sync on again and choose what to upload.</p></div>';
     if (y.enabled) h += notes(y);
-    const searches = '<label class="setcheck"><input type="checkbox" id="clSearches"' + (M.searchesOn(s.owner) ? ' checked' : '') + '> Also sync saved searches kept from an import</label>';
+    const searches = '<label class="setcheck"><input type="checkbox" id="clSearches"' + (M.searchesOn(s.owner) ? ' checked' : '') + (running ? ' disabled' : '') + '> Also sync saved searches kept from an import</label>';
     if (!y.enabled) return h + '<p class="dim-lbl">Off. Your builds, tags and notes stay in this browser only. Turning it on shows what would happen first.</p><div class="bar"><button type="button" class="primary" data-cl="preview">Turn on sync</button></div>' + searches;
     h += '<p class="dim-lbl cl-last">' + lastLine(y) + '</p><div class="bar"><button type="button" class="ghost" data-cl="now">Sync now</button><button type="button" class="ghost" data-cl="off">Turn off sync</button></div>' + searches;
     if (y.conflicts.length) h += '<h4 id="clConflicts">Changed on two devices (' + y.conflicts.length + ')</h4>' + (y.conflicts.length > 50 ? '<p class="dim-lbl">Showing 50 of ' + y.conflicts.length + '.</p>' : '') + '<ul class="ilist">' + y.conflicts.slice(0, 50).map(c => {
@@ -237,7 +237,8 @@
     const q = v => (root.CSS && CSS.escape ? CSS.escape(v) : v), d = e.dataset || {}, conf = e.closest('[data-clconf]');
     const sel = e.id ? '#' + q(e.id) : d.clres && conf ? '[data-clconf="' + q(conf.dataset.clconf) + '"] [data-clres="' + d.clres + '"]' : d.clupload ? '[data-clupload="' + q(d.clupload) + '"]' : d.cluploadall ? '[data-cluploadall="' + q(d.cluploadall) + '"]'
       : d.clrevoke ? '[data-clrevoke="' + q(d.clrevoke) + '"]' : d.cl ? '[data-cl="' + d.cl + '"]' : e.tagName === 'SUMMARY' && e.parentNode.id ? '#' + q(e.parentNode.id) + ' > summary' : '';
-    return () => { const n = (sel && p.querySelector(sel)) || p.querySelector('#clSync'); if (n) n.focus({ preventScroll: true }); };
+    return () => { const n = (sel && p.querySelector(sel)) || p.querySelector('#clSync'); if (n) n.focus({ preventScroll: true });
+      if (doc.activeElement !== n && p.querySelector('#clSync')) p.querySelector('#clSync').focus({ preventScroll: true }); };   // still there, but inside a list that closed
   }
   // one region that stays while the panel is drawn again. It speaks when the state changes, not when the page opens and not twice
   let spoken = null;
