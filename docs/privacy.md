@@ -54,13 +54,13 @@ Opening the sync preview creates an empty entry for your account, even if you ca
 
 **What we store:** how many sync requests came from older and from current versions of the app. These are normally two numbers a day (UTC), for all players together.
 
-We count one kind of request: the one that asks our server for the state of your synced data. The app sends it at the start of a sync, for example, or when you open the sync preview. It is counted only while you are signed in.
+We count one kind of request: the one that asks our server for the state of your synced data. The app sends it, for example, at the start of a sync or when you open the sync preview. It is counted only while you are signed in.
 
-Counting stops at 200 requests a day from older versions and 20 from current ones. A number at its limit means "at least that many". The numbers count requests, not players, devices or browser tabs: one open tab can send many. A day without a number for older versions does not prove that no old tab is open.
+Counting stops at 200 requests a day from older versions and 20 from current ones. A number at its limit means "at least that many". The numbers count requests, not players, devices or browser tabs: one open tab can send many. A request can also be missed, so a number can be too low. A day without a number for older versions does not prove that no old tab is open.
 
 **Why:** to see whether older versions of the app still send sync requests, so that we can handle browser compatibility safely.
 
-**How long:** the numbers stay in the request counters until the daily cleanup after that day. Then they move to the security log, where they are set to 90 days.
+**How long:** the numbers stay in the request counters until the daily cleanup after that day. Then they move to the security log, where they are set to be removed 90 days after the day they count.
 
 Current versions send a fixed marker with their sync requests. It is the same for everybody and does not identify you. Older versions do not send it.
 
