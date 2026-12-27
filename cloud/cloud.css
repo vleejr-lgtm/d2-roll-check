@@ -14,7 +14,7 @@
 .cl-panel h4:focus{outline:none}
 .cl-panel input[type=checkbox]:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
 /* what is only on this device: rows, not cards; a long text takes two lines at most */
-.cl-panel .cl-rows{gap:0}
+.cl-panel .cl-rows{gap:0; flex:1 0 100%}
 .cl-panel .cl-rows li{background:none; border:0; border-top:1px solid var(--line); border-radius:0; padding:var(--s2) 0; width:100%}
 .cl-panel .cl-rows li:first-child{border-top:0}
 .cl-what{min-height:1.5em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
