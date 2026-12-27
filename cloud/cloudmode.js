@@ -433,6 +433,7 @@
         }
       }
     } finally { running = false; emit(); }
+    later();
     if (again){ again = false; schedule(500); }
     return M.sync;
   };
@@ -442,6 +443,14 @@
     timer = setTimeout(() => { if (!root.document.hidden) M.run(); }, delay == null ? 1500 : delay);
   }
   M.schedule = schedule;
+  // not finished, and nobody asked it to wait: once more after a minute, then ever later, at most every ten minutes
+  let retry = 0, tries = 0;
+  function later(){
+    clearTimeout(retry); const y = M.sync;
+    if (!y || !y.enabled || y.wait || !['pending', 'offline', 'busy'].includes(y.status)){ tries = 0; return; }
+    retry = setTimeout(() => schedule(0), tms(Math.min(600e3, 65e3 * 2 ** tries++)));
+  }
+  M.later = later;   // also for a run that was not started here (turning sync on)
   root.document.addEventListener('visibilitychange', () => {
     if (root.document.hidden) return;
     if (M.session && M.session.signedIn) refresh().then(() => schedule(200)).catch(() => {});

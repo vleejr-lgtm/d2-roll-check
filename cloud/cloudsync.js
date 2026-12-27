@@ -22,16 +22,22 @@
      write also carries the run's number, so a run that was overtaken writes nothing more.
    - An interrupted run is safe to repeat. Changes of more than one step are journaled and finished first. Protection
      is added before the state that needs it is written and released only afterwards.
+   - "synced" is said only when every record of this device is in the cloud, except those the player chose to keep here
+     (status() keptHere). Records that wait for a limit: "deferred", with wait { why, until }. Records the server refused or that
+     may not have arrived: "partial", with kept and their reasons in localOnly. Offline, signed out and errors keep their own name.
    - A record deleted on another device is removed here only when this device has not changed it since; the removed
      version is kept in `removed`. A record missing after a purge is treated the same way and is never uploaded again. */
 (function(root){
   'use strict';
   // small pushes: Worker CPU grows with the bytes and records in one request (docs/05i-checkpoint-2.md, CPU)
   const BATCH = 25, BATCH_BYTES = 32 * 1024, KEEP_REMOVED = 50;
+  // answers that ask to wait, and the longest wait this device believes (a wrong clock must not stop sync for days)
+  const WAIT = ['daily_sync_limit', 'service_sync_limit', 'storage_full'], MAX_WAIT = 25 * 3600e3, MORE = 3;
+  const KEPT_HERE = ['not_chosen', 'account_reset'];   // the player's choice, or waiting for it
   const LEASE_TTL = 30000, LEASE_STEP = 250, LEASE_WAIT = 10000;
   const KV = owner => 'cloudSync:' + owner;
   const LEASE = owner => KV(owner) + ':lease';
-  const blank = owner => ({ v: 1, owner, gen: 0, journal: null, enabled: false, epoch: null, cursor: 0, floor: 0, kinds: '', known: {}, outbox: {}, conflicts: {}, localOnly: {}, removed: [], status: 'local', lastSync: null, error: null });
+  const blank = owner => ({ v: 1, owner, gen: 0, journal: null, enabled: false, epoch: null, cursor: 0, floor: 0, kinds: '', known: {}, outbox: {}, conflicts: {}, localOnly: {}, refused: {}, removed: [], wait: null, unread: 0, status: 'local', lastSync: null, error: null });
   // stable text of a value (sorted keys), so two devices compare content, not property order
   const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v);
   async function digest(text){
@@ -122,7 +128,13 @@
       if (r.status === 401 || e === 'account_mismatch' || e === 'csrf' || e === 'account_not_selected') throw new Stop('reconnect', e);
       if (e === 'epoch_changed') throw new Stop('epoch', e);
       if (e === 'resync_required') throw new Stop('resync', e);
-      if (r.status === 429 || r.status >= 500) throw new Stop('retry', e || 'HTTP ' + r.status);
+      if (r.status === 429 || r.status >= 500){
+        const stop = new Stop('retry', e || 'HTTP ' + r.status);
+        // refused before anything was written. Any other failure may have been stored: it stays uncertain
+        stop.refused = r.status === 429 || e === 'storage_full';
+        if (WAIT.includes(e)) stop.wait = { why: e, until: now() + Math.min(MAX_WAIT, Math.max(60, +(r.data || {}).retryAfter || 3600) * 1000) };
+        throw stop;
+      }
       throw new Stop('error', e || 'HTTP ' + r.status);
     }
     const serverState = async () => { const s = expect(await api.state()); if (s.owner !== owner) throw new Stop('reconnect'); return s; };
@@ -194,6 +206,11 @@
           else if (local) st.conflicts[key] = { reason: 'deleted', remote: { rev: 0, deleted: true, body: null } };
           if (!local) delete st.conflicts[key];
           delete st.known[key]; delete st.outbox[key];
+        } else if (op && op.sent && !op.deleted && (A.empty || !all.floor)){
+          // nothing of the kind can have been deleted and purged (tags, notes and preferences never are; other records only once the
+          // account has a floor), so a record that is not there has not arrived. The same operation goes again: if the first one
+          // still comes in late, the server applies it only once
+          continue;
         } else if (op && op.sent){
           // a create that may have arrived and been deleted since: never sent again on its own
           if (local) st.localOnly[key] = 'unconfirmed_upload';
@@ -224,15 +241,26 @@
         if (op && (op.sent || (op.hash === hash && op.deleted === (body === null)))) return;   // an unresolved send goes first, unchanged
         st.outbox[key] = { opId: newOpId(), kind, id, baseRev, deleted: body === null, body, hash, sent: false };
       };
+      st.unread = 0;
       for (const kind of Object.keys(adapters)){
-        for (const item of await adapters[kind].list()){
+        const A0 = adapters[kind];
+        if (A0.unread) for (const id of await A0.unread()) if (!st.known[keyOf(kind, id)]) st.unread++;
+        for (const item of await A0.list()){
           const key = keyOf(kind, item.id); seen.add(key);
-          if (st.conflicts[key] || st.localOnly[key]) continue;
-          const h = await hashOf(kind, item.body), k = st.known[key];
+          if (st.conflicts[key]) continue;
+          const h = await hashOf(kind, item.body), k = st.known[key], why = st.localOnly[key];
+          if (why){
+            // tried again by itself: in doubt although it cannot have been deleted elsewhere (left behind by an earlier version),
+            // and refused, but changed since
+            if (why === 'unconfirmed_upload' ? !(A0.empty || !st.floor) : KEPT_HERE.includes(why) || (st.refused || {})[key] === h) continue;
+            delete st.localOnly[key]; if (st.refused) delete st.refused[key];
+          }
           if (k && k.hash === h){ if (st.outbox[key] && !st.outbox[key].sent) delete st.outbox[key]; continue; }
           want(key, kind, item.id, item.body, h, k ? k.rev : 0);
         }
       }
+      // a record that is no longer here is not kept back any more: if the cloud has a version from before, its removal goes now
+      for (const key of Object.keys(st.localOnly)) if (!seen.has(key)){ delete st.localOnly[key]; if (st.refused) delete st.refused[key]; }
       for (const [key, k] of Object.entries(st.known)){
         const [kind, id] = split(key);
         // an absence is a deletion only when the adapter says the record was removed, never when it could not be read
@@ -245,18 +273,25 @@
       }
       for (const [key, op] of Object.entries(st.outbox)) if (!seen.has(key) && !st.known[key] && !op.sent) delete st.outbox[key];   // made and removed before it ever left
       // (an emptied natural record is in known, so its pending empty value stays)
-      for (const key of Object.keys(st.localOnly)) if (!seen.has(key)) delete st.localOnly[key];
       await save(st);
     }
+    const waiting = st => !!st.wait && st.wait.until > now() && st.wait.until - now() <= MAX_WAIT;
+    // sent: something went. repeated: the server had some of it already (an earlier answer was lost), the cloud may have moved on since
     async function pushChanges(st){
+      let repeated = false, sent = false;
+      const w = st.wait, there = w && w.key && st.known[w.key];
+      if (!waiting(st) || (there && there.rev > w.rev)) st.wait = null;   // over, or another tab has sent what was refused
+      if (st.wait && st.wait.why !== 'storage_full') return { sent, repeated };   // told to wait: receive only, ask for nothing, keep everything
       for (let round = 0; round < 100; round++){
         const batch = []; let bytes = 0;
-        for (const op of Object.values(st.outbox)){
+        // removals first and by themselves: they make room, and go on while there is no room for anything new
+        const all = Object.values(st.outbox), gone = all.filter(op => op.deleted);
+        for (const op of gone.length || st.wait ? gone : all){
           const n = op.body ? JSON.stringify(op.body).length : 100;
           if (batch.length >= BATCH || (batch.length && bytes + n > BATCH_BYTES)) break;
           batch.push(op); bytes += n;
         }
-        if (!batch.length) return;
+        if (!batch.length) return { sent, repeated };
         const before = batch.map(op => op.sent);
         for (const op of batch) op.sent = true;
         await save(st);                                    // recorded as sent before it leaves
@@ -264,32 +299,42 @@
         await guard();
         try { r = expect(await api.push({ owner, epoch: st.epoch, cursor: st.cursor, ops: batch.map(x => ({ opId: x.opId, kind: x.kind, id: x.id, baseRev: x.baseRev, deleted: x.deleted, body: x.body })) })); }
         catch (e){
-          // the whole request was refused for needing a full read: this attempt applied nothing
-          if (e.status === 'resync'){ batch.forEach((op, i) => op.sent = before[i]); await save(st); }
+          // the whole request was refused (needs a full read, over a limit, no room): this attempt applied nothing, so it leaves no
+          // new doubt. A record whose earlier send is still in doubt stays so
+          if (e.wait) { const key = keyOf(batch[0].kind, batch[0].id); st.wait = Object.assign({ key, rev: (st.known[key] || {}).rev || 0 }, e.wait); }
+          if (e.status === 'resync' || e.refused){ batch.forEach((op, i) => op.sent = before[i]); await save(st); }
           throw e;
         }
-        let settled = 0;
+        let settled = 0; sent = true;
         for (const res of r.results){
           const key = keyOf(res.kind, res.id), op = st.outbox[key];
           if (!op || op.opId !== res.opId) continue;
-          settled++; delete st.outbox[key];
+          settled++; delete st.outbox[key]; if (res.repeated) repeated = true;
           if (res.status === 'ok'){ if (op.deleted) delete st.known[key]; else st.known[key] = { rev: res.rev, hash: op.hash }; }
           else if (res.status === 'conflict') st.conflicts[key] = { reason: res.reason, remote: res.server };
           else if (res.status === 'gone'){ delete st.known[key]; if (!op.deleted) st.conflicts[key] = { reason: 'deleted', remote: { rev: 0, deleted: true, body: null } }; }
-          else { st.localOnly[key] = res.reason || 'refused'; }
+          else { st.localOnly[key] = res.reason || 'refused'; st.refused = Object.assign({}, st.refused, { [key]: op.hash }); }   // tried again once it changes
         }
         await save(st);
         if (!settled) throw new Stop('error', 'the answer did not match what was sent');
       }
+      return { sent, repeated };
     }
     // the cloud data was deleted and started again: stop, keep everything here, send nothing until you choose
     async function reset(st){
       for (const kind of Object.keys(adapters)) for (const item of await adapters[kind].list()) st.localOnly[keyOf(kind, item.id)] = 'account_reset';
-      Object.assign(st, { enabled: false, epoch: null, cursor: 0, floor: 0, known: {}, outbox: {}, conflicts: {}, status: 'reset', error: null });
+      Object.assign(st, { enabled: false, epoch: null, cursor: 0, floor: 0, known: {}, outbox: {}, conflicts: {}, refused: {}, wait: null, status: 'reset', error: null });
     }
-    const summary = st => ({ applied, enabled: st.enabled, status: st.status, pending: Object.keys(st.outbox).length,
+    // records that are not in the cloud although the player did not choose that
+    const kept = st => Object.values(st.localOnly).filter(why => why !== 'not_chosen').length;
+    // what a run that came to its end may say
+    const settledStatus = st => Object.keys(st.conflicts).length ? 'conflict' : Object.keys(st.outbox).length ? (waiting(st) ? 'deferred' : 'pending') : kept(st) ? 'partial' : st.unread ? 'unread' : 'synced';
+    // localOnly older: the cloud has a version from before. status read again each time: a wait can end, and a state saved by an earlier version may say synced with records left behind
+    const said = st => ['synced', 'deferred', 'partial', 'unread'].includes(st.status) ? settledStatus(st) : st.status;
+    const summary = st => ({ applied, enabled: st.enabled, status: said(st), pending: Object.keys(st.outbox).length,
+      kept: kept(st), keptHere: Object.keys(st.localOnly).length - kept(st), wait: waiting(st) ? { why: st.wait.why, until: st.wait.until } : null, unread: st.unread || 0,
       conflicts: Object.entries(st.conflicts).map(([key, c]) => ({ key, reason: c.reason, remote: c.remote })),
-      localOnly: Object.entries(st.localOnly).map(([key, reason]) => ({ key, reason })), removed: st.removed, lastSync: st.lastSync, error: st.error });
+      localOnly: Object.entries(st.localOnly).map(([key, reason]) => ({ key, reason, older: !!st.known[key] })), removed: st.removed, lastSync: st.lastSync, error: st.error });
 
     /* Steps that must not be left half done (keeping your version as a copy): written down first, each step safe to
        repeat, finished before anything else runs. */
@@ -321,16 +366,29 @@
         if ((await serverState()).epoch !== st.epoch){ await reset(st); await save(st); return summary(st); }
         if (st.kinds !== kindsNow()){ st.kinds = kindsNow(); st.cursor = 0; }
         for (let pass = 0; ; pass++){
-          try { await pullChanges(st); await diff(st); await pushChanges(st); break; }
+          try {
+            await pullChanges(st); await diff(st);
+            // what changed here while it was sending goes in the same run, a few times; what is left then is said as waiting.
+            // After every send comes one more look, and that last look decides what is said below
+            for (let n = 0; n <= MORE; n++){
+              const went = await pushChanges(st);
+              if (!went.sent) break;
+              if (went.repeated) await pullChanges(st);
+              await diff(st);
+              if (!Object.keys(st.outbox).length) break;
+            }
+            if (!Object.keys(st.outbox).length) st.wait = null;
+            break;
+          }
           catch (e){ if (e.status !== 'resync' || pass >= 2) throw e; st.cursor = 0; }
         }
-        st.status = Object.keys(st.conflicts).length ? 'conflict' : Object.keys(st.outbox).length ? 'pending' : 'synced';
-        st.lastSync = now();
+        st.status = settledStatus(st);
+        if (st.status === 'synced' || (st.status === 'conflict' && !Object.keys(st.outbox).length && !kept(st))) st.lastSync = now();   // only a complete run
       } catch (e){
         if (e.status === 'busy') return Object.assign(summary(await load()), { status: 'busy', error: e.message });
         if (e.status === 'epoch'){ await reset(st); }
         else {
-          st.status = e.status === 'reconnect' ? 'reconnect' : e.offline ? 'offline' : e.status === 'retry' || e.status === 'resync' ? 'pending' : 'error';
+          st.status = e.wait && st.wait ? settledStatus(st) : e.status === 'reconnect' ? 'reconnect' : e.offline ? 'offline' : e.status === 'retry' || e.status === 'resync' ? 'pending' : 'error';
           st.error = String(e.message || e).slice(0, 200);
         }
       }
@@ -363,15 +421,16 @@
         return out;
       }),
       /* Turn sync on. `upload` lists the keys of this device's own records to send; every other record the cloud does
-         not have stays on this device only. */
+         not have stays on this device only. `offered`: the keys the player was asked about. One made since then was never declined,
+         so it goes like any new record. */
       enable: choice => locked(async () => {
         await checkSession();
         const s = await serverState(), st = await load(), all = await readAll(s.epoch);
-        const there = new Set(all.records.map(r => keyOf(r.kind, r.id))), chosen = new Set((choice && choice.upload) || []);
-        Object.assign(st, { enabled: true, epoch: s.epoch, cursor: 0, floor: s.floor, kinds: kindsNow(), known: {}, outbox: {}, conflicts: {}, localOnly: {}, journal: null, status: 'pending', error: null });
+        const there = new Set(all.records.map(r => keyOf(r.kind, r.id))), chosen = new Set((choice && choice.upload) || []), offered = choice && choice.offered ? new Set(choice.offered) : null;
+        Object.assign(st, { enabled: true, epoch: s.epoch, cursor: 0, floor: s.floor, kinds: kindsNow(), known: {}, outbox: {}, conflicts: {}, localOnly: {}, refused: {}, wait: null, journal: null, status: 'pending', error: null });
         for (const kind of Object.keys(adapters)) for (const item of await adapters[kind].list()){
           const key = keyOf(kind, item.id);
-          if (!there.has(key) && !chosen.has(key)) st.localOnly[key] = 'not_chosen';
+          if (!there.has(key) && !chosen.has(key) && (!offered || offered.has(key))) st.localOnly[key] = 'not_chosen';
         }
         await save(st);
         return runSync();
@@ -418,8 +477,9 @@
         const st = await load(), why = st.localOnly[key];
         if (!why) return summary(st);
         const [kind, id] = split(key), A = adapters[kind];
-        if (why === 'unconfirmed_upload'){ st.journal = { kind, id, newId: A.newId(), then: 'forget', remote: null }; await save(st); await runJournal(st); }
-        else { delete st.localOnly[key]; await save(st); }
+        if (why === 'unconfirmed_upload' && !A.empty){ st.journal = { kind, id, newId: A.newId(), then: 'forget', remote: null }; await save(st); await runJournal(st); }
+        else { delete st.localOnly[key]; if (st.refused) delete st.refused[key]; }
+        st.status = 'pending'; await save(st);   // on its way, not there yet
         return summary(st);
       })
     };

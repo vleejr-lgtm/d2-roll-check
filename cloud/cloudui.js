@@ -42,7 +42,9 @@
 
   /* ---------- state in words ---------- */
   const STATE = { local: ['Local only', 'off'], syncing: ['Syncing', 'warn'], synced: ['Synced', 'good'], offline: ['Offline', 'warn'], conflict: ['Conflict', 'warn'],
-    reconnect: ['Sign in again', 'bad'], pending: ['Waiting to send', 'warn'], busy: ['Another tab is syncing', 'warn'], reset: ['Cloud data was reset', 'bad'], error: ['Sync problem', 'bad'] };
+    reconnect: ['Sign in again', 'bad'], pending: ['Waiting to send', 'warn'], busy: ['Another tab is syncing', 'warn'], reset: ['Cloud data was reset', 'bad'], error: ['Sync problem', 'bad'],
+    deferred: ['Waiting, not all sent', 'warn'], partial: ['Not all synced', 'warn'], doubt: ['Not confirmed', 'warn'], unread: ['Gear not read yet', 'warn'] };
+  const inDoubt = y => (y.localOnly || []).filter(x => x.reason === 'unconfirmed_upload').length;
   function state(){
     const s = M.session, y = M.sync;
     if (!s) return ['Cloud not reached', 'warn'];
@@ -50,7 +52,8 @@
     if (!y) return ['Checking sync', 'warn'];
     if (y && y.status === 'unavailable') return ['Sync status unavailable', 'warn'];   // 05L: not read yet, never shown as off
     if (!y || !y.enabled) return y && y.status === 'reset' ? STATE.reset : STATE.local;
-    return STATE[y.status] || [y.status, 'warn'];
+    if (y.status === 'partial' && inDoubt(y) === y.kept) return STATE.doubt;
+    return STATE[y.status] || STATE.doubt;   // a state this page does not know is never called synced
   }
   const chip = () => { const [t, c] = state(); return '<span class="cl-state cl-' + c + '">' + esc(t) + '</span>'; };
 
@@ -60,7 +63,7 @@
     if (!a){ a = doc.createElement('a'); a.id = 'clMenu'; a.href = 'index.html#settings-general'; a.setAttribute('role', 'menuitem'); a.className = 'cl-menu'; menu.appendChild(a); }
     a.innerHTML = 'Cloud sync ' + chip();
     const btn = doc.getElementById('acctBtn'), [, c] = state();
-    if (btn) btn.classList.toggle('cl-attn', c === 'bad' || (M.sync && M.sync.status === 'conflict') || !!(M.session && M.session.provider === 'reauth_required'));
+    if (btn) btn.classList.toggle('cl-attn', c === 'bad' || (M.sync && ['conflict', 'partial'].includes(M.sync.status)) || !!(M.session && M.session.provider === 'reauth_required'));
   }
 
   /* ---------- names for sync keys ---------- */
@@ -77,8 +80,31 @@
     return { kind, id, label: KIND[kind] || kind, what: what + (kind === 'tag' || kind === 'note' ? ' · item …' + id.slice(-6) : '') };
   }
 
+  /* ---------- what the state means for you ---------- */
+  const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  function notes(y){
+    const out = [], changes = n => count(n, 'change stays', 'changes stay') + ' on this device', at = y.wait && esc(when(y.wait.until)), doubt = inDoubt(y), older = (y.localOnly || []).filter(x => x.older && x.reason !== 'not_chosen').length, refused = Math.max(0, (y.kept || 0) - doubt - older);
+    const warn = (html, button) => out.push('<div class="iwarn"><p>' + html + '</p>' + (button || '') + '</div>'), plain = html => out.push('<p class="dim-lbl cl-note">' + html + '</p>');
+    if (y.status === 'reconnect') warn('Sign in again so your changes can sync. Until then they stay on this device.', '<button type="button" class="ghost" data-cl="signin">Sign in again</button>');
+    else if (y.status === 'offline') plain('The app server cannot be reached. Changes stay on this device. This page tries again by itself.');
+    else if (y.status === 'error') warn('The last sync did not finish. Your changes stay on this device. Use Sync now to try again.');
+    else if (y.wait && y.pending) warn(y.wait.why === 'storage_full' ? 'There is no room for more in the cloud right now. Deleting saved builds still goes through. ' + changes(y.pending) + '. The next try is after ' + at + '.'
+      : (y.wait.why === 'service_sync_limit' ? 'Sync is busy today. ' : 'Today\'s sync limit is reached. ') + changes(y.pending) + ' and ' + (y.pending === 1 ? 'goes' : 'go') + ' when you open the app after ' + at + '.');
+    else if (y.pending && y.status === 'pending') plain(count(y.pending, 'change waits', 'changes wait') + ' to be sent. This page tries again by itself.');
+    if (refused) warn(count(refused, 'record is', 'records are') + ' not in your cloud data, because the server did not take ' + (refused === 1 ? 'it' : 'them') + '. The reason is in the list below. Nothing is lost on this device.');
+    if (older) warn('The latest version of ' + count(older, 'record', 'records') + ' is not in your cloud data, because the server did not take it. The cloud keeps the version before, this device keeps the new one.');
+    if (doubt) warn('It is not known whether ' + count(doubt, 'record', 'records') + ' arrived. ' + (doubt === 1 ? 'It stays' : 'They stay') + ' on this device. If your other devices do not show ' + (doubt === 1 ? 'it, upload it as a copy' : 'them, upload them as copies') + ' below.');
+    if (y.status === 'unread') warn(count(y.unread, 'tag or note is', 'tags and notes are') + ' waiting: this browser has not read your gear yet, so it cannot tell which belong to this account. Open My Weapons or the Vault once.');
+    if (y.status === 'synced') plain(y.keptHere ? 'Everything is in your cloud data, except ' + count(y.keptHere, 'record', 'records') + ' you chose to keep only on this device.' : 'Everything on this device that can be synced is in your cloud data.');
+    return out.join('');
+  }
+  // why a record is only here, and what the button does about it
+  const REASON = { not_chosen: 'you chose to keep it here', account_reset: 'kept back after the cloud data was deleted', unconfirmed_upload: 'may have arrived, or may have been deleted on another device', quota: 'the limit for this kind of record is reached', too_large: 'too large',
+    credentials_refused: 'looks like it contains a password or key', wrong_account: 'belongs to another account' };
+  const RETRY = { not_chosen: 'Upload', account_reset: 'Upload', unconfirmed_upload: 'Upload as a copy' };
+
   /* ---------- the panel ---------- */
-  let devices = null, busy = false, writesBusy = false;
+  let devices = null, busy = false, writesBusy = false, closedLocal = false;
   function panel(){
     let p = doc.getElementById('cloudPanel'); if (p) return p;
     const host = doc.getElementById('setCloud') || doc.getElementById('setGeneral'); if (!host) return null;
@@ -86,6 +112,7 @@
     host.insertBefore(p, host.querySelector('h3') ? host.querySelector('h3').nextSibling : host.firstChild);
     p.addEventListener('click', click);
     p.addEventListener('change', change);
+    p.addEventListener('toggle', e => { if (e.target.id === 'clLocalOnly') closedLocal = !e.target.open; }, true);
     return p;
   }
   function accountHtml(){
@@ -107,19 +134,20 @@
     // 05L: the browser did not open its saved sync state in time: sync is neither on nor off as far as this page knows, so no control that turns it on or off is offered
     if (y.status === 'unavailable') return h + '<p class="dim-lbl" id="clUnavailable">The saved sync state could not be read in this browser right now, so nothing is changed. Your builds stay where they are. Reload the page to try again.</p>';
     if (y.status === 'reset') h += '<div class="iwarn"><p>The cloud data of this account was deleted. Nothing was removed here and nothing is sent until you turn sync on again and choose what to upload.</p></div>';
-    if (y.error && y.enabled) h += '<p class="dim-lbl" id="clError">' + esc(y.error) + '</p>';
+    if (y.enabled) h += notes(y);
     h += '<label class="setcheck"><input type="checkbox" id="clSearches"' + (M.searchesOn(s.owner) ? ' checked' : '') + '> Also sync saved searches kept from an import</label>';
     if (!y.enabled) return h + '<p class="dim-lbl">Off. Your builds, tags and notes stay in this browser only. Turning it on shows what would happen first.</p><div class="bar"><button type="button" class="primary" data-cl="preview">Turn on sync</button></div>';
-    h += '<p class="dim-lbl">Last synced ' + esc(when(y.lastSync)) + (y.pending ? ' · ' + y.pending + ' change(s) waiting' : '') + '</p><div class="bar"><button type="button" class="ghost" data-cl="now">Sync now</button><button type="button" class="ghost" data-cl="off">Turn off sync</button></div>';
+    h += '<p class="dim-lbl">' + (y.lastSync ? 'Last complete sync ' + esc(when(y.lastSync)) : 'No complete sync on this device yet') + '</p><div class="bar"><button type="button" class="ghost" data-cl="now">Sync now</button><button type="button" class="ghost" data-cl="off">Turn off sync</button></div>';
     if (y.conflicts.length) h += '<h4 id="clConflicts">Changed on two devices (' + y.conflicts.length + ')</h4><p class="dim-lbl">Both versions are kept until you choose.</p><ul class="ilist">' + y.conflicts.slice(0, 50).map(c => {
       const mine = c.reason === 'deleted_here' ? null : undefined, r = describe(c.key, c.remote && c.remote.body);
       const why = c.reason === 'deleted' ? 'Deleted on another device, changed here' : c.reason === 'deleted_here' ? 'Deleted here, changed on another device' : 'Changed here and on another device';
       return '<li data-clconf="' + esc(c.key) + '"><b>' + esc(r.label) + '</b> <span class="dim-lbl">' + why + '</span><div>Cloud: ' + esc(c.remote && c.remote.deleted ? 'deleted' : r.what) + '</div><div class="dim-lbl" data-cllocal="' + esc(c.key) + '">' + (mine === null ? 'Here: deleted' : '') + '</div><div class="bar">' +
         '<button type="button" class="ghost" data-clres="keepLocal">Keep this device</button><button type="button" class="ghost" data-clres="keepRemote">Keep the cloud</button>' + (c.reason === 'changed' ? '<button type="button" class="ghost" data-clres="keepBoth">Keep both</button>' : '') + '</div></li>';
     }).join('') + '</ul>';
-    if (y.localOnly.length) h += '<details class="drawer" id="clLocalOnly"><summary>Only on this device (' + y.localOnly.length + ')</summary><div class="drawer-body"><ul class="ilist">' + y.localOnly.slice(0, 100).map(x => {
-      const why = x.reason === 'account_reset' ? 'kept back after the cloud reset' : x.reason === 'unconfirmed_upload' ? 'may have been sent and then deleted elsewhere: uploads as a copy' : x.reason === 'not_chosen' ? 'not chosen for upload' : 'refused by the server: ' + x.reason;
-      return '<li><b>' + esc(describe(x.key).label) + '</b> <span class="dim-lbl" data-cllocal="' + esc(x.key) + '"></span> <span class="dim-lbl">' + esc(why) + '</span> <button type="button" class="ghost" data-clupload="' + esc(x.key) + '">Upload</button></li>';
+    // what needs you comes first, and the list is open then (until you close it)
+    if (y.localOnly.length) h += '<details class="drawer" id="clLocalOnly"' + (y.kept && !closedLocal ? ' open' : '') + '><summary>Only on this device (' + y.localOnly.length + ')</summary><div class="drawer-body"><ul class="ilist">' + [...y.localOnly].sort((a, b) => (a.reason === 'not_chosen') - (b.reason === 'not_chosen')).slice(0, 100).map(x => {
+      const why = REASON[x.reason] || 'the server cannot store it in this form';
+      return '<li><b>' + esc(describe(x.key).label) + '</b> <span class="dim-lbl" data-cllocal="' + esc(x.key) + '"></span> <span class="dim-lbl">' + esc(why) + '</span> <button type="button" class="ghost" data-clupload="' + esc(x.key) + '">' + (/^build\//.test(x.key) || x.reason !== 'unconfirmed_upload' ? RETRY[x.reason] || 'Try again' : 'Try again') + '</button></li>';
     }).join('') + '</ul></div></details>';
     const gone = (y.removed || []).filter(x => x.kind === 'build');
     if (gone.length) h += '<details class="drawer" id="clRemoved"><summary>Removed by sync (' + gone.length + ')</summary><div class="drawer-body"><ul class="ilist">' + gone.map((x, i) => '<li><b>' + esc(x.body && x.body.name || 'Build') + '</b> <span class="dim-lbl">' + esc(when(x.at)) + '</span> <button type="button" class="ghost" data-clrestore="' + i + '">Restore as a copy</button></li>').join('') + '</ul></div></details>';
@@ -158,7 +186,15 @@
     const open = [...p.querySelectorAll('details[open]')].map(d => d.id);
     p.innerHTML = '<h3>Cloud and devices</h3>' + accountHtml() + syncHtml() + dataHtml() + writesHtml();
     for (const id of open){ const d = p.querySelector('#' + id); if (d) d.open = true; }
+    announce(p);
     fillLocal(p);
+  }
+  // one region that stays while the panel is drawn again, changed only when the state changes: otherwise it is read out each time
+  function announce(p){
+    let l = doc.getElementById('clLive');
+    if (!l){ l = doc.createElement('div'); l.id = 'clLive'; l.className = 'vh-mirror'; l.setAttribute('role', 'status'); p.parentNode.insertBefore(l, p.nextSibling); }
+    const y = M.sync, text = y && y.enabled ? 'Sync: ' + state()[0] + '. ' + [...p.querySelectorAll('.iwarn p, .cl-note')].map(e => e.textContent).join(' ') : '';
+    if (l.textContent !== text && !(y && y.status === 'syncing')) l.textContent = text;
   }
   // what this device holds for the keys shown (read after drawing)
   async function fillLocal(p){
@@ -208,7 +244,8 @@
     if (!r || r.id !== 'go') return;
     const chosen = [...r.root.querySelectorAll('[data-clpick]:checked')].map(x => x.dataset.clpick);
     for (const k of r.root.querySelectorAll('[data-clkind]:checked')) chosen.push(...up[k.dataset.clkind].map(x => x.key));
-    M.sync = await M.engine.enable({ upload: chosen });
+    M.sync = await M.engine.enable({ upload: chosen, offered: y.upload.map(x => x.key) });
+    if (M.later) M.later();
     if (M.sync.applied) root.dispatchEvent(new CustomEvent('d2rc:loadouts', { detail: { why: 'sync' } }));
     say(M.sync.status === 'synced' ? 'Sync is on.' : 'Sync is on. ' + state()[0] + '.');
   }

@@ -206,6 +206,42 @@ async def main():
             await until(pg, "document.querySelector('#cloudPanel .cl-state').textContent === 'Synced'")
             await pg.screenshot(path=os.path.join(HERE, 'out', 'cloud_settings_desktop.png'), full_page=False)
 
+            # told to wait by the server: said with the number and the time, nothing is lost, and it goes on afterwards
+            async def told(route): await route.fulfill(status=429, content_type='application/json', body='{"error":"daily_sync_limit","retryAfter":3600}')
+            await pg.route('**/api/sync/push', told)
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; b.notes = 'written while waiting'; await Loadouts.store().save(o, b, { mode: 'update', baseRev: b.rev }); await D2RC_CLOUD.run(); })()")
+            await until(pg, "D2RC_CLOUD.sync.status === 'deferred' && document.querySelector('#cloudPanel .cl-state').textContent === 'Waiting, not all sent'")
+            told_text = await pg.inner_text('#cloudPanel')
+            check('1 change stays on this device and goes when you open the app after' in told_text and await pg.evaluate("syncWords().k") == 'deferred', 'a refused upload: waiting, never synced', told_text[:500])
+            await pg.unroute('**/api/sync/push', told)
+            n = await pg.evaluate("(async () => { let n = 0; const f = window.fetch; window.fetch = (u, i) => { if (String(u).includes('/api/sync/push')) n++; return f(u, i); }; await D2RC_CLOUD.run(); window.fetch = f; return n; })()")
+            check(n == 0 and await pg.evaluate("D2RC_CLOUD.sync.status") == 'deferred', 'nothing is uploaded before the time', n)
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'); await D2RC_CLOUD.kv.update('cloudSync:' + o, s => Object.assign({}, s, { wait: Object.assign({}, s.wait, { until: Date.now() - 1 }) })); await D2RC_CLOUD.run(); })()")
+            await until(pg, "D2RC_CLOUD.sync.status === 'synced' && document.querySelector('#cloudPanel .cl-state').textContent === 'Synced'")
+            check('written while waiting' in ask("sql SELECT body FROM records WHERE kind = 'build' AND deleted = 0")[0]['body'], 'after the time the change is in the cloud')
+
+            # too many requests in a minute, and an app server that does not answer: the page tries again by itself, ever later, and stops
+            # when it is done. The waiting times go through window.timeoutMs, so the test can shorten and read them
+            seen = {'n': 0}
+            async def busy(route):
+                seen['n'] += 1
+                if seen['n'] == 1: await route.fulfill(status=429, content_type='application/json', body='{"error":"rate_limited","retryAfter":60}')
+                elif seen['n'] == 2: await route.abort()
+                else: await route.continue_()
+            await pg.route('**/api/sync/push', busy)
+            await pg.evaluate("(async () => { window.__waits = []; window.__real = window.timeoutMs; window.timeoutMs = v => { if (v >= 65000) { __waits.push(v); return 60; } return v; }; const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; b.notes = 'tried again'; await Loadouts.store().save(o, b, { mode: 'update', baseRev: b.rev }); await D2RC_CLOUD.run(); })()")
+            await until(pg, "D2RC_CLOUD.sync.status === 'synced'")
+            check(seen['n'] >= 3 and await pg.evaluate("__waits.slice(0, 2).join() === '65000,130000'") and 'tried again' in ask("sql SELECT body FROM records WHERE kind = 'build' AND deleted = 0")[0]['body'], 'refused, then unreachable, then there: tried again after 65 s and 130 s by itself', [seen, await pg.evaluate('__waits')])
+            waits = await pg.evaluate("__waits.length"); await pg.evaluate("D2RC_CLOUD.run()"); check(await pg.evaluate("__waits.length") == waits, 'and not again once everything is there')
+            # the same when sync is turned on: the first upload is refused, and nobody has to come back for it
+            seen['n'] = 0; await pg.evaluate("(async () => { __waits.length = 0; D2RC_CLOUD.sync = await D2RC_CLOUD.engine.disable(); })()"); await settings(pg)
+            await pg.evaluate("window.__waits = []; window.__real = window.timeoutMs; window.timeoutMs = v => { if (v >= 65000) { __waits.push(v); return 60; } return v; }")
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'); await Loadouts.store().save(o, Object.assign(Loadouts.blank({ cls: 1, name: 'Second try', account: { membershipType: 3, membershipId: o.split(':')[1] } }), {})); })()")
+            await pg.wait_for_selector('[data-cl="preview"]'); await pg.click('[data-cl="preview"]'); await pg.wait_for_selector('[data-cldlg="go"]'); await pg.click('[data-cldlg="go"]')
+            await until(pg, "D2RC_CLOUD.sync.status === 'synced'"); check(seen['n'] >= 3 and await pg.evaluate("__waits[0]") == 65000, 'turning sync on: a refused first upload goes on by itself too', [seen, await pg.evaluate('__waits')])
+            await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o)).find(x => x.name === 'Second try'); await Loadouts.store().remove(o, b.id, b.rev); await D2RC_CLOUD.run(); })()"); await until(pg, "D2RC_CLOUD.sync.status === 'synced'")
+            await pg.unroute('**/api/sync/push', busy); await pg.evaluate("window.timeoutMs = window.__real")
+
             # 05L (L33): a slot resolved to an exact copy and saved with Update syncs as the same build, with the binding
             await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'), b = (await Loadouts.store().list(o))[0]; b.items = b.items.concat({ slot: 'arms', hash: 111, id: '%s', res: 'exact', equip: true }); await Loadouts.store().save(o, b, { mode: 'update', baseRev: b.rev }); })()" % ITEMS[0])
             for _ in range(80):

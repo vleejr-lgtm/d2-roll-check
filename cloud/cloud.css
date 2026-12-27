@@ -7,6 +7,7 @@
 .cl-panel .bar{display:flex; flex-wrap:wrap; gap:var(--s2)}
 .cl-panel .ilist li{display:flex; flex-direction:column; gap:var(--s1); align-items:flex-start; overflow-wrap:anywhere}
 .cl-panel .iscroll{max-width:100%; overflow-x:auto}
+.cl-panel .iwarn button{margin:var(--s1) 0 var(--s1)}
 .cl-state{display:inline-block; padding:1px 8px; border-radius:var(--radius-xs); border:1px solid var(--line2); font-size:var(--fs-xs); font-weight:700; white-space:nowrap}
 .cl-state.cl-good{color:var(--v-keep, #3FB37F); border-color:currentColor}
 .cl-state.cl-warn{color:var(--v-review, #E0A23A); border-color:currentColor}
