@@ -234,8 +234,10 @@ async def main():
             check(seen['n'] >= 3 and await pg.evaluate("__waits.slice(0, 2).join() === '65000,130000'") and 'tried again' in ask("sql SELECT body FROM records WHERE kind = 'build' AND deleted = 0")[0]['body'], 'refused, then unreachable, then there: tried again after 65 s and 130 s by itself', [seen, await pg.evaluate('__waits')])
             waits = await pg.evaluate("__waits.length"); await pg.evaluate("D2RC_CLOUD.run()"); check(await pg.evaluate("__waits.length") == waits, 'and not again once everything is there')
             # the same when sync is turned on: the first upload is refused, and nobody has to come back for it
-            seen['n'] = 0; await pg.evaluate("(async () => { __waits.length = 0; D2RC_CLOUD.sync = await D2RC_CLOUD.engine.disable(); })()"); await settings(pg)
-            await pg.evaluate("window.__waits = []; window.__real = window.timeoutMs; window.timeoutMs = v => { if (v >= 65000) { __waits.push(v); return 60; } return v; }")
+            # turned off with its own button, as a player does: the panel is drawn again by that, not by chance
+            seen['n'] = 0; await pg.click('[data-cl="off"]'); await pg.wait_for_selector('#uicOk'); await pg.click('#uicOk')
+            await until(pg, "D2RC_CLOUD.sync.enabled === false && document.querySelector('#cloudPanel .cl-state').textContent === 'Local only'")
+            await pg.evaluate("__waits.length = 0")
             await pg.evaluate("(async () => { const o = localStorage.getItem('acctOwner'); await Loadouts.store().save(o, Object.assign(Loadouts.blank({ cls: 1, name: 'Second try', account: { membershipType: 3, membershipId: o.split(':')[1] } }), {})); })()")
             await pg.wait_for_selector('[data-cl="preview"]'); await pg.click('[data-cl="preview"]'); await pg.wait_for_selector('[data-cldlg="go"]'); await pg.click('[data-cldlg="go"]')
             await until(pg, "D2RC_CLOUD.sync.status === 'synced'"); check(seen['n'] >= 3 and await pg.evaluate("__waits[0]") == 65000, 'turning sync on: a refused first upload goes on by itself too', [seen, await pg.evaluate('__waits')])
