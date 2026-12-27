@@ -1,7 +1,7 @@
 /* Operations engine (PR 4: Autonomous Operations). Pure functions, no network, no file system: tools/ops/run.js collects
    the probes and does the I/O, tests/ops_tests.js feeds it fixtures.
 
-   evaluate(probes, prev, now)  → health per component (Operational / Degraded / Stale / Unavailable / Maintenance
+   evaluate(probes, prev, now)  → health per component (Operational / Unknown / Degraded / Stale / Unavailable / Maintenance
                                   required), external vs internal origin, probable cause (labelled when uncertain)
    lifecycle(checks, ops, now)  → incidents opened, updated, resolved; what to notify (dedupe, confirmations, cooldown,
                                   severity filter, recovery notices) and which GitHub issues to open, update or close.
@@ -101,7 +101,10 @@ const set = (c, status, o) => Object.assign(c, { status }, o || {});
      queued or running       says nothing yet: the run before it still counts
      cancelled, superseded   GitHub cancels a run on main when a newer one starts: the newer one counts, or the one before
      cancelled otherwise     by hand, or by a time limit (GitHub shows a shard over its limit as cancelled too): not finished, not healthy
-     run again, not done     its earlier answer is no longer in the list: unknown, unless an older run failed
+     repeated, no answer     being repeated, or superseded while it was: its earlier answer is no longer in the list, so an older good run
+                             does not stand in for it: unknown, unless an older run failed
+     repeated, now failed    counts against a good run of the same commit that ended before it
+   Between different commits the run created last decides: repeating an older one neither clears nor replaces it.
    No answer from GitHub, no run, or only an old good one: unknown. */
 function pageTests(tests, now){
   const runs = ((tests && tests.runs) || []).slice().sort((a, b) => String(b.created).localeCompare(String(a.created)));
@@ -110,10 +113,11 @@ function pageTests(tests, now){
     if (r.status !== 'completed'){ waiting = waiting || r; if (r.attempt > 1) again = true; continue; }
     if (r.conclusion === 'success' || r.conclusion === 'failure' || r.conclusion === 'timed_out' || r.conclusion === 'startup_failure'){ last = r; break; }
     // superseded: a newer run was started before this one ended
-    if (r.conclusion === 'cancelled' && runs.some(n => Date.parse(n.created) > Date.parse(r.created) && Date.parse(n.created) <= Date.parse(r.updated))) continue;
+    if (r.conclusion === 'cancelled' && runs.some(n => Date.parse(n.created) > Date.parse(r.created) && Date.parse(n.created) <= Date.parse(r.updated))){ if (r.attempt > 1) again = true; continue; }
     broken = broken || r;
   }
-  const when = r => ago(r.created, now), more = waiting ? '; a newer run is not finished' : '';
+  if (last && last.conclusion === 'success' && last.sha) last = runs.find(r => /^(failure|timed_out|startup_failure)$/.test(r.conclusion || '') && r.attempt > 1 && r.sha === last.sha && Date.parse(r.updated) > Date.parse(last.updated)) || last;
+  const when = r => ago(r.created, now), more = waiting ? '; another run is not finished' : '';
   const say = (state, r, o) => Object.assign({ data: { conclusion: state, at: (r && r.created) || '' } }, o);
   if (last && last.conclusion !== 'success') return ['maintenance', say(last.conclusion, last, {
     summary: (last.conclusion === 'failure' ? 'The last page test run on main failed' : last.conclusion === 'timed_out' ? 'The last page test run on main ran out of time' : 'The last page test run on main could not start') + ' (' + when(last) + ')' + (broken ? '; a later one did not finish' : '') + more,
@@ -122,10 +126,10 @@ function pageTests(tests, now){
   if (broken) return ['degraded', say(broken.conclusion || 'none', broken, {
     summary: 'The last page test run on main did not finish (' + sanitize(broken.conclusion || 'no result', 30) + ', ' + when(broken) + '), and no newer run replaced it' + more,
     cause: 'Cancelled by hand, a time limit, or GitHub Actions', certain: false, action: 'Open the run and read which job stopped, then docs/operations-runbook.md, Regression tests.', needsIssue: true, labels: ['regression'] })];
-  const unknown = why => ['unknown', say('unknown', last, { origin: 'external', summary: 'Page tests: result unknown (' + why + ')', cause: 'No usable result from GitHub Actions', certain: true, action: 'None unless it lasts: open the Page tests workflow on GitHub.' })];
-  if (again) return unknown('a run is being repeated');
-  if (!last) return unknown(!tests ? 'GitHub did not answer' : waiting ? 'the only run is not finished' : 'no completed run on main');
-  if (!(hours(last.created, now) <= T.testsLateH)) return unknown('the last completed run passed ' + when(last) + ', the weekly one is missing' + more);
+  const unknown = (why, cause) => ['unknown', say('unknown', last, { origin: tests ? 'internal' : 'external', summary: 'Page tests: result unknown (' + why + ')', cause, certain: false, action: 'None unless it lasts: open the Page tests workflow on GitHub.' })];
+  if (again) return unknown('a run was repeated and has no new result yet', 'Started again by hand');
+  if (!last) return unknown(!tests ? 'GitHub did not answer' : waiting ? 'the only run is not finished' : 'no completed run on main', !tests ? 'GitHub Actions or the network' : 'No page test run with a result yet');
+  if (!(hours(last.created, now) <= T.testsLateH)) return unknown('the last completed run passed ' + when(last) + ', the weekly one is missing' + more, 'GitHub dropped or paused the weekly schedule');
   return ['operational', say('success', last, { summary: 'Page tests passed ' + when(last) + more })];
 }
 
@@ -135,7 +139,7 @@ function pageTests(tests, now){
    site     { http, ms, build, configOk, intelVersion, error }
    intel    { state, latest, history, review, changes }   (intel-data branch files)
    dataset  { checked, shaOk, schemaOk, weapons, recs, bad: [...], bytes }
-   gh       { sync: { state, runs: [{event, status, conclusion, created, updated, attempt}] }, pages: {...}, tests: {...}, ops: {...} }
+   gh       { sync: { state, runs: [{event, status, conclusion, created, updated, attempt, sha}] }, pages: {...}, tests: {...}, ops: {...} }
    head     main HEAD sha (8)
    tests    { engine: bool, intel: bool, ops: bool, details }
    smoke    { pages: { 'index.html': ['error text'] }, ran: bool }

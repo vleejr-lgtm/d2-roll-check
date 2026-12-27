@@ -247,21 +247,30 @@ console.log('page tests on main: only a finished, good and recent run is healthy
   const old = run('cancelled', -5, -4.95);
   is(at(run('success', -4.96, -4.8), old, failed), 'operational', 'success', /passed/, 'superseded by a newer run that passed: Operational');
   is(at(run('failure', -4.96, -4.8), old, good), 'maintenance', 'failure', /failed/, 'superseded by a newer run that failed: Maintenance required');
-  is(at(run(null, -4.96), old, good), 'operational', 'success', /newer run is not finished/, 'superseded, the newer one still running, passed before: the last good result, and said so');
+  is(at(run(null, -4.96), old, good), 'operational', 'success', /another run is not finished/, 'superseded, the newer one still running, passed before: the last good result, and said so');
   is(at(run(null, -4.96), old, failed), 'maintenance', 'failure', /failed/, 'superseded, the newer one still running, failed before: the failure stays');
-  is(at(run(null, -4.9), old, good), 'degraded', 'cancelled', /no newer run replaced it; a newer run is not finished/, 'a run started after the cancellation did not supersede it');
+  is(at(run(null, -4.9), old, good), 'degraded', 'cancelled', /no newer run replaced it; another run is not finished/, 'a run started after the cancellation did not supersede it');
   is(at(run('cancelled', -4.96, -4.5), old, good), 'degraded', 'cancelled', /did not finish/, 'the newer one cancelled as well, by nobody newer: not healthy');
   is(at(run('cancelled', -4.96, -4.5), old, failed), 'maintenance', 'failure', /failed.*later one did not finish/, 'a cancellation does not hide the failure before it');
   is(at(Object.assign(run('cancelled', -5, -4), { updated: '' }), good), 'degraded', 'cancelled', /did not finish/, 'a cancellation without a time is not taken for superseded');
   // not finished
   for (const [n, r] of [['running', running], ['queued', queued], ['waiting', run(null, -0.1, null, { status: 'waiting' })]]){
-    is(at(r, failed, good), 'maintenance', 'failure', /failed.*newer run is not finished/, n + ' after a failure: the failure stays');
-    is(at(r, good), 'operational', 'success', /newer run is not finished/, n + ' after a success: the last result counts');
+    is(at(r, failed, good), 'maintenance', 'failure', /failed.*another run is not finished/, n + ' after a failure: the failure stays');
+    is(at(r, good), 'operational', 'success', /another run is not finished/, n + ' after a success: the last result counts');
     is(at(r), 'unknown', 'unknown', /only run is not finished/, n + ' with nothing before it: unknown');
   }
   const again = Object.assign(run(null, -6), { attempt: 2 });
-  is(at(again, good), 'unknown', 'unknown', /being repeated/, 'a run that is repeated: its earlier answer is not known, an older success does not stand in for it');
+  is(at(again, good), 'unknown', 'unknown', /was repeated/, 'a run that is repeated: its earlier answer is not known, an older success does not stand in for it');
   is(at(again, failed), 'maintenance', 'failure', /failed/, 'repeated, and an older one failed: the failure stays');
+  is(at(run(null, -4.96), run('cancelled', -5, -4.95, { attempt: 2 }), good), 'unknown', 'unknown', /was repeated/, 'repeated and then superseded: its earlier answer is lost, an older success does not stand in for it');
+  is(at(run('success', -4.96, -4.8), run('cancelled', -5, -4.95, { attempt: 2 }), failed), 'operational', 'success', /passed/, 'and the newer run passed: Operational');
+  is(at(run(null, -4.96), run('failure', -5, -4.95), good), 'maintenance', 'failure', /failed/, 'only a cancelled run can be superseded, a failed one still counts');
+  is(at(run(null, -4.96), run('neutral', -5, -4.95), good), 'degraded', 'neutral', /did not finish/, 'nor does another ending without a result count as superseded');
+  const A = 'a'.repeat(40), B = 'b'.repeat(40);
+  is(at(run('success', -5, -4.9, { sha: A }), run('failure', -6, -4.5, { sha: A, attempt: 2 })), 'maintenance', 'failure', /failed/, 'the same commit repeated and failed after the good run: the failure counts');
+  is(at(run('success', -5, -4.9, { sha: B }), run('failure', -6, -4.5, { sha: A, attempt: 2 })), 'operational', 'success', /passed/, 'an older commit repeated and failed: the newer commit decides');
+  is(at(run('success', -5, -4.9, { sha: A }), run('failure', -6, -5.5, { sha: A })), 'operational', 'success', /passed/, 'failed before the good run of the same commit: Operational');
+  is(at(run('failure', -5, -4.9, { sha: B }), run('success', -6, -4.5, { sha: A, attempt: 2 })), 'maintenance', 'failure', /failed/, 'repeating an older commit does not clear the failure of a newer one');
   is(at(good, failed), 'maintenance', 'failure', /failed/, 'the newest decides, whatever the order of the list');
   // no evidence
   is(at(), 'unknown', 'unknown', /no completed run/, 'no run: unknown');
@@ -282,6 +291,7 @@ console.log('page tests on main: only a finished, good and recent run is healthy
   s = step(13, world(run(null, 12.9, null, { status: 'queued' }), failed, good)); ok(s.x && !s.kinds, 'queued: the same');
   s = step(14, none); ok(s.x && !s.kinds && s.x.count === 4 && s.c.status === 'maintenance' && s.overall === 'maintenance' && /failed.*result unknown/.test(s.c.summary) && !/unknown/.test(s.x.summary), 'GitHub does not answer: still open and shown as failed, nothing counted or told', [s.c, s.x]);
   s = step(15, none); ok((s.c.summary.match(/result unknown/g) || []).length === 1, 'and the sentence does not grow');
+  { const keep = ops, k = seen.length; const z = step(15.5, world(run(null, 15.4), run('cancelled', -20, 15.41, { attempt: 2 }), good)); ok(z.x && !z.kinds && z.c.status === 'maintenance', 'the failed run is repeated and then superseded: still open, no recovery notice', z); ops = keep; seen.length = k; }
   s = step(16, world(run('cancelled', 11.9, 13), failed, good)); ok(s.x && !s.kinds && s.x.status === 'maintenance', 'the newer run was cancelled: the failure stays');
   s = step(17, world(run('cancelled', 11.9, 13), good)); ok(s.x && !s.kinds && s.x.status === 'degraded', 'less serious: the same incident, no message');
   ops.incidents.regression.issue = 5;
@@ -595,6 +605,7 @@ console.log('sync self-healing');
       v = await look(6, [G(2, null, 5.9, 5.9), F]); ok(v.x && v.pt === 'failure' && told() === 'Regression tests', 'runner: a newer run in progress does not close it, told once', told());
       for (const bad of ['down', 'odd', []]){ v = await look(7, bad); ok(v.x && v.pt === 'unknown' && v.c.status === 'maintenance' && told() === 'Regression tests', 'runner: no usable answer (' + (bad.length ? bad : 'empty') + '): stays open, no recovery', v); }
       v = await look(8, [G(9, 'success', 7.5, 7.6, 'pull_request'), F]); ok(v.x && v.pt === 'failure', 'runner: a pull request from a branch called main does not count', v);
+      v = await look(8.5, [Object.assign(G(1, null, -2, 8.4), { run_attempt: 2 }), G(0, 'success', -5, -4.9)]); ok(v.x && v.pt === 'unknown' && v.c.status === 'maintenance' && told() === 'Regression tests', 'runner: the failed run is being repeated (run_attempt): stays open', v);
       v = await look(9, [G(2, 'success', 8, 8.1), F]); ok(!v.x && v.overall === 'operational' && v.pt === 'success' && told() === 'Regression tests|Recovered: Regression tests', 'runner: the next good run closes it, one recovery', [told(), v]);
       v = await look(10, 'down'); ok(!v.x && v.c.status === 'unknown' && v.c.label === 'Unknown' && v.overall === 'unknown' && v.pt === 'unknown', 'runner: then no answer: published as Unknown, not Operational', v);
     }

@@ -136,9 +136,10 @@ Do not start *Security checks* by hand on a pull request branch: Dependency revi
 What the monitor makes of the runs on main:
 - **Degraded, did not finish**: cancelled by hand or by a time limit, with no newer run in its place. Open the run and read which
   job stopped. It closes with the next good run on main.
-- A run that GitHub cancelled because a newer one started counts for nothing: the newer one decides.
-- **Unknown**: no usable result (GitHub did not answer, no completed run, a run being repeated, or no good run for 8 days: the weekly
-  one is missing). No alert is sent and an open incident stays open. If it lasts, open *Page tests* in the Actions tab.
+- A run that GitHub cancelled because a newer one started counts for nothing: the newer one decides. Repeating an older run can cancel a newer one; that
+  shows as Degraded, because the newer commit has no result. Start a new run on main.
+- **Unknown**: no usable result (GitHub did not answer, no completed run, a run repeated without a new result, or no good run for 8 days: the weekly
+  one is missing). No alert and no reminder is sent; an open incident stays open and visible. If it lasts, open *Page tests* in the Actions tab.
 **"Re-run failed jobs" stays red** unless every shard runs again, because the
 other receipts are from the earlier attempt. Find the cause first; if a rerun is justified, use **"Re-run all jobs"**.
 
