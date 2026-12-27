@@ -35,6 +35,14 @@ on:
         description: Browser report (a sanitized report copied from Settings; usually empty)
         type: string
         default: ''
+      ack:
+        description: Id of a security alarm you have dealt with (owner only)
+        type: string
+        default: ''
+      first_run:
+        description: Start without open incidents (owner only, only used when the last state is missing or broken)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'tools/ops/**'
@@ -45,7 +53,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: ops-monitor
+  # a pull request's dry run writes nothing and must not push a waiting monitor run (or an acknowledgment) out of the queue
+  group: ops-monitor${{ github.event_name == 'pull_request' && format('-pr-{0}', github.event.pull_request.number) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -140,6 +149,7 @@ jobs:
           INPUT: ${{ inputs.mode }}
           NOTIFY_IN: ${{ inputs.notify }}
           EVENT: ${{ github.event_name }}
+          ACK_ID: ${{ inputs.ack }}
         run: |
           set -euo pipefail
           case "$SCHED" in
@@ -150,20 +160,31 @@ jobs:
           esac
           [[ "$mode" =~ ^(health|integrity|weekly|diagnostics|report)$ ]] || { echo "unknown mode"; exit 1; }
           notify=true
-          [[ "$EVENT" == "workflow_dispatch" && "$NOTIFY_IN" != "true" ]] && notify=false
+          [[ "$EVENT" == "workflow_dispatch" && "$NOTIFY_IN" != "true" && -z "$ACK_ID" ]] && notify=false   # an acknowledgment is always answered
           echo "mode=$mode" >> "$GITHUB_OUTPUT"; echo "notify=$notify" >> "$GITHUB_OUTPUT"
           echo "Mode: $mode, notify: $notify"
 
       - name: Check out the published data (read only) and the last operations state
+        env:
+          FIRST_RUN: ${{ inputs.first_run }}
         run: |
           set -euo pipefail
           mkdir -p intel-data ops-data
           if git ls-remote --exit-code --heads origin intel-data >/dev/null 2>&1; then
             git fetch -q --depth 1 origin intel-data && git archive FETCH_HEAD intel | tar -x -C intel-data
           fi
-          if git ls-remote --exit-code --heads origin ops-data >/dev/null 2>&1; then
-            git fetch -q --depth 1 origin ops-data && git archive FETCH_HEAD ops | tar -x -C ops-data
-          else echo "No ops-data branch yet: this run creates it."; fi
+          # the last state holds the open incidents: only "this branch does not exist" (exit code 2) together with an owner's
+          # first_run may start without it. Every other answer stops the run, nothing is overwritten
+          rc=0; git ls-remote --exit-code --heads origin ops-data >/dev/null || rc=$?
+          if [[ "$rc" == 0 ]]; then
+            git fetch -q --depth 1 origin ops-data
+            git rev-parse FETCH_HEAD > ops-base.txt
+            git archive FETCH_HEAD ops | tar -x -C ops-data
+          elif [[ "$rc" == 2 && "$FIRST_RUN" == "true" ]]; then
+            echo "First run: no earlier state."; : > ops-base.txt
+          else
+            echo "::error::The last operations state could not be read (code $rc). Stopped; nothing was changed."; exit 1
+          fi
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.mode.outputs.mode != 'health' && steps.mode.outputs.mode != 'report'
@@ -198,6 +219,8 @@ jobs:
           DISCORD_UPDATES_WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
           GITHUB_TOKEN: ${{ github.token }}
           CLIENT_REPORT: ${{ inputs.client_report }}
+          ACK_ID: ${{ inputs.ack }}
+          FIRST_RUN: ${{ inputs.first_run }}
           MODE: ${{ steps.mode.outputs.mode }}
           NOTIFY: ${{ steps.mode.outputs.notify }}
         run: |
@@ -206,6 +229,7 @@ jobs:
           [[ -f smoke.json ]] && args+=(--smoke smoke.json)
           [[ "$NOTIFY" != "true" ]] && args+=(--no-notify)
           [[ "$DRY" == "true" ]] && args+=(--dry-run)
+          [[ "$FIRST_RUN" == "true" ]] && args+=(--first-run)
           node tools/ops/run.js "${args[@]}"
 
       - name: Save the operations state (ops-data branch)
@@ -214,10 +238,20 @@ jobs:
           set -euo pipefail
           [[ -d ops-data/ops ]] || { echo "nothing to save"; exit 0; }
           # one commit, force pushed: bounded files (history 120 runs, 50 resolved incidents), not a growing git history
+          # and only over the state this run has read (an empty value: only when the branch still does not exist)
+          base="$(cat ops-base.txt)"
+          [[ "$base" =~ ^([0-9a-f]{40})?$ ]] || { echo "::error::no valid base"; exit 1; }
           rm -rf /tmp/pub && mkdir -p /tmp/pub && cp -r ops-data/ops /tmp/pub/
           cd /tmp/pub
           printf '# ops-data\n\nWritten by .github/workflows/ops-monitor.yml. Do not edit by hand. Read by Settings, Administration, Operations.\n' > README.md
           git init -q -b ops-data
           git -c user.name="ops-monitor-bot" -c user.email="actions@users.noreply.github.com" add -A
           git -c user.name="ops-monitor-bot" -c user.email="actions@users.noreply.github.com" commit -q -m "Operations $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:ops-data
+          git push -q --force-with-lease="refs/heads/ops-data:$base" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/ops-data
+
+      # nobody would notice a monitor that stops: one fixed sentence to the private channel
+      - name: Tell the private channel that this run stopped
+        if: ${{ (failure() || cancelled()) && steps.mode.outputs.notify == 'true' }}
+        env:
+          DISCORD_HEALTH_WEBHOOK_URL: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL }}
+        run: node tools/ops/run.js --stopped

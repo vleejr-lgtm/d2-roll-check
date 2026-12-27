@@ -94,6 +94,25 @@ files, issues and run logs of this repository are public, so they only say that 
 
 Do not write the details into a public issue.
 
+### Secret scan
+- **Critical, a possible secret in a tracked file**: replace that secret at its provider first, then remove it from the file. The history
+  stays public, so removing the text alone does not help. `node tools/ops/secretscan.js` in your checkout names kind and file.
+- **Degraded, could not read everything** or **Degraded, no complete scan**: nothing was found, but nothing is proven either. Read the last
+  integrity run, or start one.
+
+### Close a security alarm
+An alarm from Owner checks or the Secret scan closes only when its check has passed again **and** you have acknowledged it, in any order:
+Actions, Operations monitor, Run workflow on main, **ack** = the id from the private message (also shown on the dashboard). It counts only
+from the repository owner's account (anything signed in as the owner can do it), needs the `DISCORD_HEALTH_WEBHOOK_URL` secret, and only
+for that occurrence. Look that the run finished: a waiting run can be replaced by the next scheduled one, then start it again. If the problem comes back or something new appears, you get a new alarm
+with a new id.
+
+### The monitor stopped
+The state of earlier runs could not be read or saved. Read the run. Usually GitHub did not answer once and the next run
+works. If it does not, because `ops/state.json` is broken or missing, or the `ops-data` branch is gone: Run workflow with **first_run**
+(owner only; if the branch is there without its `ops` folder, delete the branch first). A state that can be read is always used, also then. Incidents that were open are then forgotten, so look at the
+last private messages first.
+
 ## Published data for the site: Stale / Degraded
 The pages read the roll data from GitHub (`intel-data` branch). GitHub delivers an old copy, or none. Nothing to do: browsers keep their last
 good copy, and it clears on its own.

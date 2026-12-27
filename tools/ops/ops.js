@@ -4,7 +4,8 @@
    evaluate(probes, prev, now)  → health per component (Operational / Degraded / Stale / Unavailable / Maintenance
                                   required), external vs internal origin, probable cause (labelled when uncertain)
    lifecycle(checks, ops, now)  → incidents opened, updated, resolved; what to notify (dedupe, confirmations, cooldown,
-                                  severity filter, recovery notices) and which GitHub issues to open, update or close
+                                  severity filter, recovery notices) and which GitHub issues to open, update or close.
+                                  A security alarm closes only when its check passes again AND the owner acknowledged it
    discordHealth / discordClan  → Discord webhook bodies (embeds, no mentions, Discord's size limits)
    report / claudePrompt        → the maintenance report and a sanitized Claude Code troubleshooting prompt
    classifyChanges              → Destiny 2 changes: automatically supported / requires validation / requires admin review
@@ -40,6 +41,8 @@ const T = {
   issueAfterH: 12,               // an incident that needs a code change gets an issue after 12 h (or 3 runs)
   issueRuns: 3,
   recoverCooldownH: 6,           // one automatic recovery action per kind every 6 h
+  alarmRemindH: 20,               // an open security alarm: once a day, also when the daily run starts a little early
+  scanLateH: 36,                 // no complete daily secret scan for this long: degraded, never shown as healthy
   recoverMax: 2                  // and at most 2 unsuccessful per kind in 24 h, then a person is asked (no loops)
 };
 const KEEP = { resolved: 50, recovery: 50, history: 120, notified: 200 };
@@ -82,6 +85,10 @@ function sanitizeClient(raw){
 }
 
 /* ===================== health checks ===================== */
+const OPEN_ALARM = 'Security attention required';
+// the checks whose public result never says which of them it is about (status, history, summary: folded; state.json: sealed ids, run.js)
+const SECURITY = ['owner-check', 'secret-scan'], SEALED = /^security-[0-9a-f]{8}$/;
+const isSecurity = id => SECURITY.includes(id) || SEALED.test(id);
 const hours = (a, b) => (Date.parse(b) - Date.parse(a)) / 3600e3;
 const ago = (t, now) => !t ? 'never' : (h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + ' h ago' : Math.round(h / 24) + ' days ago')(hours(t, now));
 function C(id, name, category){ return { id, name, category, status: 'operational', origin: 'internal', summary: '', cause: '', certain: false, action: '', link: DOC, recovery: [], needsIssue: false, labels: [], data: {} }; }
@@ -98,7 +105,8 @@ const set = (c, status, o) => Object.assign(c, { status }, o || {});
    tests    { engine: bool, intel: bool, ops: bool, details }
    smoke    { pages: { 'index.html': ['error text'] }, ran: bool }
    config   { BUNGIE_API_KEY: bool, BUNGIE_CLIENT_ID: bool, DISCORD_HEALTH: bool, DISCORD_UPDATES: bool, TOKEN_PROXY: bool }
-   secrets  { findings: [{file, kind}] }
+   secrets  { findings: [{file, kind, marks}], unreadable, enumerationFailed, files }   (tools/ops/secretscan.js)
+   scanAt   when the last complete secret scan ran, or when this monitor started to look for one
    client   sanitized browser report (sanitizeClient)  */
 function evaluate(p, prev, now){
   p = p || {}; now = now || new Date().toISOString();
@@ -194,14 +202,20 @@ function evaluate(p, prev, now){
   out.push(sy);
   const te = C('regression', 'Regression tests', 'regression');
   const tr = g.tests && (g.tests.runs || [])[0];
-  if (p.tests){
-    const bad = ['engine', 'intel', 'ops', 'apply', 'eval', 'view', 'tower'].filter(k => p.tests[k] === false);
-    if (bad.length) set(te, 'maintenance', { summary: 'Unit suites failing on main: ' + bad.join(', '), cause: 'A change on main or new data broke an engine rule', certain: false, action: 'Run node tests/' + bad[0] + '_tests.js locally and fix it. Publishing is held while engine checks fail.', needsIssue: true, labels: ['regression', 'scoring-engine'] });
-    else te.summary = 'Unit suites pass on main' + (tr ? '; page tests ' + (tr.conclusion || tr.status) + ' ' + ago(tr.created, now) : '');
-  } else if (tr && tr.conclusion === 'failure') set(te, 'maintenance', { summary: 'The last scheduled page test run on main failed (' + ago(tr.created, now) + ')', cause: 'A regression on main, or a flaky test (CI retries each failure once)', certain: false, action: 'Open the Page tests run, download test-screenshots, run python tests/run_all.py <name> locally.', needsIssue: true, labels: ['regression'] });
+  if (tr && tr.conclusion === 'failure') set(te, 'maintenance', { summary: 'The last scheduled page test run on main failed (' + ago(tr.created, now) + ')', cause: 'A regression on main, or a flaky test (CI retries each failure once)', certain: false, action: 'Open the run, read the failing test, rerun it once; if it fails again, fix it in a PR.', needsIssue: true, labels: ['regression'] });
   else if (tr) te.summary = 'Page tests ' + (tr.conclusion || tr.status) + ' ' + ago(tr.created, now);
   else Object.assign(te, { summary: 'Not checked this run', skipped: true });
   out.push(te);
+  // the unit suites run once a day. A component of its own: a run that did not perform them says nothing about them, so an
+  // open incident stays open until a run that did perform them passes
+  const us = C('unit-suites', 'Unit suites', 'regression');
+  if (!p.tests) Object.assign(us, { summary: 'Checked daily (integrity run)', skipped: true });
+  else {
+    const bad = Object.keys(p.tests).filter(k => p.tests[k] === false);
+    if (bad.length) set(us, 'maintenance', { summary: 'Unit suites failing on main: ' + bad.join(', '), cause: 'A change on main or new data broke an engine rule', certain: false, action: 'Run node tests/' + bad[0] + '_tests.js locally and fix it. Publishing is held while engine, intel or eval fail.', needsIssue: true, labels: ['regression'] });
+    else us.summary = 'Unit suites pass on main';
+  }
+  out.push(us);
 
   // the public site, as a signed out player gets it (rows from tools/deploy/verify-production-access.js)
   const s = C('site', 'Website (Cloudflare Worker)', 'infrastructure');
@@ -226,15 +240,21 @@ function evaluate(p, prev, now){
   // public files. The status files, issues, run summaries and logs of this repository are public, so what is wrong never goes there: `priv`
   // reaches only the private Discord channel (run.js), and the runbook says how to see it for yourself.
   const ow = C('owner-check', 'Owner checks', 'security');
-  const rows = (p.site && p.site.admin) || [], openRows = rows.filter(r => r.open), unsure = rows.filter(r => !r.ok && !r.open);
+  const rows = (p.site && p.site.admin) || [], openRows = rows.filter(r => r.open);
+  // passed needs a real answer from every admin address and a readable configuration: no answer is not "no key"
+  const conf = ((p.site && p.site.rows) || []).find(r => r.id === 'config') || { id: 'config', ok: false, detail: 'not checked' };
+  const unsure = [...rows, ...(rows.length ? [conf] : [])].filter(r => !r.ok && !r.open && !r.keyExposed);
   const keyed = !!(p.site && (p.site.rows || []).some(r => r.keyExposed)), siteUp = !!(p.site && (p.site.rows || []).some(r => r.id === 'page' && r.status === 200));
   const PUBLIC = { cause: 'Not shown here', action: 'Owner: docs/operations-runbook.md, Owner checks. Details are in the private health channel.' };
-  if (openRows.length || keyed) set(ow, 'maintenance', Object.assign({ origin: 'config', certain: true, labels: ['security'], summary: 'A check needs the owner now' }, PUBLIC, { priv: {
+  // alarm: closes only after a passed check and the owner's acknowledgment (lifecycle). `items` says what exactly is wrong, so that
+  // something new is told apart from something already acknowledged; run.js turns it into keyed marks, it is never stored or shown
+  const ALARM = { origin: 'config', certain: true, labels: ['security'], alarm: true, summary: OPEN_ALARM };
+  if (openRows.length || keyed) set(ow, 'maintenance', Object.assign({ items: [...openRows.map(r => 'open ' + r.id), ...(keyed ? ['key'] : [])] }, ALARM, PUBLIC, { priv: {
     summary: [openRows.length ? 'Cloudflare Access does not stop signed out requests to ' + openRows.map(r => r.id).join(', ') : '', keyed ? 'config.js on the public site has a Bungie key field' : ''].filter(Boolean).join('. '),
     cause: [openRows.length ? 'The Access application for the admin console was removed or changed' : '', keyed ? 'A build made without build-production-site.ps1 is live' : ''].filter(Boolean).join('. '),
     action: [openRows.length ? 'Now: Cloudflare dashboard, Access, restore the application for /admin and /api/admin. If that takes time, take the Worker\'s address offline' : '', keyed ? 'Go back to the last verified version (docs/production-setup.md 9.7), then replace that key at Bungie' : ''].filter(Boolean).join('. ') + '.' + NOAUTO } }));
-  else if (!rows.length || (unsure.length === rows.length && !siteUp)) Object.assign(ow, { summary: 'Not checked this run' + (rows.length ? ' (the site did not answer)' : ''), skipped: true });
-  else if (unsure.length) set(ow, 'degraded', Object.assign({ summary: 'An owner check could not be completed' }, PUBLIC, { priv: { summary: 'Admin protection could not be confirmed on ' + unsure.map(r => r.id + ' (' + r.detail + ')').join(', '), cause: 'Probably Cloudflare or the network: nothing shows that the console is open', action: 'Run the live check (docs/operations-runbook.md, Owner checks).' } }));
+  else if (!rows.length || (!siteUp && rows.every(r => !r.ok))) Object.assign(ow, { summary: 'Not checked this run' + (rows.length ? ' (the site did not answer)' : ''), skipped: true });
+  else if (unsure.length) set(ow, 'degraded', Object.assign({ summary: 'An owner check could not be completed' }, PUBLIC, { priv: { summary: 'Could not be confirmed: ' + unsure.map(r => r.id + ' (' + r.detail + ')').join(', '), cause: 'Probably Cloudflare or the network: nothing shows that the console is open or a key is public', action: 'Run the live check (docs/operations-runbook.md, Owner checks).' } }));
   else ow.summary = 'All passed';
   out.push(ow);
   // the pages read the published data from the intel-data branch over raw.githubusercontent.com; no deploy is involved
@@ -288,9 +308,18 @@ function evaluate(p, prev, now){
     else if (opt.length) set(cf, 'degraded', { origin: 'config', summary: 'Notifications off for ' + opt.join(' and ') + ' (webhook secret not set)', cause: 'Optional Discord webhook secret missing', certain: true, action: 'Add DISCORD_HEALTH_WEBHOOK_URL / DISCORD_UPDATES_WEBHOOK_URL, then run Discord webhook test.' });
     else cf.summary = 'Required secrets present';
   }
-  if (p.secrets && (p.secrets.findings || []).length) set(cf, 'maintenance', { origin: 'config', summary: 'Possible secret committed: ' + p.secrets.findings.slice(0, 3).map(x => sanitize(x.kind + ' in ' + x.file, 80)).join(', '), cause: 'A key, token or webhook URL in a tracked file', certain: false,
-    action: 'Rotate that secret at its provider first, then remove it from the file (history stays public).', needsIssue: true, labels: ['security'] });
   out.push(cf);
+
+  // committed secrets, scanned once a day. Kind and file go only to the private channel: the secret may still work
+  const ss = C('secret-scan', 'Secret scan', 'security'), found = (p.secrets && p.secrets.findings) || [];
+  if (found.length) set(ss, 'maintenance', Object.assign({ items: found.flatMap(x => (x.marks && x.marks.length ? x.marks : ['']).map(m => x.kind + '|' + x.file + '|' + m)) }, ALARM, PUBLIC, { priv: {
+    summary: 'Possible secret committed: ' + found.slice(0, 5).map(x => sanitize(x.kind + ' in ' + x.file, 120)).join(', ') + (found.length > 5 ? ' and ' + (found.length - 5) + ' more' : ''), cause: 'A key, token or webhook in a tracked file',
+    action: 'Replace that secret at its provider first, then remove it from the file. The history stays public: removing the text alone does not help.' } }));
+  else if (p.secrets && (p.secrets.enumerationFailed || (p.secrets.unreadable || []).length)) set(ss, 'degraded', { summary: 'The secret scan could not read everything' + (p.secrets.enumerationFailed ? '' : ' (' + p.secrets.unreadable.length + ' files)') + ': not counted as clean', cause: 'The checkout or a file could not be read', certain: true, action: 'Run node tools/ops/secretscan.js in a local checkout; it names the files.' });
+  else if (p.secrets) ss.summary = 'Nothing found in ' + (p.secrets.files || 0).toLocaleString('en-US') + ' tracked files';
+  else if (p.scanAt && hours(p.scanAt, now) > T.scanLateH) set(ss, 'degraded', { summary: 'No complete scan for ' + Math.round(hours(p.scanAt, now)) + ' h', cause: 'The daily integrity run did not happen, did not finish, or could not read everything', certain: false, action: 'Actions, Operations monitor: read the last integrity run, or start one (Run workflow, mode integrity).' });
+  else Object.assign(ss, { summary: 'Checked daily (integrity run)', skipped: true });
+  out.push(ss);
 
   // Roll Intelligence engine and sandbox changes waiting for a person
   const rv = C('sandbox', 'Sandbox changes', 'scoring-engine');
@@ -339,6 +368,9 @@ function carry(result, prevDoc){
     c.status = p.status; c.label = LABEL[p.status]; c.origin = p.origin || c.origin;
     c.checkedAt = p.checkedAt || prevDoc.at; c.summary = p.summary;
   }
+  return overall(result);
+}
+function overall(result){
   const worst = result.checks.reduce((m, c) => Math.max(m, STATUS[c.status] || 0), 0);
   result.overall = Object.keys(STATUS).find(k => STATUS[k] === worst); result.label = LABEL[result.overall];
   return result;
@@ -357,16 +389,51 @@ const MIN_NOTIFY = 'warning';
 /* ops: the persistent operations state from the ops-data branch:
    { incidents: {id: incident}, resolved: [...], recovery: [...], notified: [{fp, at, sev, kind}], clan: {...}, client } */
 const REMOVED = ['actions-pages'];
-function lifecycle(result, ops, now){
+/* Security alarms (checks with `alarm`). One occurrence:
+     detected      the check failed; a new random id
+     acknowledged  the owner has seen this occurrence (the id, passed to "Run workflow"); alone it closes nothing
+     cleared       a later run performed the check and it passed; alone it closes nothing either
+     resolved      cleared and acknowledged, in any order
+   A failure after `cleared`, or one that shows something the last look did not (marks), is a new occurrence with a new id: an earlier
+   acknowledgment never covers it. The alarm's log and the resolved list keep the history. The id is public on purpose: it only
+   works from the owner's account (run.js). */
+const ackHow = a => 'Actions, Operations monitor, Run workflow, ack: ' + a.id;
+const note = (a, now, what) => { a.log = [...(a.log || []), { at: now, what, no: a.no }].slice(-20); };
+function present(x){
+  const a = x.alarm, st = a.clearedAt ? 'degraded' : 'maintenance';
+  x.status = st; x.label = LABEL[st]; x.severity = a.clearedAt ? 'warning' : 'critical'; x.cause = 'Not shown here'; x.certain = true;
+  x.summary = a.clearedAt && a.ackedAt ? 'Passed and acknowledged: it closes with the next completed check' : a.clearedAt ? 'The check passes again. The alarm waits for the owner to acknowledge it: ack ' + a.id : a.ackedAt ? 'Seen by the owner, not fixed yet' : OPEN_ALARM;
+  x.action = a.clearedAt ? (a.ackedAt ? 'None: wait for the next completed check' : 'Owner: ' + ackHow(a)) : 'Owner: docs/operations-runbook.md, Owner checks. Details are in the private health channel.' + (a.ackedAt ? '' : ' When it is dealt with: ' + ackHow(a));
+  return x;
+}
+const alarmState = a => a.ackedAt ? (a.clearedAt ? 'resolved' : 'acknowledged') : a.clearedAt ? 'cleared' : 'detected';
+// resolved alarms are kept apart from the many short incidents, so those cannot push them out of the history
+const keepResolved = list => { const n = { a: 0, b: 0 }; return list.filter(x => ++n[x.alarm ? 'a' : 'b'] <= KEEP.resolved); };
+function lifecycle(result, ops, now, opts){
   ops = ops || {}; now = now || result.at;
-  const inc = Object.assign({}, ops.incidents || {}), resolved = [...(ops.resolved || [])];
+  const { ack = '', newId = () => Math.random().toString(16).slice(2, 10).padEnd(8, '0') } = opts || {};
+  const inc = {}, resolved = (ops.resolved || []).map(r => r.id === 'config' && /^Possible secret committed/.test(r.summary || '') ? Object.assign({}, r, { id: 'secret-scan', component: 'Secret scan', summary: 'Closed', cause: '', action: '' }) : r);
+  for (const [id, x] of Object.entries(ops.incidents || {})) inc[id] = Object.assign({}, x, x.alarm ? { alarm: Object.assign({}, x.alarm) } : {});   // copies, changed in place below: run.js takes back what was not sent
   const notify = [], recover = [], issues = [];
   for (const id of REMOVED) delete inc[id];   // a check that no longer exists could never close its incident
+  const start = (x, marks, times) => { x.alarm = { id: newId(), no: times + 1, detectedAt: now, ackedAt: '', clearedAt: '', marks, log: (x.alarm && x.alarm.log) || [] }; note(x.alarm, now, times ? 'detected again' : 'detected'); x.notifiedAt = ''; x.notifiedSev = ''; };
+  const before = id => Math.max(0, ...resolved.filter(r => r.id === id && r.alarm).map(r => r.alarm.no || 1));
+  // incidents opened before these components and alarms existed
+  const move = (from, to, name, re) => { if (inc[from] && !inc[to] && re.test(inc[from].summary || '')){ inc[to] = Object.assign({}, inc[from], { id: to, component: name }); delete inc[from]; } };
+  move('config', 'secret-scan', 'Secret scan', /^Possible secret committed/); move('regression', 'unit-suites', 'Unit suites', /^Unit suites failing/);
+  for (const id of ['secret-scan', 'owner-check']) if (inc[id] && !inc[id].alarm && inc[id].status === 'maintenance'){ inc[id] = Object.assign({}, inc[id]); start(inc[id], null, before(id)); present(inc[id]); }
+  let acked = '';
+  if (ack){
+    const x = Object.values(inc).find(y => y.alarm && y.alarm.id === ack && !y.alarm.ackedAt);
+    if (x){ x.alarm.ackedAt = now; note(x.alarm, now, 'acknowledged'); present(x); acked = x.id; }
+  }
   const bad = new Set();
   for (const c of result.checks){
-    if (c.skipped){ if (inc[fpOf(c)]) bad.add(fpOf(c)); continue; }   // not checked this run: an open incident stays as it is
+    if (c.skipped){ const x = inc[fpOf(c)]; if (x){ bad.add(fpOf(c)); if (SECURITY.includes(c.id)) Object.assign(c, { status: x.status, label: x.label }); } continue; }   // not checked this run: an open incident stays as it is
     if (c.status === 'operational') continue;
     const id = fpOf(c); bad.add(id);
+    // an open alarm stays as it is while its check cannot say anything: neither worse nor better
+    if (!c.alarm && inc[id] && inc[id].alarm && !c.priv){ Object.assign(c, { status: inc[id].status, origin: 'config', labels: ['security'], summary: inc[id].summary }); }
     // an owner check that found a problem stays at that finding until it passes: one it could not complete proves nothing new
     if (c.priv && c.status === 'degraded' && inc[id] && inc[id].status === 'maintenance'){
       Object.assign(c, { status: 'maintenance', origin: inc[id].origin, labels: inc[id].labels || [], certain: false, summary: inc[id].summary, cause: inc[id].cause, action: inc[id].action,
@@ -375,14 +442,20 @@ function lifecycle(result, ops, now){
     }
     const sev = severityOf(c);
     const x = inc[id] = Object.assign({ id, component: c.name, category: c.category, firstSeen: now, count: 0, recovery: [], notifiedAt: '', notifiedSev: '', issue: 0 }, inc[id] || {});
+    if (c.alarm){
+      const a = x.alarm, marks = c.marks || [];
+      if (!a || a.clearedAt || (a.marks && marks.some(m => !a.marks.includes(m)))) start(x, marks, a ? a.no : before(id));
+      else a.marks = marks;
+    }
     x.count++; x.lastSeen = now; x.status = c.status; x.label = LABEL[c.status]; x.severity = sev; x.origin = c.origin;
     x.summary = sanitize(c.summary, 300); x.cause = sanitize(c.cause, 300); x.certain = !!c.certain; x.action = sanitize(c.action, 400); x.labels = c.labels || [];
     for (const r of c.recovery || []) if (!x.recovery.some(y => y.what === r)) x.recovery.push({ at: now, what: sanitize(r, 160) });
     x.recovery = x.recovery.slice(-10);
+    if (x.alarm){ present(x); Object.assign(c, { status: x.status, label: x.label, summary: x.summary }); }
     const need = T.confirm[c.origin] || 2;
     const worse = x.notifiedSev && SEV[sev] > SEV[x.notifiedSev];
     const due = !x.notifiedAt || worse || hours(x.notifiedAt, now) >= T.renotifyH;
-    if (SEV[sev] >= SEV[MIN_NOTIFY] && x.count >= need && due){
+    if (!x.alarm && SEV[sev] >= SEV[MIN_NOTIFY] && x.count >= need && due){   // alarms: below, also when their check did not run
       notify.push({ kind: x.notifiedAt ? (worse ? 'worse' : 'reminder') : 'new', incident: x, check: c, prevAt: x.notifiedAt, prevSev: x.notifiedSev });
       x.notifiedAt = now; x.notifiedSev = sev;
     }
@@ -390,16 +463,43 @@ function lifecycle(result, ops, now){
       issues.push({ op: x.issue ? 'update' : 'open', incident: x, check: c });
   }
   const healthy = new Set(result.checks.filter(c => !c.skipped && c.status === 'operational').map(c => fpOf(c)));
+  // an alarm sealed with an earlier webhook: nobody can say any more which check it was, so it needs all of them to pass
+  if (SECURITY.every(id => healthy.has(id))) for (const id of Object.keys(inc)) if (SEALED.test(id)) healthy.add(id);
   for (const [id, x] of Object.entries(inc)){
     // resolved only when this run performed the check and it passed: a missing or skipped check keeps the incident open
-    if (bad.has(id) || !healthy.has(id)) continue;
+    const a = x.alarm;
+    if (a && healthy.has(id) && !a.clearedAt){ a.clearedAt = now; note(a, now, 'cleared'); }
+    const c = a && result.checks.find(y => fpOf(y) === id), looked = c && !c.skipped;   // looked: performed, but not passed
+    if (a && !(a.clearedAt && a.ackedAt && !(looked && bad.has(id)))){
+      present(x);
+      if (a.clearedAt && !a.ackedAt && looked && bad.has(id)) x.summary += '. This time the check could not be completed';
+      if (c) Object.assign(c, { status: x.status, label: x.label, summary: x.summary });
+      // told once, then once a day, and again until a message really went out, whether or not this run performed the check. `detail`: the
+      // message that says what exactly is wrong went out. Only a run that performed the check can send it
+      const detail = !!(c && c.alarm && c.priv), first = !x.notifiedAt, state = a.clearedAt ? 'cleared' : 'open';
+      if (!(a.clearedAt && a.ackedAt) && (first || a.told !== state || (detail && !a.detail && !a.clearedAt) || hours(x.notifiedAt, now) >= T.alarmRemindH)){
+        notify.push({ kind: a.clearedAt ? 'cleared' : first ? (a.no > 1 ? 'again' : 'new') : 'reminder', incident: x, check: c && c.priv ? c : {}, blind: !a.detail && !detail, prevAt: x.notifiedAt, prevSev: x.notifiedSev, prevTold: a.told || '', prevDetail: !!a.detail });
+        a.told = state; if (detail) a.detail = true; x.notifiedAt = now; x.notifiedSev = x.severity;
+      }
+      continue;
+    }
+    if (!a && (bad.has(id) || !healthy.has(id))) continue;
+    if (a) note(a, now, 'resolved');
+    if (c && c.skipped) Object.assign(c, { status: 'operational', label: LABEL.operational, summary: 'Passed at the last check, acknowledged by the owner' });
     // resolved: a recovery notice only when an alert went out, and the issue closes
     const done = Object.assign({}, x, { resolvedAt: now, status: 'operational', label: LABEL.operational });
     resolved.unshift(done); delete inc[id];
     if (x.notifiedAt) recover.push({ kind: 'resolved', incident: done });
     if (x.issue) issues.push({ op: 'close', incident: done });
   }
-  return { incidents: inc, resolved: resolved.slice(0, KEEP.resolved), notify, recover, issues };
+  // the security incidents count every run alike, performed or not: otherwise the public numbers would tell which check it is. One that
+  // is sealed with an earlier webhook belongs to no check of this run: it still counts in the status
+  for (const [id, x] of Object.entries(inc)) if (isSecurity(id)){
+    if (x.lastSeen !== now){ x.count = (x.count || 0) + 1; x.lastSeen = now; }
+    if (SEALED.test(id)) result.checks.push({ id, name: 'Security checks', category: 'security', origin: 'config', status: x.status, label: x.label, summary: x.summary, skipped: true, recovery: [], labels: ['security'] });
+  }
+  overall(result);
+  return { incidents: inc, resolved: keepResolved(resolved), notify, recover, issues, acked };
 }
 
 /* ===================== automatic recovery (decided here, done by run.js) ===================== */
@@ -446,10 +546,12 @@ function embedFor(n, runUrl){
     { name: 'Error summary', value: clip(x.summary || 'None', 1000) },
     { name: x.certain ? 'Cause' : 'Probable cause (uncertain)', value: clip(x.cause || 'Unknown', 1000) },
     { name: 'Automated recovery', value: clip((x.recovery || []).map(r => '• ' + r.what).join('\n') || 'None attempted', 1000) },
-    { name: 'Recommended action', value: clip(resolved ? 'None. Recovered on its own.' : x.action || 'None', 1000) },
+    { name: 'Recommended action', value: clip(resolved ? (x.alarm ? 'None. The check passed and you acknowledged it.' : 'None. Recovered on its own.') : x.action || 'None', 1000) },
+    ...(n.blind ? [{ name: 'Look before you acknowledge', value: clip('The message that says what exactly was found has not reached you. ' + (x.id === 'secret-scan' ? 'Run node tools/ops/secretscan.js in a checkout of main from ' + x.alarm.detectedAt.slice(0, 16) + ' UTC' : (SEALED.test(x.id) ? 'Run node tools/ops/secretscan.js in your checkout, and the live check' : 'Run the live check') + ' (runbook, Owner checks)') + (x.alarm.clearedAt ? '. It passes now, so the current state no longer shows it.' : ', or wait for the next run that performs the check.'), 1000) }] : []),
+    ...(!resolved && x.alarm && !x.alarm.ackedAt ? [{ name: 'Close this alarm', value: clip('Only when it is dealt with: ' + ackHow(x.alarm) + '. It closes when the check has passed as well.', 1000) }] : []),
     { name: 'Links', value: clip('[Run](' + runUrl + ') · [Runbook](' + DOC + ')' + (x.issue ? ' · [Issue #' + x.issue + '](https://github.com/' + REPO + '/issues/' + x.issue + ')' : ''), 1000) }
   ];
-  const title = (resolved ? 'Recovered: ' : n.kind === 'worse' ? 'Worse: ' : n.kind === 'reminder' ? 'Still open: ' : '') + x.component;
+  const title = (resolved ? (x.alarm ? 'Closed: ' : 'Recovered: ') : n.kind === 'again' ? 'Again: ' : n.kind === 'cleared' ? 'Waiting for you: ' : n.kind === 'worse' ? 'Worse: ' : n.kind === 'reminder' ? 'Still open: ' : '') + x.component;
   return { title: clip(title, 250), color: resolved ? COLOR.ok : COLOR[x.severity] || COLOR.warning, fields,
     timestamp: resolved ? x.resolvedAt : x.lastSeen, footer: { text: 'D2 Command Center · #d2-system-health · first seen ' + (x.firstSeen || '').slice(0, 16).replace('T', ' ') + ' UTC' } };
 }
@@ -541,7 +643,9 @@ const FILES = {
   published: ['core.js (loadIntel)', '.github/workflows/roll-intelligence-sync.yml'],
   dataset: ['tools/intel/sync.js (validateSnapshot)', 'core.js (loadIntel)'],
   frontend: ['tools/ops/smoke.py', 'the page named in the summary'],
-  config: ['.github/workflows/pages.yml', 'tools/ops/secretscan.js'],
+  config: ['.github/workflows/ops-monitor.yml'],
+  'secret-scan': ['docs/operations-runbook.md (Owner checks)'],
+  'unit-suites': ['tests/'],
   sandbox: ['rollengine.js (MECH, MECH_VERSION)', 'tools/intel/sync.js (sandbox)'],
   client: ['perkpanel.js (settle, confirmAfterThrottle)', 'applyplan.js (execute)', 'stream.js (rollForget)', 'core.js (opsNote)', 'docs/apply-god-perks.md (Known issues)']
 };
@@ -600,16 +704,29 @@ function issueFor(x, runUrl){
 }
 
 /* ===================== the public status file the dashboard reads ===================== */
+// what the public file says about an alarm: state and times, never the marks
+const alarmDoc = a => ({ state: alarmState(a), id: a.id, times: a.no, detectedAt: a.detectedAt, ackedAt: a.ackedAt, clearedAt: a.clearedAt, log: a.log || [] });
+// what the public files say: one line for all security checks, and alarms without the name of their check
+function publicChecks(checks){
+  const S = checks.filter(c => isSecurity(c.id)); if (!S.length) return checks;
+  const w = S.reduce((a, b) => STATUS[b.status] > STATUS[a.status] ? b : a), seen = S.map(c => c.skipped ? c.checkedAt : 'now').find(Boolean) || '';
+  const one = Object.assign({}, w, { id: 'security', name: 'Security checks', category: 'security', origin: 'config', skipped: seen !== 'now', checkedAt: seen === 'now' ? '' : seen, cause: '', action: '', priv: undefined,
+    summary: w.status === 'operational' ? 'Nothing open' : w.status === 'maintenance' ? OPEN_ALARM : /acknowledge/.test(w.summary) ? w.summary : 'A security check is not complete' });
+  return checks.flatMap(c => c === S[0] ? [one] : S.includes(c) ? [] : [c]);
+}
+const publicIncident = x => !isSecurity(x.id) ? x : Object.assign({}, x, { id: 'security' + (x.alarm ? '-' + x.alarm.id : ''), component: 'Security checks', category: 'security', origin: 'config', certain: true, cause: 'Not shown here', recovery: [], labels: ['security'],
+  summary: x.alarm ? x.summary : 'A security check is not complete', action: x.alarm ? x.action : 'Owner: docs/operations-runbook.md, Owner checks' });
 function statusDoc(result, life, ops, extra){
   extra = extra || {};
+  life = Object.assign({}, life, { incidents: Object.fromEntries(Object.entries(life.incidents).map(([k, x]) => [k, publicIncident(x)])), resolved: life.resolved.map(publicIncident) });
   const maint = Object.values(life.incidents).filter(x => x.status === 'maintenance' || SEV[x.severity] >= SEV.error)
     .map(x => ({ id: x.id, problem: x.summary, affected: x.component, severity: x.severity, detected: x.firstSeen, recovery: x.recovery.length, action: x.action, issue: x.issue || 0, report: report(x), prompt: claudePrompt(x) }));
   return {
     schema: 1, ops: VERSION, at: result.at, mode: extra.mode || 'health', overall: result.overall, label: result.label,
     versions: extra.versions || {}, sync: extra.sync || {}, next: extra.next || {},
-    components: result.checks.map(c => ({ id: c.id, name: c.name, status: c.status, label: c.label, origin: c.origin, summary: sanitize(c.summary, 300), category: c.category, checkedAt: c.skipped ? (c.checkedAt || '') : result.at })),
+    components: publicChecks(result.checks).map(c => ({ id: c.id, name: c.name, status: c.status, label: c.label, origin: c.origin, summary: sanitize(c.summary, 300), category: c.category, checkedAt: c.skipped ? (c.checkedAt || '') : result.at })),
     incidents: Object.values(life.incidents).map(x => ({ id: x.id, component: x.component, status: x.status, label: x.label, severity: x.severity, origin: x.origin, summary: x.summary, cause: x.cause, certain: x.certain, action: x.action, firstSeen: x.firstSeen, lastSeen: x.lastSeen, count: x.count, issue: x.issue || 0 })),
-    resolved: life.resolved.slice(0, 20).map(x => ({ id: x.id, component: x.component, summary: x.summary, firstSeen: x.firstSeen, resolvedAt: x.resolvedAt })),
+    resolved: life.resolved.slice(0, 20).map(x => Object.assign({ id: x.id, component: x.component, summary: x.summary, firstSeen: x.firstSeen, resolvedAt: x.resolvedAt }, x.alarm ? { alarm: alarmDoc(x.alarm) } : {})),
     maintenance: maint,
     recovery: ((ops && ops.recovery) || []).slice(0, 20),
     changes: extra.changes || { supported: [], validation: [], review: [] },
@@ -617,5 +734,5 @@ function statusDoc(result, life, ops, extra){
   };
 }
 
-const api = { VERSION, SITE, REPO, STATUS, LABEL, SEV, T, KEEP, sanitize, sanitizeClient, evaluate, carry, severityOf, lifecycle, recoveryPlan, discordHealth, embedFor, clanUpdate, weekly, classifyChanges, report, claudePrompt, issueFor, marker, ISSUE_LABELS, statusDoc, hours };
+const api = { VERSION, SITE, REPO, STATUS, LABEL, SEV, T, KEEP, sanitize, sanitizeClient, evaluate, carry, overall, severityOf, lifecycle, alarmState, recoveryPlan, discordHealth, embedFor, clanUpdate, weekly, classifyChanges, report, claudePrompt, issueFor, marker, ISSUE_LABELS, statusDoc, publicChecks, publicIncident, isSecurity, SECURITY, hours };
 if (typeof module === 'object' && module.exports) module.exports = api;
