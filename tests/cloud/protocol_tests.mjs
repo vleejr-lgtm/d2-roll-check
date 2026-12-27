@@ -47,6 +47,11 @@ console.log('4. never in the way');
   const r = await W.app.fetch(new Request('https://app.test/api/sync/state', { headers: { Cookie: Object.entries(a.jar).map(([k, v]) => k + '=' + v).join('; '), 'X-D2RC-CSRF': a.csrf } }), W.env, undefined); ok(r.status === 200, 'also where there is nothing to wait with');
   let threw = false; try { protocolCounter()({ now: () => { throw new Error('clock'); } }, W.env, null, new Request('https://x.test/')); } catch { threw = true; } ok(!threw, 'an error of its own stays inside'); console.error = err;
 }
+{
+  // the limit of what this can say: a number that could not be written is missing, and nothing pretends otherwise
+  await W.reset(); isolate(); const a = await W.signIn('100', { trusted: true }), real = W.env.DB; W.env.DB = { prepare: q => { if (/INTO limits/.test(q)) throw new Error('D1_ERROR'); return real.prepare(q); }, batch: l => real.batch(l) };
+  for (let i = 0; i < 9; i++) await state(a); await settle(); W.env.DB = real; await state(a, '2'); await settle(); const c = await counts(); ok(!('protoold' in c) && c.protonew === 1, 'old requests whose count could not be written leave no trace: none recorded is not none seen', c);
+}
 console.log('5. the daily cleanup: into the log, once');
 {
   await W.reset(); isolate(); const a = await W.signIn('100', { trusted: true }); morning(); const day = Math.floor(W.now() / DAY); for (let i = 0; i < 3; i++) await state(a); for (let i = 0; i < 25; i++) await state(a, '2'); await settle();

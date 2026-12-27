@@ -32,7 +32,10 @@ export function protocolCounter(){
 }
 
 /* The daily cleanup: the numbers of days that are over become log entries, in one transaction with their removal, so a cleanup that
-   runs twice or breaks off neither loses nor doubles one. No entry "old" on a day with an entry "current" means none was seen. */
+   runs twice or breaks off neither loses nor doubles one. No entry "old" on a day with an entry "current" means that none was RECORDED, not that
+   none came: a write can fail, a database restore removes counters, and one signed in player alone can raise the number (never lower it).
+   So one quiet day decides nothing, and days with a restore do not count. An isolate that still counts a day after its cleanup makes a
+   second entry for that day: add them up. */
 const MINE = "key >= 'protonew|' AND key < 'protoold}'";
 export const NOT_MINE = "NOT (" + MINE + ")";
 export const logProtocol = (db, now) => db.batch([

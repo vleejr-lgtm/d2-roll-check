@@ -65,3 +65,18 @@ device, so it is not sent again without you. Tags, notes and preferences are nev
 The panel draws every fact from its own number (conflicts, waiting, refused, older version kept, not confirmed, gear not read), so one
 state never hides another. While a run goes on it shows how many changes are left, and the buttons stay where they are.
 Tests: `tests/cloud/states_tests.mjs`, `tests/e2e_cloud_states.py`.
+
+## Which sync rules a page follows (measurement only)
+The page sends one fixed digit with its sync requests, `X-D2RC-Sync: 2`: the number of the sync rules in `cloud/cloudsync.js`, the same
+for everybody. A tab that was never reloaded sends none. `worker/app/src/protocol.js` counts, after sign-in, the requests to
+`/api/sync/state` without it ("old") and with it ("current"), two numbers for each UTC day for everybody together, at most 200 and 20.
+No account, session, address, browser, build or time of a request is kept with them. Nothing is refused or answered differently.
+
+- **They are requests, not people, devices or tabs**, and "none recorded" does not prove that no old page is open. A sign-in does not end
+  an old tab either: signing in again in another tab of the same browser lets it go on.
+- **Kept:** the daily cleanup moves a finished day into the security log (type `sync_requests`, no account), where it leaves after
+  `AUDIT_DAYS` (90 days). That is long enough to see seasons of rare players and needs no second rule for deletion.
+- **Shown** only on the owner's page, Cloud Sync, apart from the security events.
+- Released together with the sync states above: pages with those states but without the digit would count as old.
+
+Test: `tests/cloud/protocol_tests.mjs`.
