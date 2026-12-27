@@ -101,8 +101,8 @@ const set = (c, status, o) => Object.assign(c, { status }, o || {});
      queued or running       says nothing yet: the run before it still counts
      cancelled, superseded   GitHub cancels a run on main when a newer one starts: the newer one counts, or the one before
      cancelled otherwise     by hand, or by a time limit (GitHub shows a shard over its limit as cancelled too): not finished, not healthy
-     repeated, no answer     being repeated, or superseded while it was: its earlier answer is no longer in the list, so an older good run
-                             does not stand in for it: unknown, unless an older run failed
+     repeated, no answer     being repeated, or superseded while it was: its earlier answer is no longer in the list, so an older good run,
+                             or one of the same commit, does not stand in for it: unknown, unless an older run failed
      repeated, now failed    counts against a good run of the same commit that ended before it
    Between different commits the run created last decides: repeating an older one neither clears nor replaces it.
    No answer from GitHub, no run, or only an old good one: unknown. */
@@ -117,6 +117,7 @@ function pageTests(tests, now){
     broken = broken || r;
   }
   if (last && last.conclusion === 'success' && last.sha) last = runs.find(r => /^(failure|timed_out|startup_failure)$/.test(r.conclusion || '') && r.attempt > 1 && r.sha === last.sha && Date.parse(r.updated) > Date.parse(last.updated)) || last;
+  if (last && last.conclusion === 'success' && last.sha && runs.some(r => r.attempt > 1 && r.sha === last.sha && r.conclusion !== 'success' && Date.parse(r.updated) > Date.parse(last.updated))) again = true;
   const when = r => ago(r.created, now), more = waiting ? '; another run is not finished' : '';
   const say = (state, r, o) => Object.assign({ data: { conclusion: state, at: (r && r.created) || '' } }, o);
   if (last && last.conclusion !== 'success') return ['maintenance', say(last.conclusion, last, {

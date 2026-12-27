@@ -268,6 +268,8 @@ console.log('page tests on main: only a finished, good and recent run is healthy
   is(at(run(null, -4.96), run('neutral', -5, -4.95), good), 'degraded', 'neutral', /did not finish/, 'nor does another ending without a result count as superseded');
   const A = 'a'.repeat(40), B = 'b'.repeat(40);
   is(at(run('success', -5, -4.9, { sha: A }), run('failure', -6, -4.5, { sha: A, attempt: 2 })), 'maintenance', 'failure', /failed/, 'the same commit repeated and failed after the good run: the failure counts');
+  for (const [n, end] of [['running', null], ['cancelled', -0.05]]) is(at(run('success', -5, -4.9, { sha: A }), run('cancelled', -6, end, { sha: A, attempt: 3, updated: H(-0.05) })), 'unknown', 'unknown', /was repeated/, 'the same commit repeated once more, ' + n + ': what it said before is lost, unknown');
+  is(at(run('success', -5, -4.9, { sha: B }), run(null, -6, null, { sha: A, attempt: 3, updated: H(-0.05) })), 'operational', 'success', /passed/, 'an older commit is being repeated: the newer commit decides');
   is(at(run('success', -5, -4.9, { sha: B }), run('failure', -6, -4.5, { sha: A, attempt: 2 })), 'operational', 'success', /passed/, 'an older commit repeated and failed: the newer commit decides');
   is(at(run('success', -5, -4.9, { sha: A }), run('failure', -6, -5.5, { sha: A })), 'operational', 'success', /passed/, 'failed before the good run of the same commit: Operational');
   is(at(run('failure', -5, -4.9, { sha: B }), run('success', -6, -4.5, { sha: A, attempt: 2 })), 'maintenance', 'failure', /failed/, 'repeating an older commit does not clear the failure of a newer one');
@@ -298,6 +300,9 @@ console.log('page tests on main: only a finished, good and recent run is healthy
   s = step(20, world(run('success', 18, 18.1), run('cancelled', 11.9, 13), failed, good)); ok(!s.x && s.kinds === 'resolved' && s.issues === 'close' && s.overall === 'operational', 'the next good run: one recovery notice, the issue is closed', s);
   s = step(26, world(run('success', 18, 18.1), failed)); ok(!s.x && !s.kinds, 'and nothing after it');
   ok(seen.join() === 'new,resolved', 'in all: one alert and one recovery', seen);
+  // the same commit: passed, then an older run of it repeated and failed, then repeated once more
+  ops = {}; { const sha = 'c'.repeat(40), pass1 = run('success', -5, -4.9, { sha }), bad2 = run('failure', -6, -4.5, { sha, attempt: 2 }); step(0, world(pass1, bad2)); ok(step(6, world(pass1, bad2)).kinds === 'new', 'a repeated run that failed is told once');
+    s = step(12, world(pass1, run(null, -6, null, { sha, attempt: 3, updated: H(11.9) }))); ok(s.x && !s.kinds && s.c.status === 'maintenance', 'and repeating it again closes nothing and sends no recovery', s); s = step(13, world(pass1, run('success', -6, 12.5, { sha, attempt: 3 }))); ok(!s.x && s.kinds === 'resolved', 'only when it passes', s); ops = {}; }
   // unknown alone neither opens nor alerts
   for (const h of [30, 36, 42, 80]){ s = step(h, none); if (s.x || s.kinds) break; } ok(!s.x && !s.kinds && s.overall === 'unknown', 'unknown for days: shown, no incident, no message', s);
   // an unexpected cancellation is told after the second check, like every internal problem
