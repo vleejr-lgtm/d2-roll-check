@@ -27,7 +27,7 @@ find_missing(){
   if [[ $rc == 0 ]] && grep -qx 'All system dependencies are installed\.' <<< "$out"; then return; fi
   count=$(sed -nE 's/^Missing system dependencies \(([0-9]+)\):$/\1/p' <<< "$out")
   mapfile -t PACKAGES < <(sed -nE '/^Missing system dependencies \([0-9]+\):$/,$ s/^  ([a-z0-9][a-z0-9+.:-]*)$/\1/p' <<< "$out")
-  [[ $rc == 1 && -n $count && $count != 0 && $count == "${#PACKAGES[@]}" ]] || { echo "$out"; die "Playwright did not name the packages it needs"; }
+  [[ $rc == 1 && -n $count && $count != 0 && $count == "${#PACKAGES[@]}" ]] || { echo "$out"; say "Playwright did not name the packages it needs"; return 1; }
 }
 
 # apt-get with a time limit. Only for what may be stopped at any time: package lists and downloads
@@ -45,7 +45,7 @@ limited(){
 download(){
   local mirror=$1 seconds=$2; shift 2
   limited "$mirror, package lists" "$LISTS_LIMIT" update || return 1
-  find_missing "$@"
+  find_missing "$@" || return 1
   [[ ${#PACKAGES[@]} != 0 ]] || return 0
   limited "$mirror, ${#PACKAGES[@]} packages" "$seconds" install -y --no-install-recommends --download-only "${PACKAGES[@]}"
 }
@@ -69,6 +69,6 @@ if [[ ${#PACKAGES[@]} != 0 ]]; then
   sudo apt-get install -y --no-install-recommends --no-download "${PACKAGES[@]}" < /dev/null || die "the installation did not succeed"
   say "installed ${#PACKAGES[@]} packages in $((SECONDS - from)) s"
 fi
-find_missing "$@"
+find_missing "$@" || die "it is not known whether everything is installed"
 [[ ${#PACKAGES[@]} == 0 ]] || die "still missing after the installation: ${PACKAGES[*]}"
 say "complete after $SECONDS s"

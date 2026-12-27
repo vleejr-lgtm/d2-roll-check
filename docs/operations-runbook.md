@@ -159,8 +159,8 @@ installation is never stopped. apt checks Ubuntu's signatures and every file as 
 server afterwards, and `pip` from PyPI before: these limits do not cover them.
 
 In the log of a shard, lines with `UBUNTU PACKAGES`: how long each step took, whether the second mirror was used, `complete`. **`FAILED`** says why and
-makes the shard red: neither mirror delivered (look at status.canonical.com; it says nothing about the change under test), Playwright did
-not name its packages, or the runner image has changed. Nothing is skipped and no test is left out.
+makes the shard red: neither mirror delivered (look at status.canonical.com; it says nothing about the change under test; the
+package lists also come from packages.microsoft.com, which the machines have set up), Playwright did not name its packages, or the runner image has changed. Nothing is skipped and no test is left out.
 
 ## Website scripts: Degraded
 The daily smoke check saw an uncaught script error on a page (with Bungie answering "maintenance"). Open that page,
