@@ -72,13 +72,15 @@ unless the evidence is direct.
 | Bungie manifest | 6 h | | Stale: Bungie has a newer version for 12 h and the data is not rebuilt |
 | Community recommendations | 6 h | Stale: no successful sync for 24 h | Maintenance: none for 72 h, or no state at all |
 | Sync schedule (Actions) | 6 h | no success for 9 h (missed run) | Stale 24 h; Maintenance when the workflow is paused |
-| Regression tests | daily (unit suites), weekly (page tests on main) | | Maintenance when a suite fails |
+| Unit suites | daily | | Maintenance when a suite fails |
+| Regression tests | weekly (page tests on main) | | Maintenance when a test fails |
 | Website (Cloudflare Worker) | 6 h | more than one build served, an unexpected answer, or no game data while Bungie is fine | Unavailable: does not load, or players are asked for an Access login |
 | Owner checks | 6 h | a check could not be completed (told on the second observation) | Maintenance (critical, first observation). What is wrong is told only in the private channel, because everything else the monitor writes is public |
+| Secret scan | daily | a file could not be read, or no complete scan for 36 h | Maintenance (critical), told like Owner checks. Both are one public line, Security checks |
 | Published data for the site | 6 h | Stale: GitHub delivers an older snapshot than the branch for 2 h; not readable | |
 | Weapon and perk dataset | daily | entries failing validation | checksum or shape mismatch |
 | Website scripts | daily | uncaught script errors on any page | |
-| Required configuration | every run | a Discord webhook secret missing | a Bungie secret missing; a committed secret (critical) |
+| Required configuration | every run | a Discord webhook secret missing | a Bungie secret missing |
 | Sandbox changes | 6 h | | Maintenance: Bungie changed text of a perk or frame that has a mechanics tag |
 | Bungie answers in browsers | when a report arrives (kept 7 days) | over 10% throttled (20+ calls); socket changes p95 over 8 s | a perk run shown differently from what Bungie read back (KI-03A-1) |
 
@@ -283,7 +285,7 @@ Cloudflare Workers free plan (two cron triggers a day, a handful of requests); D
 ## 16. Rollback
 
 - Monitor: disable *Operations monitor* in the Actions tab (nothing else depends on it), or revert the PR. Open
-  `automation` issues can be closed by hand; deleting the `ops-data` branch resets the monitor's memory.
+  `automation` issues can be closed by hand; deleting the `ops-data` branch and one run with **first_run** resets the monitor's memory.
 - Worker: `wrangler rollback` in `worker/` (or delete the worker).
 - Data: Roll intelligence sync, Run workflow, rollback `<version>` (see the runbook).
 - Code of the live app: `disaster-recovery.md`, "Roll back a release". Reverting main alone changes nothing live.
