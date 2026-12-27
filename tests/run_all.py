@@ -71,6 +71,17 @@ ASSERTION_ALLOWLIST = {
     ],
 }
 
+# A measurement that is reported for every run of a test, green or red, the first attempt and the retry apart. Reporting
+# only: it is read from what the test printed anyway, after the test has ended, and decides nothing about pass, fail or
+# retry. It is the longest gap between two ticks of a page timer during one search, and does not say why it was that long.
+TIMING = {'e2e_build_creator.py': re.compile(r'^PERF (1500 pieces: \d+ ms engine, \d+\.\d s wall, max gap \d+ ms)$', re.M)}
+measured = {}  # name -> the measurement of its latest attempt, taken out when it is printed
+
+
+def print_timing(name, attempt):
+    if name in TIMING:
+        print('TIMING %s, %s: %s' % (name, attempt, measured.pop(name, None) or 'no measurement in the output'), flush=True)
+
 
 def classify(ok, returncode, text, lines, timed_out):
     """Labels a failed attempt so the report (and the retry policy) can tell an infrastructure-shaped
@@ -239,6 +250,10 @@ def run(path, timeout=420):
         returncode = None
     text = stdout + stderr
     secs = time.time() - t0
+    name = os.path.basename(path)
+    if name in TIMING:
+        found = TIMING[name].search(stdout)
+        measured[name] = found and found.group(1)
     if timed_out:
         why = ('timed out after %ds' % timeout) + '\n' + failure_report(stdout, stderr)
         return path, False, why, secs, 'timeout', None, _snapshot_candidates(t0, time.time())
@@ -423,6 +438,7 @@ def main():
             name = os.path.basename(path)
             finished.append(name)
             print(('PASS ' if ok else 'FAIL ') + name.ljust(26) + ('%5.0fs' % secs) + ('' if ok else '  [%s] %s' % (kind, why)), flush=True)
+            print_timing(name, 'first attempt')
             if not ok:
                 failed[name] = (why, kind, parsed_errors, candidates)
     retried_kind = {}      # name -> (first-attempt kind, eligibility reason), for names that passed on retry
@@ -456,6 +472,7 @@ def main():
                 else:
                     still[name] = (why2, kind2, parsed2, candidates2)
                     print('FAIL ' + name.ljust(26) + ('%5.0fs' % secs) + '  [%s] %s' % (kind2, why2), flush=True)
+                print_timing(name, 'retry')
         failed = still
     hard_failed = sorted(failed)
     problem = ''
