@@ -17,8 +17,9 @@
 const VERSION = '1.0.0';
 // Production is a Cloudflare Worker that only the owner deploys (tools/deploy/deploy-production.ps1). This monitor reads it from
 // outside. It has no way to deploy, roll back or re-enable any hosting, and none may be added: GitHub Pages is retired.
-const STATUS = { operational: 0, degraded: 1, stale: 2, unavailable: 3, maintenance: 4 };
-const LABEL = { operational: 'Operational', degraded: 'Degraded', stale: 'Stale', unavailable: 'Unavailable', maintenance: 'Maintenance required' };
+// unknown: the check was made, but there is no result to judge. Not healthy, no alert, and it neither opens nor closes an incident
+const STATUS = { operational: 0, unknown: 1, degraded: 2, stale: 3, unavailable: 4, maintenance: 5 };
+const LABEL = { operational: 'Operational', unknown: 'Unknown', degraded: 'Degraded', stale: 'Stale', unavailable: 'Unavailable', maintenance: 'Maintenance required' };
 const SEV = { info: 0, warning: 1, error: 2, critical: 3 };
 const REPO = 'vleejr-lgtm/d2-roll-check';
 const SITE = 'https://d2rc-app-production.d2commandcenter.workers.dev/';
@@ -42,6 +43,7 @@ const T = {
   issueRuns: 3,
   recoverCooldownH: 6,           // one automatic recovery action per kind every 6 h
   alarmRemindH: 20,               // an open security alarm: once a day, also when the daily run starts a little early
+  testsLateH: 8 * 24,             // the page tests run weekly on main: a good result older than this is no longer evidence
   scanLateH: 36,                 // no complete daily secret scan for this long: degraded, never shown as healthy
   recoverMax: 2                  // and at most 2 unsuccessful per kind in 24 h, then a person is asked (no loops)
 };
@@ -94,13 +96,46 @@ const ago = (t, now) => !t ? 'never' : (h => h < 1 ? Math.max(1, Math.round(h * 
 function C(id, name, category){ return { id, name, category, status: 'operational', origin: 'internal', summary: '', cause: '', certain: false, action: '', link: DOC, recovery: [], needsIssue: false, labels: [], data: {} }; }
 const set = (c, status, o) => Object.assign(c, { status }, o || {});
 
-/* probes (all optional; a missing probe is "not checked", never a failure):
+/* The page tests on main, from their runs on GitHub. The newest completed run that says something decides; what came after it must
+   not hide it:
+     queued or running       says nothing yet: the run before it still counts
+     cancelled, superseded   GitHub cancels a run on main when a newer one starts: the newer one counts, or the one before
+     cancelled otherwise     by hand, or by a time limit (GitHub shows a shard over its limit as cancelled too): not finished, not healthy
+     run again, not done     its earlier answer is no longer in the list: unknown, unless an older run failed
+   No answer from GitHub, no run, or only an old good one: unknown. */
+function pageTests(tests, now){
+  const runs = ((tests && tests.runs) || []).slice().sort((a, b) => String(b.created).localeCompare(String(a.created)));
+  let waiting = null, broken = null, again = false, last = null;
+  for (const r of runs){
+    if (r.status !== 'completed'){ waiting = waiting || r; if (r.attempt > 1) again = true; continue; }
+    if (r.conclusion === 'success' || r.conclusion === 'failure' || r.conclusion === 'timed_out' || r.conclusion === 'startup_failure'){ last = r; break; }
+    // superseded: a newer run was started before this one ended
+    if (r.conclusion === 'cancelled' && runs.some(n => Date.parse(n.created) > Date.parse(r.created) && Date.parse(n.created) <= Date.parse(r.updated))) continue;
+    broken = broken || r;
+  }
+  const when = r => ago(r.created, now), more = waiting ? '; a newer run is not finished' : '';
+  const say = (state, r, o) => Object.assign({ data: { conclusion: state, at: (r && r.created) || '' } }, o);
+  if (last && last.conclusion !== 'success') return ['maintenance', say(last.conclusion, last, {
+    summary: (last.conclusion === 'failure' ? 'The last page test run on main failed' : last.conclusion === 'timed_out' ? 'The last page test run on main ran out of time' : 'The last page test run on main could not start') + ' (' + when(last) + ')' + (broken ? '; a later one did not finish' : '') + more,
+    cause: last.conclusion === 'failure' ? 'A regression on main, or a flaky test (CI retries each failure once)' : last.conclusion === 'timed_out' ? 'A test or the runner hung' : 'The workflow file or GitHub Actions', certain: false,
+    action: last.conclusion === 'failure' ? 'Open the run, read the failing test, rerun it once; if it fails again, fix it in a PR.' : 'Open the run and read which job stopped, then docs/operations-runbook.md, Regression tests.', needsIssue: true, labels: ['regression'] })];
+  if (broken) return ['degraded', say(broken.conclusion || 'none', broken, {
+    summary: 'The last page test run on main did not finish (' + sanitize(broken.conclusion || 'no result', 30) + ', ' + when(broken) + '), and no newer run replaced it' + more,
+    cause: 'Cancelled by hand, a time limit, or GitHub Actions', certain: false, action: 'Open the run and read which job stopped, then docs/operations-runbook.md, Regression tests.', needsIssue: true, labels: ['regression'] })];
+  const unknown = why => ['unknown', say('unknown', last, { origin: 'external', summary: 'Page tests: result unknown (' + why + ')', cause: 'No usable result from GitHub Actions', certain: true, action: 'None unless it lasts: open the Page tests workflow on GitHub.' })];
+  if (again) return unknown('a run is being repeated');
+  if (!last) return unknown(!tests ? 'GitHub did not answer' : waiting ? 'the only run is not finished' : 'no completed run on main');
+  if (!(hours(last.created, now) <= T.testsLateH)) return unknown('the last completed run passed ' + when(last) + ', the weekly one is missing' + more);
+  return ['operational', say('success', last, { summary: 'Page tests passed ' + when(last) + more })];
+}
+
+/* probes (all optional; a missing probe is "not checked", never a failure; missing page test runs are unknown):
    bungie   { ok, http, ms, errorCode, errorStatus, throttle, version, alerts: [{key, html?}] , error }
    auth     { http, ms, error }                    (bungie.net OAuth page reachable)
    site     { http, ms, build, configOk, intelVersion, error }
    intel    { state, latest, history, review, changes }   (intel-data branch files)
    dataset  { checked, shaOk, schemaOk, weapons, recs, bad: [...], bytes }
-   gh       { sync: { state, runs: [{event, status, conclusion, created, updated}] }, pages: {...}, tests: {...}, ops: {...} }
+   gh       { sync: { state, runs: [{event, status, conclusion, created, updated, attempt}] }, pages: {...}, tests: {...}, ops: {...} }
    head     main HEAD sha (8)
    tests    { engine: bool, intel: bool, ops: bool, details }
    smoke    { pages: { 'index.html': ['error text'] }, ran: bool }
@@ -201,10 +236,7 @@ function evaluate(p, prev, now){
   }
   out.push(sy);
   const te = C('regression', 'Regression tests', 'regression');
-  const tr = g.tests && (g.tests.runs || [])[0];
-  if (tr && tr.conclusion === 'failure') set(te, 'maintenance', { summary: 'The last scheduled page test run on main failed (' + ago(tr.created, now) + ')', cause: 'A regression on main, or a flaky test (CI retries each failure once)', certain: false, action: 'Open the run, read the failing test, rerun it once; if it fails again, fix it in a PR.', needsIssue: true, labels: ['regression'] });
-  else if (tr) te.summary = 'Page tests ' + (tr.conclusion || tr.status) + ' ' + ago(tr.created, now);
-  else Object.assign(te, { summary: 'Not checked this run', skipped: true });
+  set(te, ...pageTests(g.tests, now));
   out.push(te);
   // the unit suites run once a day. A component of its own: a run that did not perform them says nothing about them, so an
   // open incident stays open until a run that did perform them passes
@@ -378,7 +410,7 @@ function overall(result){
 
 /* ===================== severity, incidents, notifications, issues ===================== */
 function severityOf(c){
-  if (c.status === 'operational') return 'info';
+  if (c.status === 'operational' || c.status === 'unknown') return 'info';
   if (c.origin === 'external') return c.status === 'unavailable' ? 'warning' : 'info';     // nothing for the admin to fix
   if (c.status === 'maintenance') return c.labels.includes('security') ? 'critical' : 'error';
   if (c.status === 'unavailable') return 'critical';
@@ -429,6 +461,10 @@ function lifecycle(result, ops, now, opts){
   }
   const bad = new Set();
   for (const c of result.checks){
+    if (c.status === 'unknown'){   // no result: an open incident stays exactly as it is, and is still shown
+      const x = inc[fpOf(c)]; if (x){ bad.add(fpOf(c)); Object.assign(c, { status: x.status, label: x.label, origin: x.origin, summary: x.summary + '. ' + c.summary }); }
+      continue;
+    }
     if (c.skipped){ const x = inc[fpOf(c)]; if (x){ bad.add(fpOf(c)); if (SECURITY.includes(c.id)) Object.assign(c, { status: x.status, label: x.label }); } continue; }   // not checked this run: an open incident stays as it is
     if (c.status === 'operational') continue;
     const id = fpOf(c); bad.add(id);

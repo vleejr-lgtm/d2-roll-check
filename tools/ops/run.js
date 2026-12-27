@@ -127,7 +127,7 @@ async function gh(F, env, p, init){
   return r;
 }
 const ghJson = async (F, env, p) => { const r = await gh(F, env, p); if (!r.ok) throw new Error('GitHub ' + p.split('?')[0] + ' answered ' + r.status); return r.json(); };
-const runsOf = j => (j.workflow_runs || []).map(r => ({ event: r.event, status: r.status, conclusion: r.conclusion, created: r.created_at, updated: r.updated_at, branch: r.head_branch, sha: /^[0-9a-f]{40}$/.test(r.head_sha || '') ? r.head_sha : '' }));
+const runsOf = j => (j.workflow_runs || []).map(r => ({ event: r.event, status: r.status, conclusion: r.conclusion, created: r.created_at, updated: r.updated_at, attempt: r.run_attempt || 1, branch: r.head_branch, sha: /^[0-9a-f]{40}$/.test(r.head_sha || '') ? r.head_sha : '' }));
 async function probeGitHub(F, env){
   const out = {};
   try {
@@ -135,7 +135,7 @@ async function probeGitHub(F, env){
     const runs = runsOf(await ghJson(F, env, '/actions/workflows/roll-intelligence-sync.yml/runs?per_page=20&branch=main'));
     out.sync = { state: w.state || '', runs: runs.filter(r => r.event !== 'pull_request') };
   } catch (e){ out.syncError = e.message; }
-  try { out.tests = { runs: runsOf(await ghJson(F, env, '/actions/workflows/tests.yml/runs?per_page=5&branch=main')).filter(r => r.event === 'schedule' || r.event === 'workflow_dispatch') }; } catch (e){ out.testsError = e.message; }
+  try { out.tests = { runs: runsOf(await ghJson(F, env, '/actions/workflows/tests.yml/runs?per_page=30&branch=main')).filter(r => r.event === 'schedule' || r.event === 'workflow_dispatch') }; } catch (e){ out.testsError = e.message; }
   try { const sha = String(((await ghJson(F, env, '/commits/main')) || {}).sha || ''); out.headFull = /^[0-9a-f]{40}$/.test(sha) ? sha : ''; out.head = out.headFull.slice(0, 8); } catch { out.head = ''; out.headFull = ''; }
   return out;
 }
@@ -328,7 +328,7 @@ async function run(opts){
     changes: O.classifyChanges(intel),
     client: ops.client || null
   });
-  doc.regression = { suites: p.tests || null, pageTests: p.gh && p.gh.tests && p.gh.tests.runs[0] ? { conclusion: p.gh.tests.runs[0].conclusion, at: p.gh.tests.runs[0].created } : null };
+  doc.regression = { suites: p.tests || null, pageTests: (result.checks.find(c => c.id === 'regression') || {}).data || null };
   doc.actions = p.gh ? { sync: p.gh.sync ? { state: p.gh.sync.state, last: p.gh.sync.runs.slice(0, 5) } : null } : null;
   doc.notifications = { sent, recent: sealState(env, ops).notified.slice(0, 10) };
   const rec = { at: now, mode, overall: result.overall, s: Object.fromEntries(O.publicChecks(result.checks).map(c => [c.id, c.status])), notified: sent.health + sent.clan, recovery: done.map(a => a.kind) };
