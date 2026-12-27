@@ -22,6 +22,7 @@ SUDO = '#!/bin/bash\nexec "$@"\n'
 PYTHON = r'''#!/bin/bash
 [[ "$*" == "-m playwright install-deps --dry-run chromium webkit firefox" ]] || { echo "unexpected: python $*"; exit 9; }
 mode=$(cat "$W/playwright"); [[ $mode == early ]] && { grep -q azure "$ETC/apt-mirrors.txt" && mode=crash; }
+[[ $mode == later && -e $W/installed/libone ]] && mode=crash
 case $mode in broken) echo "Cannot install dependencies for x"; exit 0;; crash) echo "Error: spawn apt-get"; exit 1;; short) echo "Missing system dependencies (3):"; echo "  libone"; exit 1;; esac
 miss=(); for p in libone libtwo libthree+x; do [[ -e $W/installed/$p ]] || miss+=("$p"); done
 [[ ${#miss[@]} == 0 ]] && { echo "All system dependencies are installed."; exit 0; }
@@ -114,6 +115,7 @@ x = go(before=ALL); good(x, 'nothing missing: nothing downloaded or installed', 
 x = go(before=['libone']); good(x, 'only what is missing', not any('libone' in c for c in x['calls']))
 for p in ('broken', 'crash', 'short'): x = go(playwright=p); red(x, 'Playwright gives no usable list (%s): red' % p, clean(x) and 'did not name the packages' in x['out'])
 x = go(playwright='early'); good(x, 'no usable list with the first mirror\'s data: the second one', used(x, 'second'))
+x = go(playwright='later'); red(x, 'no usable answer after the installation: red, never taken for complete', x['calls'][-1] == 'end' and 'it is not known whether everything is installed' in x['out'])
 x = go(mirrors=None); red(x, 'no mirror file: red, said why', 'the runner image has changed' in x['out'] and not x['calls'])
 x = go(sources=False); red(x, 'sources that do not use the mirror file: red, the second mirror would be none', 'the runner image has changed' in x['out'] and not x['calls'])
 for m in ('http://mirror.example/ubuntu/\tpriority:1\n', 'http://ubuntu.com.example/ubuntu/\n', 'http://notubuntu.com/ubuntu/\n', 'file:/tmp/x\n'): x = go(mirrors=LIST + m); red(x, 'a mirror that is not Ubuntu\'s is refused: ' + m.split()[0], not x['calls'])
