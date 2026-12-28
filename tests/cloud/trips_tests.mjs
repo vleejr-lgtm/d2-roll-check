@@ -1,6 +1,7 @@
 // How often a signed in read and an item change go to the database, and that putting checks together changed none of their answers:
 // the same refusal in the same order, nothing sent after a failure, and never an old grant once somebody else changed it.
 import { world, suite } from './harness.mjs';
+import { accessToken } from '../../worker/app/src/grants.js';
 const { ok, done } = suite();
 const W = await world({ env: { WRITES_ENABLED: 'true' } }), real = W.db;
 let B, a, trips, sql, before, after;   // before(n, list) and after(n, list) run around database trip n of the request
@@ -57,12 +58,22 @@ console.log('4. the grant changes right after it was read');
 await fresh(); await expiring();
 { // another request renewed it in between: this one must see that, not renew with the spent token
   let other; after = async (n, list) => { if (n === 2){ after = null; other = await a.get('/api/bungie/memberships'); } };
-  const r = await count(read); ok(r.status === 200 && other.status === 200 && B.sentRefresh.length === new Set(B.sentRefresh).size && r.sent.filter(k => k === 'refresh').length === 1 && (await W.grant('100')).version === 2, 'renewed by another request: used, and renewed once only', [r.status, r.sent]); }
+  const r = await count(read); ok(r.status === 200 && other.status === 200 && B.sentRefresh.length === new Set(B.sentRefresh).size && r.sent.filter(k => k === 'refresh').length === 1 && (await W.grant('100')).version === 2 && !(await W.grant('100')).lease_id, 'renewed by another request: used, renewed once only, no lease left behind', [r.status, r.sent, await W.grant('100')]); }
 await fresh(); await expiring();
 { after = async n => { if (n === 2){ after = null; await run("UPDATE grants SET status = 'reauth_required', access_enc = NULL, refresh_enc = NULL"); } };
   const r = await count(read); ok(r.status === 401 && r.json.error === 'reauth_required' && !r.sent.length, 'ended in between: nothing is renewed', [r.status, r.json, r.sent]); }
 await fresh(); { after = async n => { if (n === 2){ after = null; await run("UPDATE grants SET status = 'reauth_required'"); } };
   const r = await count(equip); ok(refused(r, 401, 'reauth_required') && await W.count('action_ops', "outcome = 'not_sent'") === 1, 'ended during an item change: the last check stops it', [r.status, r.json, r.sent]); }
+{ // the row given to accessToken must be this account's own
+  B.user('200'); await W.signIn('200'); const e = await accessToken(W.app.deps, W.env, '100', await W.grant('200')).then(() => null, x => x); ok(e && /another account/.test(e.message), 'the grant row of another account is not used', e && e.message); }
+
+console.log('4b. what another account set, spent or lost does not matter');
+await fresh(); { B.user('200'); const b = await W.signIn('200'); const mine = "bnet_id = '100'", other = "bnet_id = '200'";
+  await b.post('/api/settings/game-changes', { owner: b.owner, on: true }); await run('UPDATE game_changes SET allow = 0 WHERE ' + other); await run("UPDATE grants SET status = 'reauth_required' WHERE " + other);
+  let r = await count(equip); ok(r.status === 200 && B.writes.length === 1 && B.writes[0].bnet === '100', 'their changes are off and their sign in ended: mine goes through', [r.status, r.json]);
+  await run('UPDATE game_changes SET allow = 1 WHERE ' + other); await run("UPDATE grants SET status = 'active' WHERE " + other); await run('UPDATE game_changes SET allow = 0 WHERE ' + mine); B.writes = [];
+  r = await count(equip); ok(refused(r, 403, 'changes_off'), 'theirs are on, mine are off: refused', [r.status, r.json]);
+  await run('UPDATE game_changes SET allow = 1'); B.queue('item', async () => { await run('UPDATE game_changes SET allow = 0 WHERE ' + mine); }); r = await count(equip); ok(refused(r, 403, 'changes_off'), 'and so at the last check', [r.status, r.json]); }
 
 console.log('5. the last check before sending');
 const END = "DELETE FROM sessions", OFF = 'UPDATE game_changes SET allow = 0', NOROW = 'DELETE FROM game_changes', REAUTH = "UPDATE grants SET status = 'reauth_required'", NOGRANT = 'DELETE FROM grants';
@@ -84,7 +95,8 @@ for (let n = 1; n <= 2; n++){
 }
 await fresh(); { // the grant cannot be read: the counter in the same batch is not kept either
   const batch = W.env.DB.batch; W.env.DB.batch = l => batch(l.concat(W.env.DB.prepare("INSERT INTO grants (bnet_id) VALUES (NULL)"))); const r = await count(equip); W.env.DB.batch = batch;
-  ok(r.status >= 500 && none(r) && await counters('act') === 0, 'one failing part undoes the whole batch', [r.status, r.json]); }
+  ok(refused(r, 503, 'storage_unavailable') && await counters('act') === 0 && await W.count('action_ops') === 0, 'one failing part undoes the whole batch, and the page is told that nothing was sent', [r.status, r.json]);
+  await run('UPDATE game_changes SET allow = 0'); before = async i => { if (i === 2){ before = null; throw new Error('storage'); } }; const off = await count(equip); ok(refused(off, 503, 'storage_unavailable'), 'also while changes are off', [off.status, off.json]); }
 
 console.log('7. what it costs');
 { await fresh(); await count(equip); const seen = new Set(sql.flat()); await count(read); sql.flat().forEach(q => seen.add(q)); let n = 0;

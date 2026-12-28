@@ -58,6 +58,7 @@ async function fail(deps, env, g, lease, reason){
    `first`: the grant row (null: there is none) the caller read just now together with its own checks. It serves the first
    turn only; every later turn reads the row again, and every write here depends on the row still being the one that was read. */
 export async function accessToken(deps, env, bnetId, first){
+  if (first && first.bnet_id !== bnetId) throw new Error('the grant row of another account');
   const db = env.DB, start = deps.now();
   for (let turn = 0; turn < MAX_TURNS; turn++){
     const g = turn === 0 && first !== undefined ? first : await grantRow(db, bnetId), now = deps.now();
