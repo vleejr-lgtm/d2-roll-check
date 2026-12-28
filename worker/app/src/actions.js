@@ -13,7 +13,7 @@
         unreadable answer is "ambiguous": the caller reads back and decides. */
 import { HttpError, json, readJson, onlyKeys, isDigits, isUint32, isOpId } from './util.js';
 import { platformGet, platformPost, platformOk, platformGetPublic } from './bungie.js';
-import { tokenFor, grantRow } from './grants.js';
+import { tokenFor } from './grants.js';
 import { requireOwner } from './account.js';
 import { limit } from './limits.js';
 import { audit } from './audit.js';
@@ -101,15 +101,15 @@ async function preflight(deps, env, s, op, b, token){
   if (want === 'character' && on !== b.characterId) throw new HttpError(409, 'item_moved', { itemRead });
   if (want === 'vault' && on) throw new HttpError(409, 'item_moved', { itemRead });
 }
-// everything that could have changed while the preflight read ran
+// everything that could have changed while the preflight read ran: one statement, so all three are from the same moment.
+// A missing row is NULL and counts as no. The order of the answers is part of the contract.
 async function stillAllowed(deps, env, s){
-  const now = deps.now();
-  const live = await env.DB.prepare('SELECT 1 AS ok FROM sessions WHERE id_hash = ?1 AND expires_at > ?2 AND membership_id = ?3').bind(s.id_hash, now, s.membership_id).first();
-  if (!live) return 'signin_required';
-  const gc = await env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner).first();
-  if (!gc || !gc.allow) return 'changes_off';
-  const g = await grantRow(env.DB, s.bnet_id);
-  if (!g || g.status !== 'active') return 'reauth_required';
+  const r = await env.DB.prepare('SELECT (SELECT 1 FROM sessions WHERE id_hash = ?1 AND expires_at > ?2 AND membership_id = ?3) AS live, ' +
+    '(SELECT allow FROM game_changes WHERE owner = ?4) AS allow, (SELECT status FROM grants WHERE bnet_id = ?5) AS grant_status')
+    .bind(s.id_hash, deps.now(), s.membership_id, s.owner, s.bnet_id).first();
+  if (!r.live) return 'signin_required';
+  if (!r.allow) return 'changes_off';
+  if (r.grant_status !== 'active') return 'reauth_required';
   return null;
 }
 
