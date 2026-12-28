@@ -13,9 +13,9 @@
         unreadable answer is "ambiguous": the caller reads back and decides. */
 import { HttpError, json, readJson, onlyKeys, isDigits, isUint32, isOpId } from './util.js';
 import { platformGet, platformPost, platformOk, platformGetPublic } from './bungie.js';
-import { tokenFor } from './grants.js';
+import { tokenFor, grantStatement } from './grants.js';
 import { requireOwner } from './account.js';
-import { limit } from './limits.js';
+import { limitStatement, judgeLimit } from './limits.js';
 import { audit } from './audit.js';
 
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -139,10 +139,14 @@ async function actOnce(deps, env, ctx, s, req, name){
   const b = await readJson(req, 2000);
   requireOwner(s, b.owner);
   validate(op, b);
-  const gc = await env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner).first();
+  // the setting, the counter and the grant in one trip, judged in this order; no token is renewed before the first two passed.
+  // While the setting is off nothing is counted.
+  const L = await limitStatement(env, 'act|' + s.owner, 120, 60, deps.now(), 1, { sql: 'EXISTS (SELECT 1 FROM game_changes WHERE owner = ?6 AND allow <> 0)', values: [s.owner] });
+  const [setting, counted, grant] = await env.DB.batch([env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner), L.stmt, grantStatement(env.DB, s.bnet_id)]);
+  const gc = setting.results[0];
   if (!gc || !gc.allow){ await audit(deps, env, 'action', s.bnet_id, 'changes_off'); throw new HttpError(403, 'changes_off'); }
-  await limit(deps, env, 'act|' + s.owner, 120, 60);
-  const token = await tokenFor(deps, env, ctx, s.bnet_id);
+  judgeLimit(L, counted);
+  const token = await tokenFor(deps, env, ctx, s.bnet_id, grant.results[0] || null);
   // claim the operation id before anything else happens, so a concurrent duplicate can't pass the same checks
   // and only while this session still exists: an action already under way when the account was deleted leaves no row behind
   await deps.hook('claim', { op: name });

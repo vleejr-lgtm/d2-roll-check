@@ -24,17 +24,19 @@ export async function counterKey(env, key, now){
    - A refused limit does NOT stop the later statements of its batch. Whoever batches a write beside it must make that
      write depend on it, or judge first and write afterwards.
    - `retryAfter` is the length of the window, as it always was here (a caller that waits is never told less than it needs).
-   - An amount above `max`, or a window that does not divide a day, is a programming error and throws. */
-export async function limitStatement(env, key, max, windowSec, now, amount = 1){
+   - An amount above `max`, or a window that does not divide a day, is a programming error and throws.
+   - `only`: count only while this holds, { sql: a fixed condition with its values as ?6, ?7..., values: [...] }. When it does not
+     hold there is no row either, so the caller must judge the condition itself first, from the same batch. */
+export async function limitStatement(env, key, max, windowSec, now, amount = 1, only = null){
   if (DAY % (windowSec * 1000)) throw new Error('a counter window must divide a day');
   if (!Number.isInteger(amount) || amount < 1 || amount > max) throw new Error('a counter amount must be a whole number from 1 to the maximum');
   const window = Math.floor(now / (windowSec * 1000)), tag = await counterKey(env, key, now);
   const stmt = env.DB.prepare(
-    'INSERT INTO limits (key, window, count, expires_at) VALUES (?1, ?2, ?3, ?4) ' +
+    'INSERT INTO limits (key, window, count, expires_at) ' + (only ? 'SELECT ?1, ?2, ?3, ?4 WHERE ' + only.sql + ' ' : 'VALUES (?1, ?2, ?3, ?4) ') +
     'ON CONFLICT (key) DO UPDATE SET count = CASE WHEN limits.expires_at >= excluded.expires_at THEN limits.count + excluded.count ELSE excluded.count END, ' +
     'window = CASE WHEN limits.expires_at >= excluded.expires_at THEN limits.window ELSE excluded.window END, expires_at = MAX(limits.expires_at, excluded.expires_at) ' +
     'WHERE limits.expires_at < excluded.expires_at OR limits.count + excluded.count <= ?5 RETURNING count, window')
-    .bind(tag, window, amount, (window + 1) * windowSec * 1000, max);
+    .bind(tag, window, amount, (window + 1) * windowSec * 1000, max, ...(only ? only.values : []));
   return { stmt, key: tag, window, max, retryAfter: windowSec };
 }
 // the count after this request, or 429

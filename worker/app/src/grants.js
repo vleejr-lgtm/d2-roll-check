@@ -25,7 +25,8 @@ if (LEASE <= TOKEN_TIMEOUT + 5000) throw new Error('lease must outlive the token
 const reauth = () => new HttpError(401, 'reauth_required');
 // can this grant still produce an access token, without a new sign-in?
 export const grantUsable = (g, now) => !!g && g.status === 'active' && (g.access_exp - now > MIN_TTL || (!!g.refresh_enc && g.refresh_exp > now + MIN_TTL));
-export const grantRow = (db, bnetId) => db.prepare('SELECT * FROM grants WHERE bnet_id = ?1').bind(bnetId).first();
+export const grantStatement = (db, bnetId) => db.prepare('SELECT * FROM grants WHERE bnet_id = ?1').bind(bnetId);
+export const grantRow = (db, bnetId) => grantStatement(db, bnetId).first();
 
 // a completed sign-in replaces whatever grant the account had
 export async function saveGrant(deps, env, bnetId, t){
@@ -53,11 +54,13 @@ async function fail(deps, env, g, lease, reason){
 }
 
 /* A usable access token for this account, refreshing it first when needed. Throws 401 reauth_required, or 503 when
-   another request is refreshing and the current token is about to run out. */
-export async function accessToken(deps, env, bnetId){
+   another request is refreshing and the current token is about to run out.
+   `first`: the grant row (null: there is none) the caller read just now together with its own checks. It serves the first
+   turn only; every later turn reads the row again, and every write here depends on the row still being the one that was read. */
+export async function accessToken(deps, env, bnetId, first){
   const db = env.DB, start = deps.now();
   for (let turn = 0; turn < MAX_TURNS; turn++){
-    const g = await grantRow(db, bnetId), now = deps.now();
+    const g = turn === 0 && first !== undefined ? first : await grantRow(db, bnetId), now = deps.now();
     if (!g || g.status !== 'active' || !g.access_enc) throw reauth();
     const left = g.access_exp - now;
     const use = () => open(env, g.access_enc, aadFor(g, 'access'));
@@ -118,8 +121,8 @@ export async function accessToken(deps, env, bnetId){
   throw new HttpError(503, 'refresh_busy', { retryAfter: 2 });
 }
 // the same, kept running if the browser goes away mid refresh: a started refresh is always recorded
-export function tokenFor(deps, env, ctx, bnetId){
-  const p = accessToken(deps, env, bnetId);
+export function tokenFor(deps, env, ctx, bnetId, first){
+  const p = accessToken(deps, env, bnetId, first);
   if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch(() => {}));
   return p;
 }
