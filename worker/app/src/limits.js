@@ -67,13 +67,13 @@ async function platformLimit(deps, env, key){
   const r = await env.READ_LIMITER.limit({ key: await counterKey(env, key, deps.now()) });
   if (!r.success) throw new HttpError(429, 'rate_limited', { retryAfter: 60 });
 }
-export async function readLimit(deps, env, key){
+export async function readLimitStatement(deps, env, key){   // for a batch, see limitStatement
   await platformLimit(deps, env, key);
-  await limit(deps, env, key, READ_MAX, READ_WINDOW);
+  return limitStatement(env, key, READ_MAX, READ_WINDOW, deps.now());
 }
 /* Phase B: the public (unauthenticated) read path, keyed by IP instead of a session. Generous enough that a
    household or small office sharing one NAT address is not penalized for ordinary multi-player use, still
-   bounded against a runaway loop or a hostile client. Reuses the same atomic D1 counter as readLimit above
+   bounded against a runaway loop or a hostile client. Reuses the same atomic D1 counter as the reads above
    (INSERT ... ON CONFLICT ... RETURNING count), which is what makes this a strict ceiling under concurrent
    requests rather than a bare incrementing counter that could be exceeded during a burst; if the counter's
    own D1 write fails, `limit()` throws and the caller is refused along with it -- this path has no
