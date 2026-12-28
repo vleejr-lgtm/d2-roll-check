@@ -76,6 +76,47 @@ disconnected 19. Bungie subrequest P99 response time 5.18 s. About 2,810 HTTP 42
   conditions.
 - No paid plan, new infrastructure, database migration or CPU optimization is authorized.
 
+## Fewer database trips for item changes and signed in reads (Dec 28 2026)
+
+The checks are the same and are judged in the same order; some now travel together. No migration, nothing cached.
+
+| Request | Trips before | Now |
+|---|---|---|
+| Equip, lock, transfer, Postmaster pull | 10 | **6** |
+| The same, refused after the item read | 7 | **5** |
+| Profile, item, vendor and membership read | 3 | **2** |
+| A read that renews the token | 7 | **6** |
+
+Now and then a request takes one more, to update when the session was last seen.
+
+- Before an item change: the setting, the counter and the grant in one batch. Right before sending: session, setting and
+  grant in one statement, so all three are from the same moment. A signed in read: the counter and the grant in one batch.
+- The order of refusals is part of the contract: changes off, too many requests, sign in again; right before sending sign in,
+  changes off, sign in again. No token is renewed before the setting and the counter passed.
+- The grant row from the batch serves only the first look. Every later look reads it again, and every write to it depends on
+  the row still being the one that was read.
+- A failing batch before an item change is answered as `storage_unavailable`: nothing is claimed or sent.
+- The operation id is still claimed in a step of its own before the item check, and the outcome and the security event are
+  still saved apart.
+- Rows written are the same (6 or 7 for an item change). An item change reads 2 more rows (13 instead of 11), because the
+  counter asks for the setting itself: a request refused because changes are off is still not counted, and writes no more
+  than before. Such a refusal reads 7 rows instead of 3. A read costs the same 4 rows.
+- Tests: `tests/cloud/trips_tests.mjs`.
+
+Local comparison of the old and the new code (Dec 28 2026, V8 profiler, 360 requests for each side in alternating batches, two
+runs with the sides swapped, medians in ms). The same code against itself differs by up to 0.4 ms.
+
+| Request | Run 1 | Run 2 |
+|---|---|---|
+| Equip | 11.5 to 9.5 | 12.2 to 10.1 |
+| Transfer | 12.4 to 9.5 | 12.8 to 10.9 |
+| Equip refused after the item read | 10.4 to 9.6 | 11.2 to 9.8 |
+| Profile read, small answer | 3.2 to 2.4 | 3.9 to 3.1 |
+| Session (code unchanged) | 1.25 to 1.34 | 1.59 to 1.38 |
+
+**This is not shown to meet the bar below** (p99 below 8 ms for each route). These are local medians, not Cloudflare's CPU time;
+only Cloudflare's own figure for each route on staging decides, and it was not measured for this change.
+
 ## Proposals (none implemented; expected savings unmeasured)
 
 ### Sign-in callback

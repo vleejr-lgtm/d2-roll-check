@@ -17,8 +17,8 @@ Names are the keys under `opsTelemetry.lat` and in Command Operations, Browser D
 | UI rendering | `render.<op>` | last answer, to the second frame after the action returned (successes only) | browser |
 | Independent verification | `verify.<w>`, `verifyreads.<w>` | outcome known, to the first independent read showing it; reads looked at on this page | browser |
 | Worker processing | `server.<call>.worker` | request entering `api()` to answer. Waiting time only: Workers do not advance the clock on CPU work | Worker |
-| D1 round trips and time | `server.<call>.d1n`, `.d1` | statements sent (each is one round trip), and time waiting | Worker |
-| D1 execution | `server.<call>.d1sql` | SQL time as D1 reports it, only for `run`, `all` and `batch` (`first` reports none), so it is a lower figure | Worker |
+| D1 round trips and time | `server.<call>.d1n`, `.d1` | round trips (a batch of several statements is one), and time waiting | Worker |
+| D1 execution | `server.<call>.d1sql` | SQL time as D1 reports it, only for `run`, `all` and `batch` (`first` reports none), so it is a lower figure. Since checks travel in batches (Dec 28 2026, `worker-cpu.md`) more statements are included: not comparable with figures from before | Worker |
 | Bungie preflight | `server.<action>.read` (and `.readn`) | Bungie reads before the write, including a cold item definition | Worker |
 | Bungie write | `server.<action>.write` | the POST itself | Worker |
 

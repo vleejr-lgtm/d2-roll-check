@@ -13,9 +13,9 @@
         unreadable answer is "ambiguous": the caller reads back and decides. */
 import { HttpError, json, readJson, onlyKeys, isDigits, isUint32, isOpId } from './util.js';
 import { platformGet, platformPost, platformOk, platformGetPublic } from './bungie.js';
-import { tokenFor, grantRow } from './grants.js';
+import { tokenFor, grantStatement } from './grants.js';
 import { requireOwner } from './account.js';
-import { limit } from './limits.js';
+import { limitStatement, judgeLimit } from './limits.js';
 import { audit } from './audit.js';
 
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -101,15 +101,15 @@ async function preflight(deps, env, s, op, b, token){
   if (want === 'character' && on !== b.characterId) throw new HttpError(409, 'item_moved', { itemRead });
   if (want === 'vault' && on) throw new HttpError(409, 'item_moved', { itemRead });
 }
-// everything that could have changed while the preflight read ran
+// everything that could have changed while the preflight read ran: one statement, so all three are from the same moment.
+// A missing row is NULL and counts as no. The order of the answers is part of the contract.
 async function stillAllowed(deps, env, s){
-  const now = deps.now();
-  const live = await env.DB.prepare('SELECT 1 AS ok FROM sessions WHERE id_hash = ?1 AND expires_at > ?2 AND membership_id = ?3').bind(s.id_hash, now, s.membership_id).first();
-  if (!live) return 'signin_required';
-  const gc = await env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner).first();
-  if (!gc || !gc.allow) return 'changes_off';
-  const g = await grantRow(env.DB, s.bnet_id);
-  if (!g || g.status !== 'active') return 'reauth_required';
+  const r = await env.DB.prepare('SELECT (SELECT 1 FROM sessions WHERE id_hash = ?1 AND expires_at > ?2 AND membership_id = ?3) AS live, ' +
+    '(SELECT allow FROM game_changes WHERE owner = ?4) AS allow, (SELECT status FROM grants WHERE bnet_id = ?5) AS grant_status')
+    .bind(s.id_hash, deps.now(), s.membership_id, s.owner, s.bnet_id).first();
+  if (!r.live) return 'signin_required';
+  if (!r.allow) return 'changes_off';
+  if (r.grant_status !== 'active') return 'reauth_required';
   return null;
 }
 
@@ -139,10 +139,17 @@ async function actOnce(deps, env, ctx, s, req, name){
   const b = await readJson(req, 2000);
   requireOwner(s, b.owner);
   validate(op, b);
-  const gc = await env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner).first();
+  // the setting, the counter and the grant in one trip, judged in this order; no token is renewed before the first two passed.
+  // While the setting is off nothing is counted.
+  const L = await limitStatement(env, 'act|' + s.owner, 120, 60, deps.now(), 1, { sql: 'EXISTS (SELECT 1 FROM game_changes WHERE owner = ?6 AND allow <> 0)', values: [s.owner] });
+  let setting, counted, grant;
+  // nothing was claimed or sent yet: a database that fails here is a plain refusal, never an unknown outcome
+  try { [setting, counted, grant] = await env.DB.batch([env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner), L.stmt, grantStatement(env.DB, s.bnet_id)]); }
+  catch (e){ console.error('request failed:', e && e.name); throw new HttpError(503, 'storage_unavailable'); }
+  const gc = setting.results[0];
   if (!gc || !gc.allow){ await audit(deps, env, 'action', s.bnet_id, 'changes_off'); throw new HttpError(403, 'changes_off'); }
-  await limit(deps, env, 'act|' + s.owner, 120, 60);
-  const token = await tokenFor(deps, env, ctx, s.bnet_id);
+  judgeLimit(L, counted);
+  const token = await tokenFor(deps, env, ctx, s.bnet_id, grant.results[0] || null);
   // claim the operation id before anything else happens, so a concurrent duplicate can't pass the same checks
   // and only while this session still exists: an action already under way when the account was deleted leaves no row behind
   await deps.hook('claim', { op: name });
