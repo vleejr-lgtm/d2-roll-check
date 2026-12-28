@@ -3,9 +3,9 @@
 // unparsed (a profile is large; parsing it would cost Worker CPU for nothing).
 import { HttpError, headers, isDigits } from './util.js';
 import { platformGet } from './bungie.js';
-import { tokenFor } from './grants.js';
+import { tokenFor, grantStatement } from './grants.js';
 import { requireOwner } from './account.js';
-import { readLimit } from './limits.js';
+import { readLimitStatement, judgeLimit } from './limits.js';
 
 const C = {
   profile: [100, 102, 103, 104, 200, 201, 202, 204, 205, 206, 300, 304, 305, 310, 800, 1200],
@@ -34,8 +34,10 @@ export async function read(deps, env, ctx, s, req, url, name){
     base = '/Destiny2/' + s.membership_type + '/Profile/' + s.membership_id;
   }
   const path = READS[name](url, base);   // validated before any token or upstream work
-  await readLimit(deps, env, 'read|' + s.sid);
-  const token = await tokenFor(deps, env, ctx, s.bnet_id);
+  // the counter and the grant in one trip; the counter is judged first, and no token is renewed before it passed
+  const L = await readLimitStatement(deps, env, 'read|' + s.sid), [counted, grant] = await env.DB.batch([L.stmt, grantStatement(env.DB, s.bnet_id)]);
+  judgeLimit(L, counted);
+  const token = await tokenFor(deps, env, ctx, s.bnet_id, grant.results[0] || null);
   let r;
   try { r = await platformGet(deps, env, path, token); }
   catch (e){ throw new HttpError(504, e && e.name === 'TimeoutError' ? 'upstream_timeout' : 'upstream_unreachable'); }
