@@ -145,7 +145,7 @@ async function actOnce(deps, env, ctx, s, req, name){
   let setting, counted, grant;
   // nothing was claimed or sent yet: a database that fails here is a plain refusal, never an unknown outcome
   try { [setting, counted, grant] = await env.DB.batch([env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner), L.stmt, grantStatement(env.DB, s.bnet_id)]); }
-  catch { throw new HttpError(503, 'storage_unavailable'); }
+  catch (e){ console.error('request failed:', e && e.name); throw new HttpError(503, 'storage_unavailable'); }
   const gc = setting.results[0];
   if (!gc || !gc.allow){ await audit(deps, env, 'action', s.bnet_id, 'changes_off'); throw new HttpError(403, 'changes_off'); }
   judgeLimit(L, counted);
