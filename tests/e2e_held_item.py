@@ -172,7 +172,7 @@ async def main():
             check(len(had) > 1 and sorted(now) == sorted(set(had) - {pick}) and await pg.evaluate("i => [elOf(byId(i)).junk, keepLockedA(byId(i)), invOpen(i)]", pick) == [False, True, True], 'Armor Triage: a blocked piece is no cleanup candidate and gets no junk tag, the others stay as they were', (had, now))
 
             # the same on Vault, whose rows come from the saved results, and in its armor and weapon records
-            await go('vault.html', PAGES[0][1]); row = await pg.locator('.vit[data-roll="%s"]' % pick).inner_text(); other = await pg.locator('.vit[data-roll="%s"]' % [i for i in had if i != pick][0]).inner_text()
+            await go('vault.html', PAGES[0][1]); row = await pg.locator('.vit[data-roll="%s"]' % pick).text_content(); other = await pg.locator('.vit[data-roll="%s"]' % [i for i in had if i != pick][0]).text_content()
             check('leanup' not in row and 'leanup' in other, 'Vault: the blocked piece is not called a cleanup candidate, another one still is', (row, other))
             rec = "(i, v) => { const x = byId(i), b = { hash: x.hash, name: x.name, type: x.type, rar: x.rar, tier: x.gearTier || 0, locked: x.locked, equipped: x.equipped, loadout: false }, r = v.fromSaved(i, b); return [r.cl, r.pw]; }"
             got = await pg.evaluate("i => (%s)(i, ArmorView)" % rec, pick); check(got[0] != 'candidate' and got[1] == ['Bungie never confirmed a change'], 'and its record says why', got)
