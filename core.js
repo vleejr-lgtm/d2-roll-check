@@ -838,14 +838,14 @@ function txnHeld(e){
   return !!r && r.st === 'unknown';
 }
 function heldError(r){
-  const e = new Error(r && r.st === 'pending' ? 'Not sent: a change to this item is still being sent. Wait for it to finish.'
+  const e = new Error(r && r.st === 'waiting' ? 'Not sent: an earlier change to this item is still waiting for Bungie. Cancel it or let it finish.' : r && r.st === 'pending' ? 'Not sent: a change to this item is still being sent. Wait for it to finish.'
     : 'Not sent: Bungie never confirmed an earlier change to this item. Check it, then use Review on the notice to allow it again.');
   e.held = true; return e;
 }
 // the same test bungieAction makes, for a move that would first move something else aside (Make room)
 function assertFree(i, charId){
   const key = holdKey(acctOwnerNow(), { itemId: i.id, itemReferenceHash: i.hash, characterId: charId });
-  const r = sending.has(key) ? { st: 'pending' } : writeHold.get(key);
+  const r = settling.has(key) ? { st: 'waiting' } : sending.has(key) ? { st: 'pending' } : writeHold.get(key);
   if (r) throw heldError(r);
 }
 // the one wording for an open outcome. Reviewed (once) runs keep their message: they read back and report.
@@ -884,8 +884,9 @@ async function bungieAction(path, body, opts){
     catch (e){ if (!e.ambiguous && !e.code) invSafe(() => InvModel.dropped(t)); throw e; }   // refused by Bungie: part of it may still have happened
   }
   if (sending.has(key)) throw heldError({ st: 'pending' });
+  if (settling.has(key)) throw heldError({ st: 'waiting' });
   sending.add(key);
-  let itemHash = 0;
+  const began = Date.now(); let itemHash = 0;
   const guarded = async () => {
     const old = writeHold.get(key);
     if (old){ if (old.st === 'pending'){ orphaned(key, old); drawHolds(); } throw heldError(old); }   // we hold the lock, so nobody is sending it
@@ -902,6 +903,10 @@ async function bungieAction(path, body, opts){
     // for the order of the cards: when the attempt that counts was sent, and the cards already answered before the first one
     if (proof) invSafe(() => { proof.sent = proof.n; proof.had = new Set((typeof txnPending === 'function' ? txnPending() : []).filter(e => e.status === 'accepted' || e.status === 'verified').map(e => e.txnId)); });
     try {
+      // Taking the mark can wait for the database, and a computer can go to sleep right there (its own limit is 20 s): an old
+      // click is not sent. opts.still: the check of a change that waited for Bungie (settleItem), made once more.
+      const took = Date.now() - began; if (took > 45000 || took < -1000) throw Object.assign(new Error(SETTLE_OVER), { readonly: true });
+      if (opts && opts.still) opts.still();
       const res = await writeAttempts(path, body, opts, bind, () => { if (proof) proof.sent = Date.now(); }); await writeHold.delete(key, rec.id);   // before the lock is given back
       if (proof) proofOf.set(op + '|' + body.itemId, proof); else proofOf.delete(op + '|' + body.itemId);
       return res;
@@ -942,7 +947,10 @@ async function writeAttempts(path, body, opts, bind, again){
       if (e.lost || e.ambiguous || UNKNOWN_OUTCOME.has(e.code)) throw unconfirmed(e, !!(opts && opts.once));
       const ms = throttleWait(e, n);
       if (ms < 0){ if (ITEM_ACTION.test(path) && BUNGIE_WORDS[e.code]){ e.bungie = e.message; e.message = BUNGIE_WORDS[e.code]; } throw e; }
-      latSafe(() => opsRetry(opsClass(path))); latSafe(() => latWait('throttle', path, body, ms, began)); await sleep(ms);
+      latSafe(() => opsRetry(opsClass(path))); latSafe(() => latWait('throttle', path, body, ms, began));
+      const at = Date.now(); await sleep(ms);
+      // a computer that went to sleep in this short wait: the old click is not sent again
+      const slept = Date.now() - at - ms; if (slept > 30000 || slept < -1000){ e = Object.assign(new Error('Bungie refused it once because there were too many requests, and it was not sent again: too much time has passed. Repeat it if you still want it.'), { readonly: true, reached: true }); throw e; }
       if (again) again();   // Bungie refused the attempt before: this is a new one
     }
   }
@@ -1394,6 +1402,84 @@ invSafe(() => {
   addEventListener('DOMContentLoaded', () => invSafe(() => { InvModel.expire(); if (followNeeded()) invKick(InvModel.latest() || Date.now()); }));
 });
 
+/* ---- A change to a copy this app has just moved (docs/05m-transfer-reliability.md) ----
+   The app server reads that one item from Bungie before every move and equip and refuses when the answer disagrees. That
+   read can stay behind for a minute or more after Bungie accepted a move, so moving something straight back was refused
+   although the page was right. Here the page asks the same read first and sends once it shows the new place. Only for a
+   copy this app moved in the last 3 minutes, only on the first step of what the player asked for, for a minute and a half at most.
+   An accepted move is never a reason to send: without Bungie's word nothing is sent. The server's check is unchanged and
+   still runs. A place the item was not in before is somebody else's change: it stops at once. */
+const SETTLE_S = [0, 6, 6, 8, 10, 15, 15, 15];   // seconds before each read; Bungie's answers may be kept for 5 s
+const SETTLE_READS = 24, SETTLE_MS = 180000;      // at most, in any 3 minutes on this page; after that a change goes straight to the server's check
+// The end, by the clock: a sleeping computer or a slowed down tab never sends an old click. Checked after every wait and
+// every read, and once more right before the change is sent.
+const SETTLE_END = { ms: 90000 };
+const settling = new Set(), settleAt = []; let settleGaveUp = 0;
+const SETTLE_LATE = 'Bungie still shows this item where it was before your last move. Nothing was sent. Repeat the change in a minute.';
+const SETTLE_OVER = 'This change waited too long. Nothing was sent. Repeat it if you still want it.';
+const SETTLE_GONE = 'Bungie does not show this item right now. Nothing was sent. Refresh to see whether you still have it.';
+const SETTLE_ELSEWHERE = 'Bungie shows this item somewhere else: it was moved in game or in another app. Nothing was sent. Refresh to see where it is.';
+// the check for a change that did not have to wait: only that the click is not an old one
+const freshClick = t0 => () => { const t = Date.now() - t0; if (t > SETTLE_END.ms || t < -1000) throw Object.assign(new Error(SETTLE_OVER), { readonly: true }); };
+/* from: where the change needs the copy to be now ('v' or a character id). Answers a check to make again right before
+   anything is sent for this change, also before another item is moved aside for it (Make room). */
+async function settleItem(i, from, bind, txnId, busy){
+  const id = String(i.id || ''), was = window.D2RC_CLOUD ? invSafe(() => InvModel.moved(id)) : null;
+  const locks = writeLocks();   // without them nothing is sent anyway (assertLocks)
+  if (!was || was.to !== from || !locks) return freshClick(Date.now());
+  // a run over many items that has just waited in vain does not wait again for each of the others
+  if (typeof state === 'object' && state.busy && Date.now() - settleGaveUp < SETTLE_MS) return freshClick(Date.now());
+  assertFree(i, from);   // blocked, or already waiting or being sent
+  const key = holdKey(bind.owner, { itemId: id });
+  settling.add(key);
+  // the lock of the write itself, so another tab cannot send a change to this copy while this one waits
+  try { return await locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return settleWait(i, id, from, was, bind, txnId, busy); }); }
+  finally { settling.delete(key); }
+}
+async function settleWait(i, id, from, was, bind, txnId, busy){
+  const stop = (msg, more) => Object.assign(new Error(msg), { readonly: true }, more), t0 = Date.now();
+  // still wanted, still in time, still this account with changes on
+  const still = () => {
+    if (typeof txnCancelled === 'function' && txnCancelled(txnId)) throw stop('Cancelled. Nothing was sent.', { cancelled: true });
+    const t = Date.now() - t0; if (t > SETTLE_END.ms || t < -1000){ settleGaveUp = Date.now(); throw stop(SETTLE_OVER); }
+    mayChange(bind);
+  };
+  const path = '/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/Item/' + id + '/?components=307';
+  let gone = false;
+  for (const s of SETTLE_S){
+    if (s){
+      if (txnId) txnCard(txnId, { wait: 1 });
+      // while waiting the page may read and draw as usual: nothing of this change is under way
+      if (busy) invSafe(() => InvModel.busy(-1));
+      try { const end = Date.now() + s * 1000; do { await sleep(250); still(); } while (Date.now() < end); } finally { if (busy) invSafe(() => InvModel.busy(1)); }
+    }
+    still();
+    const now = Date.now(); while (settleAt.length && now - settleAt[0] >= SETTLE_MS) settleAt.shift();
+    if (settleAt.length >= SETTLE_READS){ if (!s) return still; throw stop(SETTLE_LATE); }
+    settleAt.push(now);
+    let on = null; gone = false;
+    try {
+      const r = await bungie(path, null, false, { timeout: 15000 }), x = r && r.item && r.item.data;
+      if (x && (i.hash == null || +x.itemHash === +i.hash)) on = r.characterId ? String(r.characterId) : 'v';
+    } catch (e){
+      still();
+      if (e.code === 1623) gone = true;   // it can be missing for a moment after a move
+      else if (!s) return still;          // nothing known: straight to the server's own check, as for any other change
+      else throw stop('Bungie could not be asked about this item. Nothing was sent. Wait a moment, then repeat the change.');
+    }
+    still();
+    if (on === from){
+      if (!s){ latCount('settle.current', t0); return still; }
+      if (txnId) txnCard(txnId, { wait: 0 });
+      latCount('settle.waited', t0); latAdd('settle.waited', Date.now() - t0, t0);   // how long Bungie's item read really stays behind
+      return still;
+    }
+    if (on !== null && !was.was.includes(on)){ latCount('settle.elsewhere', t0); throw stop(SETTLE_ELSEWHERE); }
+  }
+  latCount('settle.late', t0); settleGaveUp = Date.now();
+  throw stop(gone ? SETTLE_GONE : SETTLE_LATE);
+}
+
 // Shared equip, matching setLock/transfer/pullFromPostmaster's own txn-card wrapping (05M Phase 1 acceptance):
 // character.html, index.html and armor.html each called EquipItem directly before this; they now call this
 // instead of duplicating the same card lifecycle four times. Caller keeps its own local state update
@@ -1407,7 +1493,8 @@ async function equipItem(i, charId, asked){
   mayChange(bind);
   const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'equip', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: charName(charId) }) : null;
   try {
-    await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind });
+    const still = asked ? null : await settleItem(i, String(charId), bind, txnId);   // asked: a step of a larger run
+    await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind, still });
     markInventoryChanged();
     confirmWrite(txnId, 'EquipItem', { itemId: i.id, characterId: charId }, i.hash, bind);
   } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
@@ -1422,11 +1509,13 @@ async function transfer(i, toVault, charId, move){
   await assertCanMove(i);   // before Make room: nothing else moves for an item that cannot
   mayChange(bind);
   const txnId = !move && typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: toVault ? 'Vault' : charName(charId) }) : null;
-  const go = () => { mayChange(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind }); };
+  let still = (move && move.still) || freshClick(Date.now()); if (move) move.still = null;   // the wait was the first step's
+  const go = () => { still(); mayChange(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind, still }); };
   try {
+    if (!move) still = await settleItem(i, toVault ? String(charId) : 'v', bind, txnId);   // before Make room: nothing else moves for a change that cannot be sent
     if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); markInventoryChanged(); confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: charId, transferToVault: true }, i.hash, bind); return; }
     // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
-    const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force, bind);
+    const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force, bind, still);
       if (r.err) throw roomError('No room for ' + i.name + ': ' + r.err + '.', r); if (r.moved){ done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
     await room(false);
     try { await go(); }
@@ -1444,8 +1533,9 @@ async function pullFromPostmaster(i, move){
   mayChange(bind);
   const txnId = !move && typeof txnCard === 'function' ? txnCard(null, { op: 'pull', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: 'Postmaster', to: charName(i.charId) }) : null;
   // stream.js (Postmaster panel) frees a slot first by moving an unlocked item to the vault when the slot is full
-  const go = () => { mayChange(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
-  const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force, bind);
+  const still = freshClick(Date.now());
+  const go = () => { still(); mayChange(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
+  const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force, bind, still);
     if (r.err) throw roomError(i.name + ' stayed in the postmaster: ' + r.err + '.', r); if (r.moved){ done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
   try {
     await room(false);
@@ -1480,12 +1570,13 @@ async function pullSteps(i, target, asked){
   const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: dest }) : null;
   const move = { bind, done: [] };
   try {
+    if (!i.postmaster && moves) move.still = await settleItem(i, i.charId ? String(i.charId) : 'v', bind, txnId, true);   // the first step only
     // Between two characters the target's slot is freed first and Bungie's answer is waited for. A refusal or an
     // unknown outcome stops here: the requested item has not moved, and nothing else is sent. (Never alongside the
     // first leg: an unknown outcome there was lost, and a bulk run went on.)
     if (!toVault && i.charId && i.charId !== target && typeof pmEnsureRoom === 'function'){
       mayChange(bind);
-      const r = await pmEnsureRoom(target, i.hash, true, false, bind);
+      const r = await pmEnsureRoom(target, i.hash, true, false, bind, move.still || freshClick(Date.now()));
       if (r.err) throw roomError('No room for ' + i.name + ': ' + r.err + '.', r);
       if (r.moved){ move.done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); }
     }

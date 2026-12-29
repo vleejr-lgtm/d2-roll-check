@@ -791,6 +791,9 @@ function openVaultItem(i, anchor){
   const lb = $('cPop').querySelector('[data-lock]'); if (lb) lb.onclick = async () => { lb.disabled = true; try { await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name); closePop(); render(); } catch (e){ lb.disabled = false; setStatus(e.message, true); } };
 }
 // one move for every drop: target null = vault, otherwise a character id; equip = also equip it there
+// a change can take a while: a read in between may have made new lists that already hold this copy, and another item may be open by then
+const putIn = (list, i) => { const n = i.id ? list.findIndex(x => x.id === i.id) : -1; if (n >= 0) list[n] = i; else list.push(i); };
+const closeOwn = btn => { if (!btn || btn.isConnected) closePop(); };
 async function moveItem(i, target, equip){
   const from = (state.full || []).find(c => c.items.includes(i)) || null;
   const to = target ? state.full.find(c => c.id === target) : null;
@@ -803,7 +806,7 @@ async function moveItem(i, target, equip){
       if (!from) return;
       if (i.equipped) throw new Error(i.name + ' is equipped. Equip something else in that slot first.');
       await transfer(i, true, from.id);
-      from.items = from.items.filter(x => x !== i); i.charId = null; i.loc = 'Vault'; i.b = i.defB; state.vault.push(i);
+      from.items = from.items.filter(x => x !== i); i.charId = null; i.loc = 'Vault'; i.b = i.defB; putIn(state.vault, i);
       toast('Sent ' + i.name + ' to the vault');
     } else {
       if (from !== to){
@@ -811,10 +814,10 @@ async function moveItem(i, target, equip){
         if (from) await pullTo(i, target, bind); else await transfer(i, false, target);
         moved = !wasThere;
         if (from) from.items = from.items.filter(x => x !== i); else state.vault = state.vault.filter(x => x !== i);
-        i.charId = target; i.b = i.defB; i.loc = to.name; i.equipped = false; to.items.push(i);
+        i.charId = target; i.b = i.defB; i.loc = to.name; i.equipped = false; putIn(to.items, i);
       }
       if (equip && !i.equipped){
-        await equipItem(i, target, bind);
+        await equipItem(i, target, moved ? bind : undefined);   // equip alone: a change of its own (core.js settleItem)
         to.items.filter(x => x.b === i.b && x.equipped).forEach(x => { x.equipped = false; });
         i.equipped = true; toast('Equipped ' + i.name + ' on your ' + to.name);
       } else if (from !== to) toast('Moved ' + i.name + ' to your ' + to.name);
@@ -919,13 +922,13 @@ async function doAct(a, i, c, to, btn){
       c.items.filter(x => x.b === i.b && x.equipped).forEach(x => { x.equipped = false; });
       i.equipped = true; toast('Equipped ' + i.name);
     } else if (a === 'vault'){
-      await transfer(i, true, c.id); c.items = c.items.filter(x => x !== i); i.charId = null; state.vault.push(i); toast('Sent ' + i.name + ' to the vault');
+      await transfer(i, true, c.id); c.items = c.items.filter(x => x !== i); i.charId = null; putIn(state.vault, i); toast('Sent ' + i.name + ' to the vault');
     } else if (a === 'move'){
-      await pullTo(i, to); c.items = c.items.filter(x => x !== i); const o = state.full.find(x => x.id === to); if (o){ i.loc = o.name; o.items.push(i); } toast('Moved ' + i.name + ' to your ' + (o ? o.name : 'character'));
+      await pullTo(i, to); c.items = c.items.filter(x => x !== i); const o = state.full.find(x => x.id === to); if (o){ i.loc = o.name; putIn(o.items, i); } toast('Moved ' + i.name + ' to your ' + (o ? o.name : 'character'));
     } else if (a === 'lock'){
       await setLock(i, !i.locked); toast((i.locked ? 'Locked ' : 'Unlocked ') + i.name);
     }
-    closePop(); render(); if (a !== 'lock') refreshSoon();
+    closeOwn(btn); render(); if (a !== 'lock') refreshSoon();
   } catch (e){ btn.disabled = false; setStatus(isGoneError(e) ? i.name + ' moved in game. Refreshing.' : e.message, true); if (isGoneError(e)) scan({ silent: true, manual: true }); }
 }
 function openPm(key, anchor, c){
@@ -965,7 +968,7 @@ function openPicker(b, anchor, c){
   place(pop, anchor); draw(''); $('cPickQ').oninput = () => draw($('cPickQ').value); $('cPickQ').focus();
   async function pick(id, btn){
     const i = state.vault.find(x => x.id === id); if (!i) return; btn.disabled = true;
-    try { await transfer(i, false, c.id); state.vault = state.vault.filter(x => x !== i); i.charId = c.id; i.b = i.defB; i.loc = c.name; c.items.push(i); toast('Moved ' + i.name + ' to your ' + c.name); closePop(); render(); refreshSoon(); }
+    try { await transfer(i, false, c.id); state.vault = state.vault.filter(x => x !== i); i.charId = c.id; i.b = i.defB; i.loc = c.name; putIn(c.items, i); toast('Moved ' + i.name + ' to your ' + c.name); closeOwn(btn); render(); refreshSoon(); }
     catch (e){ btn.disabled = false; setStatus(e.message, true); }
   }
 }
