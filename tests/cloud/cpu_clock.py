@@ -5,7 +5,10 @@ import glob, sys, time
 
 def linux():
     def best(pid):
-        t = {p: int(open(p).read().split()[0]) for p in glob.glob('/proc/%d/task/*/schedstat' % pid)}
+        t = {}
+        for p in glob.glob('/proc/%d/task/*/schedstat' % pid):
+            try: t[p] = int(open(p).read().split()[0])
+            except OSError: pass   # a thread that has just ended
         return max(t, key=t.get)
     seen = {}
     def read(pid):

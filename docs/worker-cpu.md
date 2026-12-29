@@ -177,9 +177,10 @@ Cloudflare dashboard, count 1102 errors over a week of real use. Pass: p99 below
 | Refused after the item read, that character's copy | 5 to **4** | 2 to **1** |
 
 The item read is asked for under the session's own account, fresh for every change, and names the character that holds the copy.
-Only a complete answer that names exactly that copy counts. Everything else (in the vault, on another character, not found, throttled,
-unreadable, a stack) is decided by the list as before, and a list that cannot be read stops the change. What is different: a
-failing list no longer stops a change that does not need it.
+Only a complete answer that names exactly that copy counts. Everything else (in the vault, on another character, not found, throttled, a
+stack) is decided by the list as before, and a list that cannot be read stops the change. An item read without a readable answer
+stops it at once. What is different: a failing list no longer stops a change that does not need it. One call more than before: a
+character of somebody else, and an item in the vault that can never be moved (both refused).
 
 Tests: `tests/cloud/ownership_tests.mjs`, `trips_tests.mjs`. All checks before sending, the claim, the one send and the last
 check right before it are unchanged.

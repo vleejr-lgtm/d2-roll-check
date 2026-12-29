@@ -41,9 +41,14 @@ const full = { ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInst
 for (const [what, answer] of [
   ['an error that still carries a character', J({ ErrorCode: 1623, Response: full.Response }, 500)], ['a server error with a complete body', J(full, 500)], ['no item in it', J({ ErrorCode: 1, Response: { characterId: FOREIGN } })],
   ['a copy it does not name', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111 } }, characterId: FOREIGN } })], ['an item without its definition', J({ ErrorCode: 1, Response: { item: { data: { itemInstanceId: ON } }, characterId: FOREIGN } })], ['a definition that is not a number', J({ ErrorCode: 1, Response: { item: { data: { itemHash: '111', itemInstanceId: ON } }, characterId: FOREIGN } })],
-  ['another copy', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInstanceId: '42' } }, characterId: FOREIGN } })], ['throttled', J({ ErrorCode: 36, ThrottleSeconds: 1 })], ['no connection', 'network'], ['a time out', 'timeout'], ['not readable', 'html']]){
+  ['another copy', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInstanceId: '42' } }, characterId: FOREIGN } })], ['throttled', J({ ErrorCode: 36, ThrottleSeconds: 1 })]]){
   await fresh(); B.queue('item', answer); const r = await act('equipItem', { characterId: FOREIGN });
   ok(refused(r, 403, 'not_your_character') && r.sent.filter(k => k === 'item').length === 1 && r.sent.includes('profile'), 'an item answer that is ' + what + ' proves no character: the list says no, nothing sent, asked once', seen(r));
+}
+// no readable answer at all: the change stops there, for anyone's character, without a second read to wait for
+for (const [what, answer] of [['no connection', 'network'], ['a time out', 'timeout'], ['not readable', 'html']]) for (const characterId of [FOREIGN, C]){
+  await fresh(); B.queue('item', answer); const r = await act('equipItem', { characterId });
+  ok(refused(r, 502, 'preflight_failed') && r.sent.join() === 'item', 'an item answer that is ' + what + ': stopped at once, ' + (characterId === C ? 'my' : 'a foreign') + ' character, only the item was asked for', seen(r));
 }
 for (const [what, answer, status, code] of [['another copy', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInstanceId: '42' } }, characterId: C } }), 409, 'item_mismatch'], ['throttled', J({ ErrorCode: 36 }), 409, 'item_not_found'], ['not readable', 'html', 502, 'preflight_failed']]){
   await fresh(); B.queue('item', answer); const r = await act('equipItem'); ok(refused(r, status, code) && r.sent.filter(k => k === 'item').length === 1, 'my own character, and an item answer that is ' + what + ': ' + code + ', the read is not repeated', seen(r));

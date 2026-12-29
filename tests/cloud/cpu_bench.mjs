@@ -1,5 +1,6 @@
 // Local CPU of the app worker, request by request (run by hand). Not a pass or fail test, and NOT Cloudflare's billed CPU:
-// only a staging deployment shows that. Good for shares: how much less or more a change costs than the code before it.
+// only a staging deployment shows that. It compares versions on one machine; part of every figure is workerd's own HTTP and
+// sockets, so neither the milliseconds nor the shares say what Cloudflare counts.
 //
 //   node tests/cloud/cpu_bench.mjs [--against <git ref>] [--n 300] [--cold 14] [--routes equip,move] [--wait 40]
 //
@@ -15,6 +16,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import readline from 'node:readline';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -94,7 +96,7 @@ const config :Workerd.Config = ( services = [ (name="app", worker=( modules=[(na
       res({ status: s.statusCode, location: s.headers.location, text: t });
     }); r.on('error', rej); r.end(b);
   });
-  for (let i = 0; ; i++){ try { await X.call('GET', '/nothing-here'); break; } catch { if (i > 100) throw new Error('the worker did not start: ' + err.slice(0, 600)); await sleep(50); } }
+  for (let i = 0; ; i++){ try { await new Promise((res, rej) => { const c = net.connect(port, '127.0.0.1', () => { c.destroy(); res(); }); c.on('error', rej); }); break; } catch { if (i > 100) throw new Error('the worker did not start: ' + err.slice(0, 600)); await sleep(50); } }
   X.signIn = async () => {
     const l = await X.call('POST', '/auth/login', 'trusted=1', { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': 9 });
     await X.call('GET', '/auth/callback?code=' + S.B.code('100') + '&state=' + new URL(l.location).searchParams.get('state'));
@@ -134,14 +136,16 @@ for (let i = -40; i < N; i++) for (const r of ROUTES){   // 40 rounds first, not
   const order = names.map((_, k) => names[(k + i + 40 * names.length) % names.length]); if (i & 1) order.reverse();
   for (const v of order){ const m = await P[v].measure(r); if (i >= 0) ((D[r] ||= {})[v] ||= []).push(m); }
 }
-console.log('\nWARM');
+console.log('\nWARM'); const far = [];
 for (const r of ROUTES) for (const v of names){
   count.trips = count.calls = 0; await P[v].measure(r); const l = D[r][v].map(m => m.cpu);
+  for (const m of D[r][v]) if (m.cpu > 10 * at(l, .5)) far.push(r + ' ' + v + ': ' + m.cpu.toFixed(1) + ' ms CPU, ' + m.wall.toFixed(1) + ' ms wall');
   row(r, v, l, '| ' + count.trips + ' trips, ' + count.calls + ' calls | wall p50 ' + at(D[r][v].map(m => m.wall), .5).toFixed(0) + ' ms ' + (v === names[0] ? '' : versus(v === names[1] ? D[r][names[0]].map(m => m.cpu) : D[r][names[1]].map(m => m.cpu), l)));
 }
+if (far.length) console.log('\nMore than ten times the median:\n  ' + far.join('\n  '));
 for (const v of names) await P[v].stop();
 if (COLD){
-  console.log('\nCOLD: a new process for every sample');
+  console.log('\nCOLD: a new process for every sample, its first two requests (starting the process and loading the code come before them)');
   const S = backing(); { const X = await start(now, S); await X.signIn(); await X.stop(); } const K = {};
   for (let i = 0; i < COLD; i++) for (const r of ROUTES.filter(x => ['equip', 'move', 'read'].includes(x))) for (const v of i & 1 ? [...names].reverse() : names){
     const X = await start(versions[v], S), k = (K[r] ||= {})[v] ||= { first: [], second: [] }; k.first.push((await X.measure(r)).cpu); k.second.push((await X.measure(r)).cpu); await X.stop();

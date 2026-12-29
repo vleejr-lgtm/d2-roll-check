@@ -80,17 +80,17 @@ function itemReadWord(status, j){
    the character is this account's, from the same moment as the item itself. (That the item belongs to the membership in the
    address is how Bungie behaves, not something its documentation promises; the change itself is sent with this player's
    sign-in, so Bungie still refuses another account's character.) In every other case (no copy named, in the vault or somewhere
-   else, not found, throttled, unreadable, no item at all) the character list decides, as it always did, and a list that cannot
-   be read stops the change. Each is asked once: a failed read is judged as it is, never repeated. */
+   else, not found, throttled, no item at all) the character list decides, as it always did, and a list that cannot
+   be read stops the change. An item read without a readable answer stops it at once. Each is asked once: a failed read is judged as it is, never repeated. */
 async function preflight(deps, env, s, op, b, token){
   const base = '/Destiny2/' + s.membership_type + '/Profile/' + s.membership_id;
   const one = op.fields.includes('itemId') && b.itemId !== '0';
-  let r = null, j = null, unread = false;
+  let r = null, j = null;
   if (one){
     try { r = await platformGet(deps, env, base + '/Item/' + b.itemId + '/?components=307', token); j = await r.json(); }
-    catch { unread = true; }
+    catch { throw new HttpError(502, 'preflight_failed', { itemRead: 'unavailable' }); }   // no answer: nothing is sent, and the player does not wait for a second read
   }
-  const item = !unread && j && j.ErrorCode === 1 && j.Response && j.Response.item && j.Response.item.data;
+  const item = j && j.ErrorCode === 1 && j.Response && j.Response.item && j.Response.item.data;
   const on = item && j.Response.characterId ? String(j.Response.characterId) : '';
   const proven = r !== null && r.status === 200 && !!item && isUint32(item.itemHash) && item.itemInstanceId != null && String(item.itemInstanceId) === b.itemId && on !== '0' && on === b.characterId;
   if (!proven){
@@ -107,7 +107,6 @@ async function preflight(deps, env, s, op, b, token){
     if (op === OPS.transferItem && rules.noMove) throw new HttpError(403, 'not_transferrable');
   }
   if (!one) return;
-  if (unread) throw new HttpError(502, 'preflight_failed', { itemRead: 'unavailable' });
   const itemRead = itemReadWord(r.status, j);
   if (!j || typeof j.ErrorCode !== 'number') throw new HttpError(502, 'preflight_failed', { itemRead });
   if (!item) throw new HttpError(409, 'item_not_found', { itemRead });
