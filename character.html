@@ -121,7 +121,7 @@
   :root .dcell .dinv{display:grid; grid-template-columns:repeat(3,54px); gap:4px}
   :root .dvault{display:flex; flex-wrap:wrap; gap:4px; align-content:flex-start}
   :root .dcell.dover, :root .dvault.dover{background:rgba(226,183,75,.12); outline:1px dashed #E2B74B}
-  :root .ctile.deq.dover{outline:2px solid #E2B74B}
+  :root .ctile.deq.dover, :root .ceq.dover .ctile{outline:2px solid #E2B74B}
   :root .dblbl{grid-column:1/-1; font-size:10.5px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); padding-top:8px}
   :root .dpm{display:flex; flex-wrap:wrap; gap:3px} :root .dpm .ctile{width:40px; height:40px}
   :root .ctile[draggable=true]{cursor:grab} :root .ctile.dragging{opacity:.35} :root .ctile.busy{opacity:.4; pointer-events:none}
@@ -559,7 +559,7 @@ function slotHtml([label, b], c){
   const eq = c.items.find(i => i.b === b && i.equipped), inv = c.items.filter(i => i.b === b && !i.equipped).sort((x, y) => y.power - x.power || y.rar - x.rar || String(x.id).localeCompare(String(y.id)));
   const free = Math.max(0, (b === B.sub || b === B.emblem || b === B.sparrow || b === B.ship ? inv.length : SLOTS - 1 - inv.length));
   const empties = Array.from({ length: free }, () => '<button class="ctile empty" data-fill="' + b + '" title="Empty slot: bring something from the vault"></button>').join('');
-  return '<div class="cslot"><div class="ceq"><div class="cslot-lbl">' + esc(label) + '</div>' + (eq ? tile(eq, true) : '<span class="ctile big empty none"></span>') + '</div>' +
+  return '<div class="cslot"><div class="ceq" data-eqb="' + b + '"><div class="cslot-lbl">' + esc(label) + '</div>' + (eq ? tile(eq, true) : '<span class="ctile big empty none"></span>') + '</div>' +
     '<div class="cinv">' + inv.map(i => tile(i)).join('') + (b === B.sub ? '' : empties) + '</div></div>';
 }
 // items the Make room step sent to the vault (stream.js clears their charId through byId) leave the character view
@@ -829,22 +829,43 @@ async function moveItem(i, target, equip){
     throw e;
   }
 }
+// Every way out of a drop leaves the page drawn again and no tile busy. A read during the drag made new item records:
+// the one to move is looked up again, so the item goes from where it is now.
+async function dropMove(root, target, equip){
+  const f = dragging; dragging = null; renderLater = false; if (!f) return;
+  const el = root.querySelector('[data-item="' + CSS.escape(keyOf(f.i)) + '"]'); if (el) el.classList.add('busy');
+  try {
+    const now = findAny(keyOf(f.i));
+    if (now) await moveItem(now.i, target, equip); else setStatus(f.i.name + ' is no longer where this page showed it. Nothing was sent.', true);
+  } catch { /* moveItem said why */ }
+  finally { if (el && el.isConnected) render(); }
+}
+// why the item being dragged cannot be equipped in this slot of the shown character, or ''
+function slotWhy(i, b, c){
+  const label = h => (LEFT.concat(RIGHT, EXTRA).find(x => x[1] === h) || ['own'])[0];
+  if (i.defB !== b) return i.name + ' goes in the ' + label(i.defB) + ' slot, not in ' + label(b) + '. Nothing was sent.';
+  if (ARMOR_B.has(b) && i.cls >= 0 && i.cls < 3 && i.cls !== c.cls) return i.name + ' is ' + CLASS[i.cls] + ' armor. Your ' + c.name + ' cannot equip it.';
+  return '';
+}
+let dropNo = '';   // why the slot under the pointer does not take the item, said when the player lets go there
+document.addEventListener('dragover', () => { dropNo = ''; }, true);
 function wireDragOne(c){
   const root = $('cView'), tabs = $('cTabs');
   root.querySelectorAll('[draggable=true]').forEach(t => {
     t.addEventListener('dragstart', e => { const f = findAny(t.dataset.item); if (!f) return e.preventDefault(); dragging = f; closePop(); t.classList.add('dragging'); tabs.classList.add('dropping'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', t.dataset.item); } catch {} });
-    t.addEventListener('dragend', () => { t.classList.remove('dragging'); tabs.classList.remove('dropping'); tabs.querySelectorAll('.dover').forEach(x => x.classList.remove('dover')); dragging = null; if (renderLater){ renderLater = false; render(); } });
+    t.addEventListener('dragend', () => { t.classList.remove('dragging'); tabs.classList.remove('dropping'); tabs.querySelectorAll('.dover').forEach(x => x.classList.remove('dover')); dragging = null; if (renderLater){ renderLater = false; render(); } if (dropNo){ setStatus(dropNo, true); dropNo = ''; } });
+  });
+  root.querySelectorAll('[data-eqb]').forEach(z => {
+    z.addEventListener('dragover', e => { if (!dragging) return; dropNo = slotWhy(dragging.i, +z.dataset.eqb, c); if (dropNo) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; z.classList.add('dover'); });
+    z.addEventListener('dragleave', e => { if (!z.contains(e.relatedTarget)) z.classList.remove('dover'); });
+    z.addEventListener('drop', e => { e.preventDefault(); tabs.classList.remove('dropping'); z.classList.remove('dover'); dropMove(root, c.id, true); });
   });
   tabs.querySelectorAll('[data-c],[data-vtab]').forEach(z => {
     const target = z.dataset.vtab ? null : z.dataset.c;
     if (target === c.id) return;
     z.addEventListener('dragover', e => { if (dragging){ e.preventDefault(); e.dataTransfer.dropEffect = 'move'; z.classList.add('dover'); } });
     z.addEventListener('dragleave', e => { if (!z.contains(e.relatedTarget)) z.classList.remove('dover'); });
-    z.addEventListener('drop', async e => {
-      e.preventDefault(); const f = dragging; dragging = null; renderLater = false; tabs.classList.remove('dropping'); z.classList.remove('dover'); if (!f) return;
-      const el = root.querySelector('[data-item="' + CSS.escape(keyOf(f.i)) + '"]'); if (el) el.classList.add('busy');
-      try { await moveItem(f.i, target, false); } catch {}
-    });
+    z.addEventListener('drop', e => { e.preventDefault(); tabs.classList.remove('dropping'); z.classList.remove('dover'); dropMove(root, target, false); });
   });
 }
 function wireDrag(root){
@@ -858,12 +879,9 @@ function wireDrag(root){
     el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('dover'); }); };
   zones.forEach(z => over(z, () => fits(z, dragging.i)));
   root.querySelectorAll('.deq[data-eqc]').forEach(q => over(q, () => dragging.i.defB === findAny(q.dataset.item)?.i.defB && dragging.i !== findAny(q.dataset.item)?.i));
-  const drop = async (e, target, equip) => {
-    e.preventDefault(); e.stopPropagation();
-    const f = dragging; dragging = null; renderLater = false; root.querySelectorAll('.dover').forEach(x => x.classList.remove('dover'));
-    if (!f) return;
-    const el = root.querySelector('[data-item="' + CSS.escape(keyOf(f.i)) + '"]'); if (el) el.classList.add('busy');
-    try { await moveItem(f.i, target, equip); } catch {}
+  const drop = (e, target, equip) => {
+    e.preventDefault(); e.stopPropagation(); root.querySelectorAll('.dover').forEach(x => x.classList.remove('dover'));
+    dropMove(root, target, equip);
   };
   zones.forEach(z => z.addEventListener('drop', e => { if (dragging && fits(z, dragging.i)) drop(e, z.dataset.dv ? null : z.dataset.dc, false); }));
   root.querySelectorAll('.deq[data-eqc]').forEach(q => q.addEventListener('drop', e => { if (dragging) drop(e, q.dataset.eqc, true); }));
@@ -1001,7 +1019,7 @@ window.addEventListener('storage', e => {
 function tickRefresh(){
   const el = $('lastScan'); if (!el) return;
   if (!state.lastScan){ el.textContent = ''; return; }
-  el.textContent = 'Read ' + new Date(state.lastScan).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (ls.get('autoRefresh') !== '0' ? ' · auto-refresh on' : '') + (mode === 'all' ? ' · drag items between columns' : ' · drag an item onto another character or the Vault tab · click an empty box to bring one from the vault');
+  el.textContent = 'Read ' + new Date(state.lastScan).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (ls.get('autoRefresh') !== '0' ? ' · auto-refresh on' : '') + (mode === 'all' ? ' · drag items between columns' : ' · drag an item onto its equipped slot, another character or the Vault tab · click an empty box to bring one from the vault');
   if (Date.now() - state.lastScan > REFRESH_SECS * 1000 && autoRefreshOk(REFRESH_SECS * 1000)) scan({ silent: true });
 }
 setInterval(tickRefresh, 5000);
