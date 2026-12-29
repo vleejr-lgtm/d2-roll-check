@@ -1079,7 +1079,7 @@ function elOf(i){
   const t = [].concat(tagStore()[i.id] || []), lo = state.loadouts;
   const protect = window.WeaponEval ? !!(WeaponEval.prefs().protect || {})[i.id] : false;
   if (!window.ArmorView) return { lo: 'unknown', pw: [], flags: [], prot: 'none', cl: i.v === 'trash' ? 'review' : 'no', clWhy: '', junk: false };
-  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: WeaponEval.inLoadout(lo, i.id), build: !!(window.Loadouts && Loadouts.has(i.id)), game: window.Loadouts ? Loadouts.gameHas(i.id) : null, tags: t, protect, pending: invOpen(i.id) });
+  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: WeaponEval.inLoadout(lo, i.id), build: !!(window.Loadouts && Loadouts.has(i.id)), game: window.Loadouts ? Loadouts.gameHas(i.id) : null, tags: t, protect, pending: openWhy(i.id) });
 }
 // your own tags always win and are never changed here; the suggested junk tag is only for a cleanup candidate
 function tagFor(i){ const s = tagStore(); if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); } return elOf(i).junk ? ['junk'] : []; }

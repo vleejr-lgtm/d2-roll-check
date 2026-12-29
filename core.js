@@ -1417,8 +1417,10 @@ function reconcileTxns(path, since, res){
 function invSafe(fn){ try { if (typeof InvModel !== 'undefined') return fn(); } catch (e){ console.warn('inventory', e); } }
 // what a page draws from this answer (the answer itself when nothing applies); never used for checks or verification
 const invView = p => invSafe(() => InvModel.view(p, typeof state === 'object' && state.acct ? state.acct.membershipId : '')) || p;
-// a change is pending, or Bungie never confirmed one: never a cleanup candidate or moved aside
-const invOpen = id => !!invSafe(() => InvModel.open(id)) || !!invSafe(() => id && String(id) !== '0' && writeHold.get(holdKey(acctOwnerNow(), { itemId: String(id) })));
+// why a copy has a change that is not settled, '' when it has none: never a cleanup candidate, unlocked in bulk or moved aside
+const openWhy = id => invSafe(() => id && String(id) !== '0' && writeHold.get(holdKey(acctOwnerNow(), { itemId: String(id) }))) ? 'Bungie never confirmed a change'
+  : invSafe(() => InvModel.open(id)) ? 'Waiting for Bungie to show a change' : '';
+const invOpen = id => !!openWhy(id);
 const invWait = id => !!invSafe(() => InvModel.waiting(id));    // accepted, not yet shown or verified: marked on its tile
 const INV_WAIT_TIP = 'waiting for Bungie';
 // for pages that keep their own item records (My Weapons, Armor Triage): where each pending copy is now
