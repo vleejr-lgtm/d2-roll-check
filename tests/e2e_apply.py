@@ -250,6 +250,15 @@ async def main():
     await pg.click('#apGo'); await pg.wait_for_selector('.aprep', timeout=20000)
     check(SRV['b']['cur'][4] == RS and '1 applied' in await pg.inner_text('.aprep'), 'retry applied the rest')
 
+    # ---- a browser without Web Locks: stopped before the change is tried, never "unconfirmed" ----
+    reset(); await rescan_open('b'); c5b = len(calls)
+    await pg.click('#apReview'); await pg.wait_for_selector('#apGo')
+    await pg.evaluate("Object.defineProperty(navigator, 'locks', { get: () => undefined, configurable: true }); 0")
+    await pg.click('#apGo'); await pg.wait_for_function("/cannot change items safely/.test(document.getElementById('apBox').innerText)", timeout=10000)
+    rep = await pg.inner_text('#apBox')
+    check(len(calls) == c5b and 'unconfirmed' not in rep.lower() and 'could not be confirmed' not in rep, 'no Web Locks: a confirmed perk change is not tried, and is not called unconfirmed')
+    await pg.evaluate("delete navigator.locks; 0")
+
     # ---- read back mismatch: Bungie says OK, the copy does not change ----
     reset(); await rescan_open('b')
     MODE['insert'] = 'ignore'; c6 = len(calls)

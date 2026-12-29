@@ -1411,7 +1411,7 @@ async function apGo(){
   let rep;
   try {
     // one apply per account across this browser's tabs
-    rep = navigator.locks ? await navigator.locks.request('d2rc-apply:' + A.owner, { ifAvailable: true }, lock => lock ? run() : { code: 'busy', why: 'Another tab is applying a loadout for this account. Nothing was sent.', rows: [], pre: {} }) : await run();
+    rep = writeLocks() ? await writeLocks().request('d2rc-apply:' + A.owner, { ifAvailable: true }, lock => lock ? run() : { code: 'busy', why: 'Another tab is applying a loadout for this account. Nothing was sent.', rows: [], pre: {} }) : { code: 'busy', why: OLD_BROWSER, rows: [], pre: {} };
   } catch (e){ rep = { code: 'error', why: e.message, rows: [], pre: {} }; }
   if (state.ap !== A){ apAfter(rep, A); return; }
   if (rep.code === 'stale' && rep.fresh){ A.plan = rep.fresh; A.phase = 'review'; A.at = Date.now(); A.err = rep.why; drawApply(); return; }
@@ -1621,7 +1621,7 @@ async function glGo(direct){
   let rep;
   try {
     // one change per account across this browser's tabs, shared with Apply loadouts so the two never interleave
-    rep = navigator.locks ? await navigator.locks.request('d2rc-apply:' + X.owner, { ifAvailable: true }, lock => lock ? run() : { code: 'busy', why: 'Another tab is changing loadouts or applying a build for this account. Nothing was sent.', rows: [], calls: 0 }) : await run();
+    rep = writeLocks() ? await writeLocks().request('d2rc-apply:' + X.owner, { ifAvailable: true }, lock => lock ? run() : { code: 'busy', why: 'Another tab is changing loadouts or applying a build for this account. Nothing was sent.', rows: [], calls: 0 }) : { code: 'busy', why: OLD_BROWSER, rows: [], calls: 0 };
   } catch (e){ rep = { code: 'error', why: e.message, rows: [], calls: 0 }; }
   glAfter(rep, X);
   if (state.gl !== X) return;

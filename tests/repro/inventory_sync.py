@@ -73,7 +73,7 @@ async def work(pg, app, ask):
         await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true")
         await pg.wait_for_timeout(300)
         if clean:
-            await pg.evaluate("['stream','invLedger'].forEach(k=>localStorage.removeItem(k)); sessionStorage.removeItem('invReceipts'); Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k)); 0")
+            await pg.evaluate("['stream','invLedger'].forEach(k=>localStorage.removeItem(k)); sessionStorage.removeItem('invReceipts'); writeHold.clear()")
             await reload(); del posts[:]
     async def reload():
         await pg.evaluate("(async()=>{ while (state.scanning) await new Promise(r=>setTimeout(r,100)); await scan({force:true, manual:true}); })()")

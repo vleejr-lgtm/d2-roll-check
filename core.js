@@ -696,9 +696,39 @@ const writeHold = {
     return { st: 'unknown', at: 0, op: '', b: {} };   // unreadable: still a block
   },
   set(k, r){ localStorage.setItem(HOLD + k, JSON.stringify(r)); },
-  delete(k){ localStorage.removeItem(HOLD + k); drawHolds(); },
-  clear(){ this.keys().forEach(k => localStorage.removeItem(HOLD + k)); drawHolds(); }
+  delete(k, id){ localStorage.removeItem(HOLD + k); drawHolds(); return markDrop(k, id); },
+  clear(){ this.keys().forEach(k => localStorage.removeItem(HOLD + k)); drawHolds(); return markDrop(); }
 };
+/* The same mark once more in IndexedDB ('writeMark:<owner>|...'), taken under the item's Web Lock right before a change is sent.
+   What one tab writes to localStorage reaches another tab late: on a busy machine WebKit handed the lock over first, and a
+   change with an unknown outcome was sent a second time (Dec 28 2026). Database transactions of all tabs run one
+   after the other, so whoever takes the mark second sees the first. No mark, nothing is sent. It goes only where the
+   localStorage record goes: after Bungie's clear answer, or by Review. */
+const MARK = 'writeMark:';
+// one transaction on the marks. A connection the browser has dropped (seen on phones) is opened again, once.
+async function markTx(mode, fn){
+  let db = await idb(), t;
+  try { t = db.transaction('kv', mode); } catch { idbConn = null; db = await idb(); t = db.transaction('kv', mode); }
+  return new Promise((res, rej) => { const out = {}; fn(t.objectStore('kv'), out); t.oncomplete = () => res(out.v || null); t.onerror = t.onabort = () => rej(t.error || new Error('storage')); });
+}
+const markGet = k => answered(markTx('readonly', (o, out) => { const q = o.get(MARK + k); q.onsuccess = () => { out.v = q.result; }; }));
+// null: taken. An object: the change that has it already. Rejects when the database cannot say.
+async function markTake(k, rec){
+  let over = false, put = false;
+  const work = markTx('readwrite', (o, out) => { const q = o.get(MARK + k); q.onsuccess = () => { out.v = q.result; if (!out.v && !over){ o.put(rec, MARK + k); put = true; } }; });
+  work.then(() => { if (over && put) markDrop(k, rec.id); }, () => {});   // it came after all, too late: nothing was sent for it
+  try { return await answered(work); } catch (e){ over = true; throw e; }
+}
+// One mark, only while it is still the one of this change (id), or all of them (tests). A mark that cannot be removed blocks
+// the item until Review, never the other way round.
+async function markDrop(k, id){
+  try {
+    await answered(markTx('readwrite', o => {
+      if (k === undefined){ o.delete(IDBKeyRange.bound(MARK, MARK + '\uffff')); return; }
+      const q = o.get(MARK + k); q.onsuccess = () => { if (q.result && (id === undefined || q.result.id === id)) o.delete(MARK + k); };
+    }));
+  } catch { /* it stays: safe */ }
+}
 function holdKey(owner, b){
   if (!b) return '';
   if (b.itemId != null && String(b.itemId) !== '0') return owner + '|i:' + b.itemId;
@@ -776,10 +806,18 @@ async function reviewHold(){
   const when = r.at ? ', sent ' + new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const ok = await uiConfirm({ title: 'Allow another change?', ok: 'I checked, allow it', cancel: 'Keep it blocked', danger: true,
     body: holdWhat(r) + when + '. Bungie never said whether it happened, and what the app reads can be behind. Check it in game first. If it did happen and you send it again, a stacked item can move twice. Allowing sends nothing by itself.' });
-  const now = writeHold.get(k);
   if (!ok) keptAt.set(k, Math.max(Date.now(), ...keptAt.values()) + 1);
-  if (ok && now && now.at === r.at){
-    writeHold.delete(k);
+  // Under the item's lock, and only the change this dialog was about: another tab can have allowed it and sent the next one
+  const lift = async () => {
+    const now = writeHold.get(k), mark = await markGet(k);
+    if (mark && mark.id !== r.id){ if (!now || now.id !== mark.id) orphaned(k, Object.assign({}, mark)); return false; }
+    if (!now || now.at !== r.at) return false;
+    await writeHold.delete(k, r.id); return true;
+  };
+  let lifted = false;
+  if (ok) try { lifted = await (writeLocks() ? writeLocks().request('d2rc-write:' + k, { ifAvailable: true }, lock => lock ? lift() : false) : lift()); } catch { lifted = false; }
+  if (ok && !lifted) setStatus('Not changed: this browser could not lift the block just now, or another tab has changed this item since. Refresh, then review again.', true);
+  if (lifted){
     // a card its closed page left at Sending: nobody will finish it, and nothing is being sent for this item
     const id = String(r.b.itemId || '');
     if (id && id !== '0' && typeof txnPending === 'function' && typeof txnCard === 'function') for (const e of txnPending()) if (e.status === 'pending' && e.itemId === id) txnCard(e.txnId, { status: 'unknown', note: 'It may or may not have happened. It was not sent again.' });
@@ -826,8 +864,16 @@ function throttleWait(e, n){
   if (asked > 10) return -1;   // the player decides, no long silent wait
   return Math.max(350 * (n + 1), asked * 1000, e.code === 37 ? 1000 : 0);
 }
+/* Two tabs are kept from sending the same change by a Web Lock (Safari before 15.4 and similar browsers have none; the
+   saved mark alone reaches another tab some milliseconds late). Without it nothing is sent. Reading and planning go on. */
+const OLD_BROWSER = 'This browser cannot change items safely. Nothing was sent. Update the browser or use another device.';
+const writeLocks = () => typeof navigator === 'object' && navigator.locks && typeof navigator.locks.request === 'function' ? navigator.locks : null;
+function assertLocks(){ if (!writeLocks()) throw Object.assign(new Error(OLD_BROWSER), { readonly: true }); }
+// why this page can send no change now, for a button or a run to say once before it starts; '' when it can
+const writeWhy = () => !gameChangesOn() ? GC_OFF : !writeLocks() ? OLD_BROWSER : '';
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
+  assertLocks();   // before anything is remembered or sent, in-game slot writes included
   const asked = latStamp();
   const bind = (opts && opts.bind) || actBind();   // the initiating account (a caller may pass the one its run started with)
   const key = holdKey(bind.owner, body);
@@ -839,34 +885,39 @@ async function bungieAction(path, body, opts){
   }
   if (sending.has(key)) throw heldError({ st: 'pending' });
   sending.add(key);
-  const locks = typeof navigator === 'object' && navigator.locks;
   let itemHash = 0;
   const guarded = async () => {
     const old = writeHold.get(key);
-    if (old){ if (old.st === 'pending' && locks){ orphaned(key, old); drawHolds(); } throw heldError(old); }   // we hold the lock, so nobody is sending it
-    const rec = holdRecord(path, body);
+    if (old){ if (old.st === 'pending'){ orphaned(key, old); drawHolds(); } throw heldError(old); }   // we hold the lock, so nobody is sending it
+    const rec = holdRecord(path, body); rec.id = Date.now().toString(36) + Math.random().toString(36).slice(2);   // whose mark it is
     itemHash = rec.h || 0;
+    const NO_RECORD = 'Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.';
+    let had; try { had = await markTake(key, rec); } catch { throw Object.assign(new Error(NO_RECORD), { readonly: true }); }
+    // another tab's change that this one has not been told of yet: blocked here too, and offered for Review
+    if (had){ if (!writeHold.get(key)) orphaned(key, Object.assign({}, had)); drawHolds(); throw heldError({ st: 'unknown' }); }
     try { writeHold.set(key, rec); }
-    catch { throw new Error('Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.'); }
+    catch { await markDrop(key, rec.id); throw Object.assign(new Error(NO_RECORD), { readonly: true }); }
     latSafe(() => latWait('queue', path, body, latNow() - asked.p, asked.w));
     const proof = invSafe(() => InvModel.starting(op, body));   // judged before it is sent, with what is known now
     // for the order of the cards: when the attempt that counts was sent, and the cards already answered before the first one
     if (proof) invSafe(() => { proof.sent = proof.n; proof.had = new Set((typeof txnPending === 'function' ? txnPending() : []).filter(e => e.status === 'accepted' || e.status === 'verified').map(e => e.txnId)); });
     try {
-      const res = await writeAttempts(path, body, opts, bind, () => { if (proof) proof.sent = Date.now(); }); writeHold.delete(key);
+      const res = await writeAttempts(path, body, opts, bind, () => { if (proof) proof.sent = Date.now(); }); await writeHold.delete(key, rec.id);   // before the lock is given back
       if (proof) proofOf.set(op + '|' + body.itemId, proof); else proofOf.delete(op + '|' + body.itemId);
       return res;
     }
     catch (e){
       // what this exact write asked for, kept on the error so its transaction card can be settled by a later read
       if (e.ambiguous){ e.expect = txnExpect(rec.op, rec.b, rec.h, proof); orphaned(key, rec); drawHolds(); }   // if it cannot be saved, the pending record stays and still blocks
-      else { writeHold.delete(key); invSafe(() => InvModel.dropped(proof)); }
+      else { await writeHold.delete(key, rec.id); invSafe(() => InvModel.dropped(proof)); }
       throw e;
     }
   };
   let res;
   try {
-    res = await (locks ? locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return guarded(); }) : guarded());
+    let entered = false;
+    res = await writeLocks().request('d2rc-write:' + key, { ifAvailable: true }, lock => { entered = true; if (!lock) throw heldError({ st: 'pending' }); return guarded(); })
+      .catch(e => { if (entered) throw e; throw Object.assign(new Error(OLD_BROWSER), { readonly: true }); });   // the browser gave no lock at all: nothing was started
   } catch (e){ if (e.ambiguous) invKick(); throw e; }
   finally { sending.delete(key); }
   txnReplaced(op, body, itemHash, proofOf.get(op + '|' + body.itemId));
@@ -1081,8 +1132,9 @@ function partly(e, done){
 }
 // a Make room refusal, keeping what is known about whether anything was sent
 function roomError(msg, r){ return Object.assign(new Error(msg), { ambiguous: !!r.ambiguous, readonly: !!r.readonly, stale: !!r.stale, held: !!r.held }); }
-// after any wait: still the account that asked for this, and in-game changes still on. Before every write.
-function mayChange(bind){ actLive(bind); gcAssert(); }
+// after any wait: still the account that asked for this, and in-game changes still on. Before every write, and before the
+// first step of a move, so a browser that cannot send safely stops before Make room too.
+function mayChange(bind){ actLive(bind); gcAssert(); assertLocks(); }
 // The newest Bungie mint time this page has read for each Destiny membership (Bungie's own clock, never this
 // browser's): a later answer that is not newer than what was already seen is a replayed copy, not evidence.
 const mintSeen = {};

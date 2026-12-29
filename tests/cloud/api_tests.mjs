@@ -86,11 +86,21 @@ console.log('3. Allow In-Game Changes and account identity are enforced by the s
   await allow(b);
   ok((await equip(b)).json.error === 'not_your_character' && !B.writes.length, 'another account\'s character refused');
   ok((await equip(b, { characterId: '101501' })).json.error === 'item_not_found' && !B.writes.length, 'another account\'s item copy refused');
+  // a page of one player while another one has signed in on the same browser: the page's token and account, the new cookie
+  const page = W.browser(); page.jar['__Host-d2rc_s'] = b.jar['__Host-d2rc_s']; page.csrf = a.csrf; page.owner = a.owner;
+  const left = await equip(page, { owner: a.owner });
+  ok(left.status === 403 && left.json.error === 'csrf' && !B.writes.length, 'a page left open while another player signs in: its change is refused, for either account', left.json);
   ok((await equip(a, { owner: undefined })).json.error === 'account_mismatch' && (await equip(a, { membershipType: 1 })).json.error === 'unknown_field' && (await equip(a, { membershipId: '999' })).json.error === 'unknown_field', 'owner required; membership fields refused');
   ok((await equip(a, { itemId: '0' })).status === 400 && (await equip(a, { itemId: 1009001 })).status === 400 && (await equip(a, { characterId: 'x' })).status === 400 && (await equip(a, { opId: 'short' })).status === 400, 'ids are digit strings; operation id required');
   ok((await a.post('/api/actions/insertSocketPlug', { owner: a.owner })).status === 404 && (await a.post('/api/actions/constructor', { owner: a.owner })).status === 404, 'only the named operations exist');
   ok((await a.post('/api/actions/equipItem', { owner: a.owner, opId: opId(), characterId: C, itemId: ITEM }, { origin: 'https://evil.example' })).status === 403, 'other origins refused');
   ok((await a.post('/api/actions/equipItem', { owner: a.owner, opId: opId(), characterId: C, itemId: ITEM }, { headers: { 'X-D2RC-CSRF': '' } })).json.error === 'csrf', 'CSRF token required');
+  // the same sign-in, another Destiny account picked in another tab: this page still names the first one
+  await W.db.prepare("UPDATE sessions SET membership_id = '100002' WHERE bnet_id = '100'").run();
+  await W.db.prepare("INSERT INTO game_changes (owner, bnet_id, allow, updated_at) VALUES ('100:100002', '100', 1, 1)").run(); B.writes.length = 0;
+  const old = await equip(a);
+  ok(old.status === 409 && old.json.error === 'account_mismatch' && !B.writes.length, 'another Destiny account picked meanwhile: the old page\'s change is refused, also when changes are on for the new one', old.json);
+  await W.db.prepare("UPDATE sessions SET membership_id = '100001' WHERE bnet_id = '100'").run();
   await allow(a, false); B.writes.length = 0;
   ok((await equip(a)).json.error === 'changes_off' && !B.writes.length, 'turned off again: refused at once');
 }
