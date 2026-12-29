@@ -182,6 +182,10 @@ stack) is decided by the list as before, and a list that cannot be read stops th
 stops it at once. What is different: a failing list no longer stops a change that does not need it. One call more than before: a
 character of somebody else, and an item in the vault that can never be moved (both refused).
 
+**To confirm on staging:** the saved call needs Bungie's real answer to name the copy (`itemInstanceId`, which its documentation lists for
+instanced items); the tests use a fake one. If it does not, the list is asked as before: nothing is less safe, one call is not saved.
+The number of Bungie calls is in the `Server-Timing` header of every item change.
+
 Tests: `tests/cloud/ownership_tests.mjs`, `trips_tests.mjs`. All checks before sending, the claim, the one send and the last
 check right before it are unchanged.
 
