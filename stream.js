@@ -805,13 +805,15 @@
     const items = pick ? pick.map(f => f(ch)).filter(Boolean) : ch.items.slice();
     pmBusy = true; btn.disabled = true; btn.textContent = '…';
     let ok = 0, vaulted = 0; const fails = [], moved = [], skips = [];
-    const pull = it => { mayChange(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: it.hash, stackSize: it.qty, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType }, { bind }); };
+    let still = null;   // for the item at hand: not an old one, a computer asleep in between (core.js freshClick)
+    const pull = it => { still(); mayChange(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: it.hash, stackSize: it.qty, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType }, { bind, still }); };
     let stopped = false, unsure = false;   // unsure: a change was not confirmed, so the run ends there
     const noRoom = r => roomError('NoRoom: ' + r.err, r);
     for (const it of items){
       if (unsure) break;
       // the setting (or the account) can change during a long run: checked again before every item; nothing more is sent
       if (!gameChangesOn() || !actOk(bind)){ stopped = true; break; }
+      still = freshClick(Date.now());
       try {
         // what Bungie does not allow is skipped before anything else is read, moved or sent
         const rule = await itemRules(it.hash);
@@ -822,13 +824,13 @@
         if (toVault && NO_VAULT.has(bucket)) throw new Error('NoRoom: ' + (bucket === 375726501 ? 'engrams' : 'this') + ' can\'t go to the vault (use Pull instead)');
         assertFree(it, cid);   // a blocked item moves nothing aside
         // empty a slot first when we can already see the bucket is full
-        const pre = await ensureRoom(cid, it.hash, it.id !== '0', false, bind);
+        const pre = await ensureRoom(cid, it.hash, it.id !== '0', false, bind, still);
         if (pre.err) throw noRoom(pre);
         if (pre.moved){ moved.push(pre.moved); await new Promise(res => setTimeout(res, 300)); }
         try { await pull(it); }
         catch (e){
           if (!window.pmIsNoRoom(e) || !makeRoomOn()) throw e;
-          const r = await ensureRoom(cid, it.hash, it.id !== '0', true, bind);
+          const r = await ensureRoom(cid, it.hash, it.id !== '0', true, bind, still);
           if (r.err) throw noRoom(r);
           if (r.moved) moved.push(r.moved);
           await new Promise(res => setTimeout(res, 300));

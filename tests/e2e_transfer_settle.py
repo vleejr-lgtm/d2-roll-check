@@ -15,12 +15,14 @@ LITE = {str(h): {"displayProperties": {"name": 'Weapon %d' % h, "icon": "/i.png"
 DEFS = {'/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/%s/' % h: dict(d, hash=int(h)) for h, d in LITE.items()}
 OTHER = ('1009050', 750)   # carried by the second character: what Make room would move aside
 LITE['750'] = dict(LITE['700'], displayProperties={"name": 'Carried', "icon": "/i.png"}); DEFS['/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/750/'] = dict(LITE['750'], hash=750)
+LOST = ('1009051', 751)   # in the second character's Postmaster
+LITE['751'] = dict(LITE['700'], displayProperties={"name": 'Lost', "icon": "/i.png"}); DEFS['/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/751/'] = dict(LITE['751'], hash=751)
 DEFS['/Platform/Destiny2/Manifest/DestinyInventoryBucketDefinition/%d/' % KIN] = {"hash": KIN, "itemCount": 30, "category": 3}
 def profile():   # it never catches up: every copy is in the Vault, whatever was moved
     ch = {"classType": 1, "light": 2000, "raceHash": 1, "emblemPath": "/e.png"}
     return {"responseMintedTimestamp": "2026-12-28T10:00:00Z", "characters": {"data": {C1: dict(ch, characterId=C1, dateLastPlayed="2026-12-28T00:00:00Z"), C2: dict(ch, characterId=C2, dateLastPlayed="2026-12-01T00:00:00Z")}},
             "profileInventory": {"data": {"items": [{"itemHash": h, "itemInstanceId": i, "bucketHash": VAULT, "state": 0, "lockable": True} for i, h in ID.items()]}},
-            "characterInventories": {"data": {C1: {"items": []}, C2: {"items": [{"itemHash": OTHER[1], "itemInstanceId": OTHER[0], "bucketHash": KIN, "state": 0, "lockable": True}]}}}, "characterEquipment": {"data": {C1: {"items": []}, C2: {"items": []}}}, "itemComponents": {"instances": {"data": {}}}}
+            "characterInventories": {"data": {C1: {"items": []}, C2: {"items": [{"itemHash": OTHER[1], "itemInstanceId": OTHER[0], "bucketHash": KIN, "state": 0, "lockable": True}, {"itemHash": LOST[1], "itemInstanceId": LOST[0], "bucketHash": 215593132, "state": 0, "lockable": True}]}}}, "characterEquipment": {"data": {C1: {"items": []}, C2: {"items": []}}}, "itemComponents": {"instances": {"data": {}}}}
 CARDS = "JSON.parse(localStorage.getItem('stream') || '[]').filter(e => e.kind === 'txn')"
 HOLDS = "Object.keys(localStorage).filter(k => k.startsWith('writeHold:')).length"
 async def until(p, expr, timeout=30):   # the site's policy stops wait_for_function
@@ -154,6 +156,9 @@ async def work(pw, engine, app, ask):
         ask('next item code:1623'); b = await pg.evaluate(out(i)); await pg.evaluate("window.pmEnsureRoom = window.__real; 0"); await pg.evaluate(NOW)   # missing once, so it waits first
         check('waited too long' in b and len(sent()) == 2, E + '5 or two hours pass while room is made, after the wait', (b, sent()))
         # the same while Make room looks for something to move aside: nothing else may move for an old click. Then that it does move it otherwise
+        i = await fresh(); await pg.evaluate("window.__rules = itemRules; itemRules = async h => { const r = await window.__rules(h); if (+h === %d){ %s; } return r; }; 0" % (OTHER[1], JUMP))
+        ask('next write code:1642'); await pg.evaluate("setStatus(''); pmToVault('%s', '%s', %d).then(() => 0)" % (C2, LOST[0], LOST[1])); await pg.evaluate("itemRules = window.__rules; 0"); await pg.evaluate(NOW); got = await answered(1)
+        check(sent() == [] and len(got) == 1 and 'waited too long' in await pg.evaluate("document.getElementById('status').textContent"), E + '5 the same for a pull from the Postmaster panel: nothing is moved aside', (got, sent(), await pg.evaluate("document.getElementById('status').textContent")))
         for jump in (JUMP, '0'):
             i = await fresh(); await pg.evaluate("window.__rules = window.__rules || itemRules; itemRules = async h => { const r = await window.__rules(h); if (+h === %d){ %s; } return r; }; 0" % (OTHER[1], jump))
             ask('next write code:1642'); b = await pg.evaluate(out(i, C2)); await pg.evaluate("itemRules = window.__rules; 0"); await pg.evaluate(NOW if jump != '0' else '0'); went = [w['id'] for w in ask('writes')[fresh.w:]]
@@ -232,7 +237,7 @@ async def main():
                 line = srv.stdout.readline()
                 if not line.startswith('{'): check(False, 'the local worker did not start (npm ci in worker/app?)', line); return
                 info = json.loads(line)
-                ask('items ' + json.dumps(dict({i: {'itemHash': h} for i, h in ID.items()}, **{OTHER[0]: {'itemHash': OTHER[1], 'characterId': C2}}))); ask('profile ' + json.dumps(profile())); ask('definitions ' + json.dumps(DEFS))
+                ask('items ' + json.dumps(dict({i: {'itemHash': h} for i, h in ID.items()}, **{OTHER[0]: {'itemHash': OTHER[1], 'characterId': C2}, LOST[0]: {'itemHash': LOST[1], 'characterId': C2}}))); ask('profile ' + json.dumps(profile())); ask('definitions ' + json.dumps(DEFS))
                 ask('manifest ' + json.dumps({"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}))
                 await work(pw, engine, info['origin'], ask)
             finally:

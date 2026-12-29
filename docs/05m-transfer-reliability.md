@@ -83,6 +83,7 @@ waits for it to be able to say yes.
   unequip) is not covered: that is `docs/05m-phase3-design.md`. Perk and mod changes and Apply Loadouts are not covered either.
 - Stacks have no item check and are not affected. A move made on another device is not known here and goes to the server's check.
 - With the display model switched off (`invModel = '0'`) nothing is waited for: the server's check answers, as before.
+- A run over several items that a sleeping computer interrupts goes on with the next item when it wakes, as before.
 - Two reads can disagree: the page may get a new answer and the server then an old one. The server refuses, nothing is sent.
 - After several moves back and forth an old answer can show the right place by chance. The server's check has the same limit.
 - The times are a choice, not a measured limit. `settle.waited` and `settle.late` will show whether it fits.
