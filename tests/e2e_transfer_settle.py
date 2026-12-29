@@ -39,7 +39,7 @@ async def work(pw, engine, app, ask):
         u = rt.request.url
         if u.startswith(app): return await rt.continue_()
         if u.endswith('/common/lite.json'): return await rt.fulfill(body=json.dumps(LITE), headers=hdr)
-        if 'www.bungie.net/' in u: return await rt.fulfill(body='{}' if '/common/' in u else json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
+        if u.startswith('https://www.bungie.net/'): return await rt.fulfill(body='{}' if '/common/' in u else json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
         if u.endswith('.txt'): return await rt.fulfill(body='title:Test list\ndimwishlist:item=700&perks=1,2\n', headers=dict(hdr, **{'content-type': 'text/plain'}))   # a god roll list for My Weapons
         await rt.fulfill(status=404, body='', headers=hdr)
     await ctx.route('**/*', outside)
