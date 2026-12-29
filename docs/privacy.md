@@ -10,7 +10,7 @@ D2 Command Center is a free, non-commercial fan app for Destiny 2, run by one pe
 - Our server keeps your Bungie sign-in in encrypted form, so it can read your account for you.
 - Your inventory passes through our server to your browser. The app does not save it in its database, except for what you sync in builds, tags and notes.
 - Tags, notes and builds stay in your browser unless you turn on cloud sync.
-- **To limit abuse, our server counts requests under a code made from your IP address.** It does not save the address itself in its database. Older entries did, see [Older request counters](#older-request-counters).
+- **To limit abuse, our server counts requests under a code made from your IP address.** It does not save the address itself in its database. Entries from before build `62a8b523` could contain it, see [Older request counters](#older-request-counters).
 - There is no advertising and no analytics script.
 - The live app cannot change anything in your game.
 
@@ -25,7 +25,7 @@ If you open another player's profile, our server asks Bungie for it. Bungie retu
 Before build `62a8b523`, the app counted requests for public game data under the plain IP address, and some requests of signed-in players under a plain session id, Bungie.net id or Destiny account id. What became of those entries:
 
 - In the database, they are gone: after the daily cleanup of December 29, 2026 (UTC) none was left.
-- They can still be in the history of the whole database for up to 7 days after that cleanup, on our present plan. See "Database history" below.
+- Until January 5, 2027 (UTC), they can still be in the history of the whole database, which goes back 7 days on our present plan. See "Database history" below.
 
 If a serious problem makes us go back to a build from before `62a8b523`, that build saves plain IP addresses, session ids and account ids in the request counters again while it runs. Changing this page would be part of going back.
 
@@ -77,7 +77,7 @@ The measurements contain no account ids, IP addresses, device ids or browser fin
 
 ## What stays in your browser
 
-Your browser keeps tags, notes, builds, settings, saved results, drop history, public game data and some request timings. The timings are not sent to us.
+Your browser keeps tags, notes, builds, settings, saved results, drop history, public game data and some request timings. The timings are not sent to us. If you use cloud sync, it also keeps the state of the sync and copies of builds that sync removed. If in-game changes are on, it keeps a record of a change whose result is unknown until you review it.
 
 Signing out does **not** erase this data. On a shared computer, clear the site's data in the browser settings as well. That also deletes tags, notes and builds you have not synced or exported. "Clear my cached account data" in Settings removes saved results, drop history, timings, character choices, and your favourites, protection marks and own calls on weapons. It does not remove tags, notes or builds.
 

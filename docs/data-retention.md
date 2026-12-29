@@ -11,11 +11,11 @@
 | Hashes of deleted build ids | keep a deleted build from coming back | no time limit | Delete cloud data |
 | Sync records | account entry (account ids, counters, creation time); operation id, content hash, time | no time limit | Delete cloud data |
 | In-game change setting and records | choice; operation id, result, time. Changes are switched off on the live app | no time limit | Delete cloud data |
-| Request counters | a count under the kind of request and a code that changes every day (UTC), made with a secret key from the IP address, the session or the account id. | the count covers a minute, for some account actions an hour; the row is set to go with the next daily cleanup | the daily cleanup |
+| Request counters | a count under the kind of request and a code that changes every day (UTC), made with a secret key from the IP address, the session or the account id | the count covers a minute, for some account actions an hour; the row is set to go with the next daily cleanup | the daily cleanup |
 | Security log | time, kind, result, a code made from the account id | set to 90 days | the daily cleanup. **Not** removed by Delete cloud data |
 | Browser compatibility measurements | how many requests for the state of synced data came from older and from current versions of the app: normally two numbers a day (UTC) for all players together, counted up to 200 and 20. A number at its limit means "at least". No account id, IP address, device id or browser fingerprint. See the [privacy notice](privacy.md#browser-compatibility-measurements) | in the request counters until the daily cleanup after that day, then in the security log, set to 90 days | the daily cleanup. **Not** changed by Delete cloud data: nothing in them belongs to an account |
 | Administrator passkeys | the operator's own public keys, and records of their use, recovery and reviews | until removed by the operator | the operator |
-| Database history | the whole database as it was. Until 7 days after the cleanup of December 29, 2026 (UTC), it can include request counters from before build `62a8b523`, with plain IP addresses, session ids or account ids | 7 days on the present plan ([Cloudflare](https://developers.cloudflare.com/d1/reference/time-travel/)) | ages out |
+| Database history | the whole database as it was. Until January 5, 2027 (UTC), it can include request counters from before build `62a8b523`, with plain IP addresses, session ids or account ids | 7 days on the present plan ([Cloudflare](https://developers.cloudflare.com/d1/reference/time-travel/)) | ages out |
 
 Not stored: your inventory as a whole, passwords, files you import, tracking of your play.
 
