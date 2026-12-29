@@ -3,9 +3,13 @@
 import { hmac } from './util.js';
 
 export async function actorOf(env, bnetId){ return bnetId ? (await hmac(env.HASH_KEY, 'actor|' + bnetId)).slice(0, 16) : '-'; }
+// one event as it is stored, and the statement that stores it: alone, or in a batch with what it is about
+export async function auditRow(deps, env, type, bnetId, outcome){ return [deps.now(), type, await actorOf(env, bnetId), outcome]; }
+// owner, opId: only while that change has no outcome yet, so that trying again never makes a second event
+export function eventStatement(db, row, owner, opId){
+  return opId === undefined ? db.prepare('INSERT INTO events (at, type, actor, outcome) VALUES (?1, ?2, ?3, ?4)').bind(...row)
+    : db.prepare("INSERT INTO events (at, type, actor, outcome) SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM action_ops WHERE owner = ?5 AND op_id = ?6 AND outcome <> 'pending')").bind(...row, owner, opId);
+}
 export async function audit(deps, env, type, bnetId, outcome){
-  try {
-    await env.DB.prepare('INSERT INTO events (at, type, actor, outcome) VALUES (?1, ?2, ?3, ?4)')
-      .bind(deps.now(), type, await actorOf(env, bnetId), outcome).run();
-  } catch { /* never breaks the request */ }
+  try { await eventStatement(env.DB, await auditRow(deps, env, type, bnetId, outcome)).run(); } catch { /* never breaks the request */ }
 }
