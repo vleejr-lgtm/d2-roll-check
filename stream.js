@@ -808,7 +808,7 @@
     let ok = 0, vaulted = 0; const fails = [], moved = [], skips = [];
     let still = null;   // for the item at hand: not an old one, a computer asleep in between (core.js freshClick)
     const pull = async it => { await mayChangeNow(bind, still); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: it.hash, stackSize: it.qty, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType }, { bind, still }); };
-    const began = Date.now(); let stopped = false, unsure = false;   // unsure: a change was not confirmed, so the run ends there
+    const began = runBegins(); let stopped = false, unsure = false;   // unsure: a change was not confirmed, so the run ends there
     const noRoom = r => roomError('NoRoom: ' + r.err, r);
     for (const it of items){
       if (unsure) break;

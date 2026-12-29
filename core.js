@@ -1186,11 +1186,13 @@ async function writeWhyNow(){
 let awakeAt = Date.now(), sleptAt = 0;
 function noteAwake(){ const n = Date.now(), gap = n - awakeAt; if (gap > 100000 || gap < -1000) sleptAt = n; awakeAt = n; }
 setInterval(noteAwake, 2000);
+// a run starts now: a hole before it (a confirmation left open stops the beat too) is none of its own
+function runBegins(){ noteAwake(); return Date.now(); }
 // inside a run over several items, before each one: '' to go on, else why the run ends there. began: when the run started
 async function runMayGoOn(bind, began){
-  noteAwake(); if (sleptAt >= began) return 'slept';
+  noteAwake(); if (sleptAt > began) return 'slept';
   if (changesUnknown()) try { await changesKnown(bind); } catch (e){ return e.stale ? 'off' : 'check'; }
-  noteAwake(); if (sleptAt >= began) return 'slept';
+  noteAwake(); if (sleptAt > began) return 'slept';
   return gameChangesOn() && actOk(bind) ? '' : 'off';
 }
 const RUN_ENDS = { off: 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ', check: 'Stopped: your in-game changes setting could not be checked in time. Nothing more was sent. ',
