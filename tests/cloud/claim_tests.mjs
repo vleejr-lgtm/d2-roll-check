@@ -34,7 +34,7 @@ for (const [name, q] of [['ended', 'DELETE FROM sessions'], ['past its end', 'UP
 }
 { // a cookie somebody made up, with the code that belongs to it
   await fresh(); const token = 'Z'.repeat(43), csrf = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('d2rc.csrf|' + token))).toString('base64url');
-  const r = await a.raw('POST', '/api/actions/equipItem', { headers: { Cookie: '__Host-d2rc_s=' + token, 'X-D2RC-CSRF': csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body()) }); ok(refused(r, 401, 'signin_required') && empty(await state()), 'a made up cookie with its own code: refused, nothing counted or claimed', await seen(r)); }
+  const r = await a.raw('POST', '/api/actions/equipItem', { headers: { Cookie: '__Host-d2rc_s=' + token, 'X-D2RC-CSRF': csrf, 'Content-Type': 'application/json' }, body: JSON.stringify(body()) }); ok(refused(r, 401, 'signin_required') && empty(await state()) && !r.headers.get('Server-Timing'), 'a made up cookie with its own code: refused, nothing counted or claimed, no timing told', await seen(r)); }
 
 console.log('4. refusals keep their order: session, code, account, fields, setting, limit, sign-in');
 { const send = (h, b) => a.raw('POST', '/api/actions/equipItem', { headers: Object.assign({ 'X-D2RC-CSRF': a.csrf, 'Content-Type': 'application/json' }, h), body: typeof b === 'string' ? b : JSON.stringify(b) });

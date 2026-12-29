@@ -44,11 +44,11 @@ export async function acceptSession(env, { token, id_hash: hash }, s, now){
   if (!s) return null;
   // tidying and the time of use are not worth a refusal: the rule above and below is asked on every request
   if (now >= s.expires_at || now - s.last_seen >= s.idle_ms){
-    try { await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?1').bind(hash).run(); } catch { /* it stays refused */ }
+    try { await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?1').bind(hash).run(); } catch { console.error('session not deleted'); /* it stays refused */ }
     return null;
   }
   if (now - s.last_seen >= TOUCH_EVERY){
-    try { await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id_hash = ?2').bind(now, hash).run(); s.last_seen = now; } catch { /* the next request does it */ }
+    try { await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id_hash = ?2').bind(now, hash).run(); s.last_seen = now; } catch { console.error('last_seen not stored'); /* the next request does it */ }
   }
   s.token = token;
   s.owner = s.membership_id ? s.bnet_id + ':' + s.membership_id : null;

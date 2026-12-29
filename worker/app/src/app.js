@@ -51,7 +51,10 @@ export function createApp(overrides){
     const change = post && path.match(/^\/api\/actions\/([A-Za-z]+)$/);
     if (change && canSend(env, change[1])){
       const k = await sessionKey(req);
-      if (k && same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(k.token))) return T ? T.run(() => act(T.deps, env, ctx, null, req, change[1], k)) : act(deps, env, ctx, null, req, change[1], k);
+      if (k && same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(k.token))) {
+        try { return await (T ? T.run(() => act(T.deps, env, ctx, null, req, change[1], k)) : act(deps, env, ctx, null, req, change[1], k)); }
+        catch (e){ if (e && e.code === 'signin_required') delete e.serverTiming; throw e; }   // no timing for a request that is not signed in
+      }
     }
     const s = await readSession(deps, env, req);
     if (path === '/api/session' && !post){
