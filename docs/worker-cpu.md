@@ -13,6 +13,10 @@ Waiting on network and database calls does not count
 
 ## Local measurements (Dec 1 2026, `tests/cloud/cpu_bench.mjs`)
 
+> **Not CPU time (found Dec 28 2026).** The bench of that time added up profiler samples that contained waiting: with a fake
+> Bungie that answered 40 ms later one equip "cost" 82 instead of 22 ms. Do not use this table, nor the passkey figures
+> taken with it in `docs/05i-webauthn-design.md`, against a limit. The corrected bench is described at the end of this page.
+
 V8 profiler busy time of the worker's isolate, Ryzen 7 7800X3D, local D1. **Not Cloudflare's billed CPU time**; it
 includes local binding overhead, and runs vary by 2 to 3 ms. Production may be faster or slower.
 
@@ -158,3 +162,73 @@ plan is proposed now.
 
 Deploy to staging (approval needed), run the benchmark scenarios against it, read CPU time percentiles per route from the
 Cloudflare dashboard, count 1102 errors over a week of real use. Pass: p99 below 8 ms and no 1102.
+
+## One Bungie call and one database trip less for an item change (Dec 28 2026)
+
+| | Before | Now |
+|---|---|---|
+| Outcome and security event | two trips | one batch, both or neither, the event only while the change has no outcome yet. If that fails: once more, then each by itself; still one event. The player's answer waits at most 3 seconds for it, the rest is stored after the answer |
+| Whose character it is | character list, then the item read | the item read. The list only when that answer does not name the character of the request |
+
+| Request | Trips | Bungie calls |
+|---|---|---|
+| Equip, lock, move to the vault, Postmaster pull | 6 to **5** | 3 to **2** |
+| Vault to character; lock of a copy in the vault | 6 to **5** | 3 |
+| Refused after the item read, that character's copy | 5 to **4** | 2 to **1** |
+
+The item read is asked for under the session's own account, fresh for every change, and names the character that holds the copy.
+Only a complete answer that names exactly that copy counts. Everything else (in the vault, on another character, not found, throttled, a
+stack) is decided by the list as before, and a list that cannot be read stops the change. An item read without a readable answer
+stops it at once. What is different: a failing list no longer stops a change that does not need it. One call more than before: a
+character of somebody else, and an item in the vault that can never be moved (both refused).
+
+**To confirm on staging:** the saved call needs Bungie's real answer to name the copy (`itemInstanceId`, which its documentation lists for
+instanced items); the tests use a fake one. If it does not, the list is asked as before: nothing is less safe, one call is not saved.
+The number of Bungie calls is in the `Server-Timing` header of every item change.
+
+Tests: `tests/cloud/ownership_tests.mjs`, `trips_tests.mjs`. All checks before sending, the claim, the one send and the last
+check right before it are unchanged.
+
+### Measured locally
+
+`node tests/cloud/cpu_bench.mjs --against <main before> --n 300 --cold 40` on commit `aba78d5`, Ryzen 7 7800X3D, Windows. CPU of the
+event loop thread in ms, waiting not included.
+
+**What these figures show, and what not.** They compare two versions on one machine. A good part of what a trip or a call costs
+here is workerd's own HTTP and sockets on the same thread, and whether Cloudflare counts that is not known. So neither the
+milliseconds nor the percentages are a forecast for Cloudflare, and they say nothing about the acceptance gate. Certain is: one
+trip and, where the item read is proof, one call less.
+
+| Warm, n 300 each | Before: p50 / p90 / p95 / max | Now: p50 / p90 / p95 / max | p50 |
+|---|---|---|---|
+| Equip | 2.62 / 2.97 / 3.26 / 24.88 | 2.21 / 2.44 / 2.60 / 4.83 | **-16 %** |
+| Lock | 2.61 / 2.88 / 3.02 / 11.34 | 2.19 / 2.47 / 2.63 / 4.55 | **-16 %** |
+| Move to the vault | 2.62 / 2.90 / 3.06 / 29.27 | 2.19 / 2.41 / 2.53 / 6.41 | **-16 %** |
+| Postmaster pull | 2.59 / 2.84 / 2.99 / 5.05 | 2.18 / 2.46 / 2.61 / 6.61 | **-16 %** |
+| Vault to character | 2.61 / 2.94 / 3.14 / 6.97 | 2.39 / 2.68 / 2.90 / 6.52 | **-8 %** |
+| Refused after the item read | 2.17 / 2.46 / 2.57 / 4.54 | 1.75 / 1.98 / 2.30 / 15.88 | **-19 %** |
+| Profile read (a small profile) | 1.24 / 1.44 / 1.53 / 3.70 | 1.22 / 1.41 / 1.49 / 3.72 | the same |
+
+| New process, n 40 each | Before: p50 / p90 / p95 / max | Now: p50 / p90 / p95 / max | p50 |
+|---|---|---|---|
+| Equip, first request | 8.39 / 9.03 / 10.22 / 11.11 | 8.02 / 8.40 / 8.69 / 9.78 | -4 % |
+| Equip, second request | 3.42 / 3.89 / 4.19 / 4.53 | 3.00 / 3.29 / 3.38 / 3.60 | -12 % |
+| Move to the vault, first request | 8.52 / 8.83 / 8.91 / 10.19 | 8.03 / 8.31 / 8.40 / 9.45 | -6 % |
+| Move to the vault, second request | 3.49 / 3.68 / 3.75 / 4.24 | 3.01 / 3.28 / 3.39 / 3.47 | -14 % |
+
+- Session, item read, token renewal and sync state are unchanged (within 2 %). The same code measured twice differed by up to 0.07 ms
+  in the median in any warm run, and by about 0.1 ms on a new process.
+- The first request of a new process costs about 3.5 times a warm one. That is hardly touched by this change. Starting the process and
+  loading the code come before it and are not in it.
+- Single high values (up to 48 ms) appear in both versions and any route, and not in every run. Their cause is not known.
+
+### What the bench does
+
+`tests/cloud/cpu_bench.mjs` runs the bundled worker alone in a workerd process; the database and the fake Bungie are outside it.
+`cpu_clock.py` reads the CPU time of its event loop thread before and after each request. The versions take turns, and the new
+one runs twice, which shows the noise. Answers 40 ms later (`--wait 40`) make one equip last 332 instead of 4 ms and cost 0.75 ms
+more CPU (2.69 to 3.44), so waiting is not counted; the rest is probably the cost of being woken up. Not counted: garbage
+collection on other threads. The bench has no large profile, sign-in callback, sync push or passkey request: there is no valid CPU
+figure for those now.
+
+**The acceptance gate is unchanged and still open:** p99 below 8 ms per route, measured by Cloudflare.

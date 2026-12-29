@@ -13,7 +13,7 @@ export function startTiming(deps, env){
   // a clock that fails gives no number, never an error: every duration below is added only when it is one
   const now = () => { try { return deps.now(); } catch { return NaN; } };
   const since = a => { const d = now() - a; return Number.isFinite(d) ? d : 0; };
-  const t = { start: now(), d1n: 0, d1ms: 0, sqln: 0, sqlms: 0, calls: {}, cache: null, age: null, maxAge: null };
+  const t = { start: now(), d1n: 0, d1ms: 0, sqln: 0, sqlms: 0, calls: {}, cache: null, age: null, maxAge: null, item: false };
 
   // one round trip to D1: how long it took, and the SQL time where D1 reports it (run, all and batch)
   async function d1(fn){
@@ -51,6 +51,9 @@ export function startTiming(deps, env){
         // the player's own account reads only (a public definition has its own caching and would hide theirs), and
         // all three indicators from that one answer: a header it does not send is not carried over from an earlier one
         if (kind !== 'read' || !(init && init.headers && init.headers.Authorization)) return;
+        // of an item change the item read is what matters; the character list, when it is asked for as well, comes after it
+        if (t.item) return;
+        t.item = /\/Item\/\d+\//.test(String(url));
         const h = res.headers, word = String(h.get('CF-Cache-Status') || '').toUpperCase(), age = h.get('Age');
         const m = /(?:^|[,\s])max-age=(\d{1,7})/.exec(h.get('Cache-Control') || '');
         const next = { cache: CACHE.has(word) ? word : 'NONE', age: age && /^\d{1,7}$/.test(age) ? +age : null, maxAge: m ? +m[1] : null };

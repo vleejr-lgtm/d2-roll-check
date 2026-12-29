@@ -117,7 +117,8 @@ console.log('4. exact copy checks in a fresh read');
   ok((await T({ itemId: ITEM, itemReferenceHash: 111, transferToVault: true })).json.outcome === 'ok', 'character copy to the vault');
   const before = B.writes.length;
   for (const how of ['timeout', 'network', 'html', 'http500']){ B.queue('item', how); const r = await equip(a); if (r.json.error !== 'preflight_failed') ok(false, 'preflight ' + how, r.json); }
-  B.queue('profile', 'timeout'); ok((await equip(a)).json.error === 'preflight_failed' && B.writes.length === before, 'a failed preflight read sends nothing');
+  // a copy in the vault names no character, so the list decides, and a list that cannot be read stops the change
+  B.queue('profile', 'timeout'); ok((await a.post('/api/actions/setLockState', { owner: a.owner, opId: opId(), characterId: C, itemId: VAULT, state: true })).json.error === 'preflight_failed' && B.writes.length === before, 'a failed preflight read sends nothing');
 }
 
 console.log('5. every operation maps to its one endpoint -- Phase 1 only (05M)');
