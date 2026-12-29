@@ -83,7 +83,35 @@ waits for it to be able to say yes.
   unequip) is not covered: that is `docs/05m-phase3-design.md`. Perk and mod changes and Apply Loadouts are not covered either.
 - Stacks have no item check and are not affected. A move made on another device is not known here and goes to the server's check.
 - With the display model switched off (`invModel = '0'`) nothing is waited for: the server's check answers, as before.
-- A run over several items that a sleeping computer interrupts goes on with the next item when it wakes, as before.
 - Two reads can disagree: the page may get a new answer and the server then an old one. The server refuses, nothing is sent.
 - After several moves back and forth an old answer can show the right place by chance. The server's check has the same limit.
 - The times are a choice, not a measured limit. `settle.waited` and `settle.late` will show whether it fits.
+
+## 6. When the page does not know whether changes are on
+
+Allow In-Game Changes and the server's own switch belong to the app server. A page that comes back to the front (a phone
+unlocked, another tab, another app) reads its session again and does not know them until the next answer; the same after a
+failed read. Until Dec 28 2026 "not known" was treated as "off": a waiting move ended with "Live changes are turned off for
+this deployment", and one failed read left every change refused until the page was loaded again.
+
+| State | What happens |
+|---|---|
+| on | as before |
+| off, known | refused at once, with the true reason; a waiting change ends |
+| not known | **nothing is sent.** A waiting change pauses ("Checking your settings") and goes on when it is known. Any other change waits up to 20 seconds, then "Not sent" |
+
+- The end of a change is 90 seconds after the click by the clock. Pausing, sleeping or coming back never restarts it.
+- A run over several items (buttons on My Weapons and Armor, Pull all in the Postmaster) waits the same way, at most 20 seconds,
+  before it starts and before each item. If its time was up, also because the phone slept through it, it does not start or ends
+  there. A second click meanwhile starts nothing. A run also ends before its next item when the device slept for more than about
+  a minute and a half since it began.
+- A failed read is made again after 1, 3 and 8 seconds, then only when somebody needs the answer or the connection comes back,
+  and not within 15 seconds of the last try. A refused one (401, 403, 429) is not repeated.
+- Only the newest question counts: an older answer never puts back what the player's own switch, a newer read or another
+  account has decided.
+- Nothing changed on the server. It still checks the setting for every change itself, twice, and has the last word: a change
+  switched off in another tab is refused there also when this page has not read it yet.
+- Limit: if the page is closed while a change waits for the setting at the very last step (after its mark is saved), the item
+  is offered for Review although nothing was sent.
+
+Test: `tests/e2e_write_state.py` (Chromium and WebKit), `tests/cloud/cloudmode_tests.mjs` part 5b.

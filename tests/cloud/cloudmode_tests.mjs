@@ -21,7 +21,7 @@ function holdKey(owner, b){
   return b.itemReferenceHash != null ? owner + '|h:' + b.itemReferenceHash + ':' + b.characterId : '';
 }
 
-function sandbox(){
+function sandbox(page){   // page: what core.js had put on the page before
   const localStore = new Map(), sessionStore = new Map();
   const calls = { post: [], get: [] };
   const queued = { post: [], get: [] };   // [{status, data}] queues, strictly FIFO; once empty, repeats the last value actually returned
@@ -48,6 +48,7 @@ function sandbox(){
     net: undefined
   };
   context.window = context; context.globalThis = context; context.self = context;
+  Object.assign(context, page);
   vm.createContext(context);
   vm.runInContext(SRC, context, { filename: 'cloudmode.js' });
   return { context, api, calls, queued };
@@ -240,8 +241,52 @@ console.log('5. fail closed: an unreadable consent check, and an account switch,
   await context.D2RC_CLOUD.refreshChangesOn();
   ok(context.gameChangesOn() === true, 'confirmed on again');
   // chooseAccount() fails closed the instant it starts, before the async gap to refresh() even opens
-  context.D2RC_CLOUD.session.consentOn = false;   // the exact effect chooseAccount's own first line has
+  context.D2RC_CLOUD.session.consentOn = false;   // the same by hand (the real picker: part 5b)
   ok(context.gameChangesOn() === false, 'the moment an account switch begins, consent reads false again, before any new confirmation has had a chance to arrive');
+}
+console.log('5b. not known yet is not off: nothing is sent, the reason is true, and it is asked again within limits');
+{
+  const say = c => { try { c.gcAssert(); return ''; } catch (e){ return e.readonly ? e.message : 'not readonly'; } };
+  const { context, queued, calls } = sandbox(), M = context.D2RC_CLOUD, reads = () => calls.get.filter(x => x.path === '/api/settings/game-changes').length;
+  context.D2RC_TIMEOUT_SCALE = 1; context.timeoutMs = ms => ms / 100;   // the waits between tries, a hundred times shorter
+  queued.get.push({ status: 200, data: { owner: '100:100001', on: true, writesEnabled: true } });
+  await M.ready(); await M.refreshChangesOn();
+  ok(context.gameChangesOn() && !context.changesUnknown(), 'known and on');
+  let give; const real = M.api.get; M.api.get = path => { calls.get.push({ path }); return new Promise(r => { give = r; }); };
+  const back = M.refresh();   // the page came back to the front: the session is read again
+  await back; ok(context.changesUnknown() && !context.gameChangesOn(), 'read again: not known, and never on');
+  ok(/could not be checked just now. Nothing was sent/.test(say(context)) && !/turned off|are off/.test(say(context)), 'and it does not say that changes are off', say(context));
+  give({ status: 200, data: { owner: '100:100001', on: true, writesEnabled: false } }); await new Promise(r => setTimeout(r, 5));
+  ok(!context.changesUnknown() && /turned off for this deployment/.test(say(context)), 'known to be off for this version: says so', say(context));
+  // an old answer comes in after the player switched changes off
+  M.api.get = path => { calls.get.push({ path }); return new Promise(r => { give = r; }); };
+  M.refreshChangesOn(); const slow = give;
+  queued.post.push({ status: 200, data: { owner: '100:100001', on: false, writesEnabled: true } });
+  await context.setGameChanges('100:100001', false, 'user'); slow({ status: 200, data: { owner: '100:100001', on: true, writesEnabled: true } }); await new Promise(r => setTimeout(r, 5));
+  ok(!context.gameChangesOn() && /off for this account/.test(say(context)), 'an answer older than the player\'s own switch changes nothing', say(context));
+  // and one for a session that is gone
+  M.refreshChangesOn(); const gone = give; M.session = Object.assign({}, M.session, { owner: '200:200001', consentOn: undefined, writesEnabled: undefined }); gone({ status: 200, data: { owner: '100:100001', on: true, writesEnabled: true } }); await new Promise(r => setTimeout(r, 5));
+  ok(context.changesUnknown() && !context.gameChangesOn(), 'nor does one that was asked for another account');
+  M.session.owner = '100:100001';
+  for (const [what, answer, want] of [['fails every time', () => Promise.reject(new Error('offline')), 4], ['speaks of another account', () => Promise.resolve({ status: 200, data: { owner: '300:300001', on: true, writesEnabled: true } }), 4], ['is unreadable', () => Promise.resolve({ status: 200, data: { on: 'yes' } }), 4], ['is refused (401)', () => Promise.resolve({ status: 401, data: {} }), 1], ['is refused as too many (429)', () => Promise.resolve({ status: 429, data: {} }), 1]]){
+    M.api.get = path => { calls.get.push({ path }); return answer(); };
+    const n = reads(); await M.refreshChangesOn(); await new Promise(r => setTimeout(r, 400));
+    ok(reads() - n === want && context.changesUnknown() && !context.gameChangesOn(), 'a read that ' + what + ': asked ' + want + ' time' + (want > 1 ? 's' : '') + ', then it stops, not known and nothing sent', reads() - n);
+  }
+  M.api.get = path => { calls.get.push({ path }); return Promise.resolve({ status: 200, data: { owner: '100:100001', on: true, writesEnabled: true } }); };
+  let n = reads(); context.recheckChanges(); await new Promise(r => setTimeout(r, 20)); ok(reads() - n === 1 && context.gameChangesOn(), 'somebody waiting asks again', reads() - n);
+  n = reads(); for (let k = 0; k < 5; k++) context.recheckChanges(); ok(reads() === n, 'but not while it is known');
+  void real;
+}
+{
+  // the account picker is open, and then closed without a choice
+  let close; const { context, queued } = sandbox({ chooseAccount: () => new Promise((_, no) => { close = no; }) }), M = context.D2RC_CLOUD, on = { status: 200, data: { owner: '100:100001', on: true, writesEnabled: true } };
+  context.timeoutMs = ms => ms / 100; queued.get.push(on); await M.ready(); await M.refreshChangesOn();
+  let e = null; const p = context.chooseAccount([]).catch(x => { e = x; });
+  ok(context.changesUnknown() && !context.gameChangesOn(), 'while another account is picked nothing is known to be on');
+  close(new Error('closed')); await p; ok(!!e && context.gameChangesOn() && !context.changesUnknown(), 'picker closed: the account that stays keeps its answer', String(e));
+  const M2 = sandbox(); await M2.context.D2RC_CLOUD.ready(); M2.queued.get.push({ status: 401, data: { error: 'signin_required' } }); await M2.context.D2RC_CLOUD.refreshChangesOn();
+  ok(!M2.context.D2RC_CLOUD.session.signedIn && !M2.context.changesUnknown(), 'the server says signed out: the page is signed out, not checking for ever');
 }
 console.log('6. only the signed-in player\'s own reads reconcile transaction cards, and reconciling can never fail a read');
 {

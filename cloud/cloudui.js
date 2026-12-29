@@ -204,9 +204,11 @@
   // M.session.writesEnabled is server-confirmed true (cloudmode.js's refreshChangesOn, read fresh from
   // /api/settings/game-changes after every signed-in session apply); its checked state is M.session.consentOn,
   // never the local record. Before the first signed-in read, on any failure, or while writes are off for this
-  // deployment, writesEnabled is undefined/false and this falls back to the original, unconditional message --
+  // deployment, writesEnabled is false and this falls back to the original, unconditional message (undefined: not known yet) --
   // #clWrites keeps its id and exact text so existing checks of it still hold.
   const writesHtml = () => {
+    if (!M.session || (root.changesUnknown && root.changesUnknown()))   // the sign-in, or the setting, is not known yet
+      return '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Checking whether changes can be sent. Until that is known nothing is sent. Planning, tags and builds work as usual.</p>';
     if (!(M.session && M.session.writesEnabled))
       return '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Not available on this version of the app. Nothing here can move, equip, lock or change your gear. Planning, tags and builds work as usual.</p>';
     const on = M.session.consentOn === true;
