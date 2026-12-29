@@ -1055,7 +1055,7 @@ function render(){
       '</div>';
   }).join('') + (list.length > 600 ? '<div class="dim-lbl">Showing 600 of ' + list.length + '. Use the filters to narrow it down.</div>' : '') || '<div class="dim-lbl">Nothing to show.</div>';
   if (state.items.length && !list.length) emptyArmor();
-  wireTagBoxes($('grid'), render);
+  drawHolds(); wireTagBoxes($('grid'), render);
   $('grid').querySelectorAll('[data-pick]').forEach(cb => cb.onchange = () => { cb.checked ? state.picked.add(cb.dataset.pick) : state.picked.delete(cb.dataset.pick); cb.closest('.card').classList.toggle('picked', cb.checked); updateBulkBar(); });
   $('grid').querySelectorAll('[data-act]').forEach(b => b.onclick = () => runAction(b.dataset.act, b.dataset.id, b));
   $('grid').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy, 'Copied. Paste it into the DIM search bar.'));

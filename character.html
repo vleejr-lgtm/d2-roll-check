@@ -581,7 +581,7 @@ function pmHtml(c){
   const n = c.pm.length, lvl = typeof pmLevel === 'function' ? pmLevel(n) : (n >= 21 ? 'full' : n >= 15 ? 'almost' : '');
   const lbl = (lvl === 'full' ? 'FULL! ' : lvl === 'almost' ? 'ALMOST FULL! ' : '') + '(' + n + '/21)';
   return '<div class="cpm ' + lvl + '"><div class="cslot-lbl">Postmaster <span class="pmlvl">' + lbl + '</span>' + (n ? ' <button class="ghost cpm-all" id="cPmAll">Pull all</button>' : '') + '</div><div class="cpm-row">' +
-    c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.qty > 1 ? ' ×' + i.qty : '')) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : i.power ? '<span class="pw">' + i.power + '</span>' : '') + tierPips(i.gearTier) + tileMarks(false, i.id) + vtag(i) + '</button>').join('') +
+    c.pm.map(i => '<button class="ctile r' + i.rar + '"' + (i.id ? '' : holdHook(i)) + ' data-pm="' + esc(i.id || ('h' + i.hash)) + '" title="' + esc(i.name + (i.qty > 1 ? ' ×' + i.qty : '')) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : i.power ? '<span class="pw">' + i.power + '</span>' : '') + tierPips(i.gearTier) + tileMarks(false, i.id) + vtag(i) + '</button>').join('') +
     Array.from({ length: Math.max(0, 21 - n) }, () => '<span class="ctile empty none"></span>').join('') + '</div>' + pmEngramsHtml(c) + '</div>';
 }
 function barChar(){ const fs = state.full || []; return fs.find(x => x.id === view) || fs[0]; }
@@ -655,7 +655,7 @@ function render(){
   $('cView').querySelectorAll('[data-fill]').forEach(t => t.onclick = () => openPicker(+t.dataset.fill, t, c));
   $('cView').querySelectorAll('[data-pm]').forEach(t => t.onclick = () => openPm(t.dataset.pm, t, c));
   redrawBar(); wireAcctInv(); if ($('cRetry')) $('cRetry').onclick = () => scan({ force: true });
-  wireDragOne(c);
+  wireDragOne(c); drawHolds();
   if ($('cPmAll')) $('cPmAll').onclick = () => { const b = document.getElementById('btnPM'); if (b) b.click(); };
 }
 
@@ -712,7 +712,7 @@ function renderAll(){
   // postmaster row
   { const pc = cnt(chars.flatMap(c => c.pm)), po = isOpen('sec:Postmaster', pc);
     h += togHead('sec:Postmaster', 'dsec', 'Postmaster', pc, po);
-    if (po) h += chars.map(c => '<div class="dcell"><div class="dpm">' + (c.pm.length ? c.pm.map(i => '<button class="ctile r' + i.rar + '" data-pm="' + esc(keyOf(i)) + '" data-pc="' + esc(c.id) + '" title="' + esc(i.name) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : '') + tierPips(i.gearTier) + tileMarks(false, i.id) + vtag(i) + '</button>').join('') : '<span class="dim-lbl">Empty (0/21)</span>') + pmEngramsHtml(c) + '</div></div>').join('') + '<div></div>';
+    if (po) h += chars.map(c => '<div class="dcell"><div class="dpm">' + (c.pm.length ? c.pm.map(i => '<button class="ctile r' + i.rar + '"' + (i.id ? '' : holdHook(i)) + ' data-pm="' + esc(keyOf(i)) + '" data-pc="' + esc(c.id) + '" title="' + esc(i.name) + '">' + (i.icon ? '<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + (i.qty > 1 ? '<span class="pw">' + i.qty + '</span>' : '') + tierPips(i.gearTier) + tileMarks(false, i.id) + vtag(i) + '</button>').join('') : '<span class="dim-lbl">Empty (0/21)</span>') + pmEngramsHtml(c) + '</div></div>').join('') + '<div></div>';
   }
   for (const [sec, buckets] of ALL_SECS){
     const sc = cnt(buckets.flatMap(([, b]) => slotItems(b))), so = isOpen('sec:' + sec, sc);
@@ -747,7 +747,7 @@ function renderAll(){
     if (sig === seen){ applySearch(); return; }   // nothing opened or closed: only dim the tiles
     const el = $('dSearch'), at = el.selectionStart; redraw(); const n = $('dSearch'); if (n){ n.focus({ preventScroll: true }); try { n.setSelectionRange(at, at); } catch (e){ /* a search box has no range in some browsers */ } }
   };
-  applySearch(); wireDrag(root); fitHeads();
+  applySearch(); wireDrag(root); fitHeads(); drawHolds();
 }
 function searchWords(){ return (state.dq || '').trim().toLowerCase().split(/\s+/).filter(Boolean); }
 // the one test for "does this item match the search", on data, so collapsed sections can be counted without drawing their tiles
@@ -782,7 +782,7 @@ function applySearch(){
 function openVaultItem(i, anchor){
   const can = auth.valid() && state.acct && i.id;
   const acts = can ? state.full.map(o => '<button class="ghost" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') + (i.lockable === false ? '' : '<button class="ghost" data-lock="1">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>') : '';
-  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
+  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cheld"' + holdHook(i) + '></div><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the vault'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">Sign in to move it.</div>') + '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>';
   place($('cPop'), anchor);
   if (typeof rollHtmlFor === 'function') rollHtmlFor(i.id, i.hash).then(h => { const el = $('cRoll'); if (el){ el.innerHTML = h; { const sc = $('cPop').querySelector('.ip-scroll'); if (sc) sc.scrollTop = 0; $('cPop').scrollTop = 0; } place($('cPop'), anchor); } }).catch(e => { const el = $('cRoll'); if (el) el.innerHTML = (rollShown(i) ? verdLine(i) : '') + '<div class="dim-lbl">' + esc(e.message) + '</div>'; });
@@ -889,7 +889,7 @@ function wireDrag(root){
 /* ---- item card and vault picker ---- */
 let popAnchor = null;
 function place(el, anchor){
-  popAnchor = anchor;
+  popAnchor = anchor; drawHolds();   // the mark first: it is part of the size
   // 05J: the panel is measured where it will be shown (its width follows the viewport), then kept fully inside the window
   el.classList.remove('hidden');
   const r = anchor.getBoundingClientRect(), w = el.offsetWidth || 330, h = el.offsetHeight || 200;
@@ -922,7 +922,7 @@ function openItem(key, anchor, c){
     !i.equipped ? '<button class="ghost" data-a="vault">Vault</button>' : '',
     !i.equipped ? others.map(o => '<button class="ghost" data-a="move" data-to="' + esc(o.id) + '">To ' + esc(o.name) + '</button>').join('') : '',
     i.b !== B.emblem && i.lockable !== false ? '<button class="ghost" data-a="lock">' + (i.locked ? lockIcon(true) + ' Unlock' : lockIcon(false) + ' Lock') + '</button>' : ''].join('');
-  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cmeta">' + esc([i.type || (sc ? c.name + ' Subclass' : ''), sc ? '' : RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : sc ? 'Available on your ' + c.name : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
+  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + '</h4><div class="cheld"' + holdHook(i) + '></div><div class="cmeta">' + esc([i.type || (sc ? c.name + ' Subclass' : ''), sc ? '' : RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', i.equipped ? 'Equipped' : sc ? 'Available on your ' + c.name : 'In inventory'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (sc ? '<div class="dim-lbl" data-subnote>' + (i.equipped ? SUB_NOTE.on : SUB_NOTE.off) + '<a href="loadouts.html?v=__BUILD__#loadouts">Loadouts</a>.</div>'
       : acts ? '<div class="cacts">' + acts + '</div>' : '<div class="dim-lbl">' + (i.equipped ? 'Equipped. Equip something else to swap it out.' : 'Sign in to move or equip.') + '</div>');
   if (i.id && typeof rollHtmlFor === 'function' && i.b !== B.sub){
@@ -952,7 +952,7 @@ async function doAct(a, i, c, to, btn){
 function openPm(key, anchor, c){
   const i = c.pm.find(x => (x.id || ('h' + x.hash)) === key); if (!i) return;
   const can = auth.valid() && state.acct;
-  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + (i.qty > 1 ? ' ×' + i.qty : '') + '</h4><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the postmaster'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
+  $('cPop').innerHTML = CP_X + '<h4>' + esc(i.name) + (i.qty > 1 ? ' ×' + i.qty : '') + '</h4><div class="cheld"' + holdHook(i) + '></div><div class="cmeta">' + esc([i.type, RAR[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : '', 'In the postmaster'].filter(Boolean).join(' · ')) + '</div>' + verdOnce(i) +
     (can ? '<div class="cacts"><button class="primary" id="cPmPull">📬 Pull to ' + esc(c.name) + '</button><button class="ghost" id="cPmVault">Send to vault</button></div>' : '<div class="dim-lbl">Sign in to pull it.</div>') +
     (i.id && typeof rollHtmlFor === 'function' ? '<div class="croll" id="cRoll"><div class="dim-lbl">Reading roll…</div></div>' : '');
   place($('cPop'), anchor);
@@ -981,7 +981,7 @@ function openPicker(b, anchor, c){
   const pop = $('cPop');
   const draw = q => { const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean), l = list.filter(i => !w.length || w.every(x => (i.name + ' ' + i.type + ' ' + (RAR[i.rar] || '') + (i.gearTier ? ' t' + i.gearTier : '')).toLowerCase().includes(x)));
     $('cPickList').innerHTML = l.length ? l.slice(0, 80).map(i => '<button data-pick="' + esc(i.id) + '">' + (i.icon ? '<img decoding="async" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">' : '') + '<span>' + esc(i.name) + (verdictOf(i) && ls.get('charLabels') !== '0' ? ' <span class="vb ' + verdictOf(i).cls + '">' + esc(verdictOf(i).label) + '</span>' : '') + '<small>' + esc([i.type, i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ')) + '</small></span></button>').join('') : '<div class="dim-lbl">Nothing in your vault for this slot.</div>';
-    $('cPickList').querySelectorAll('[data-pick]').forEach(x => x.onclick = () => pick(x.dataset.pick, x)); };
+    drawHolds(); $('cPickList').querySelectorAll('[data-pick]').forEach(x => x.onclick = () => pick(x.dataset.pick, x)); };
   pop.innerHTML = '<h4>Bring from the vault</h4><div class="cmeta">' + list.length + ' item' + (list.length === 1 ? '' : 's') + ' fit this slot on your ' + esc(c.name) + '</div><input class="cpick-q" id="cPickQ" type="search" placeholder="Filter" autocomplete="off"><div class="cpick" id="cPickList"></div>';
   place(pop, anchor); draw(''); $('cPickQ').oninput = () => draw($('cPickQ').value); $('cPickQ').focus();
   async function pick(id, btn){

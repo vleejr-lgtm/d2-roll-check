@@ -773,20 +773,69 @@ function holdList(){
   const o = typeof auth === 'object' && auth.valid() ? acctOwnerNow() : ''; if (!o) return [];
   return writeHold.keys().filter(k => k.startsWith(o + '|')).map(k => [k, writeHold.get(k)]).filter(x => x[1] && x[1].st === 'unknown').sort((a, b) => a[1].at - b[1].at);
 }
-function holdWhat(r){
-  const b = r.b; let name = 'an item';
-  try { const d = state.defs && state.defs[r.h]; if (d && d.n) name = d.n; } catch {}
-  const qty = String(b.itemId) === '0' && b.stackSize ? b.stackSize + ' × ' : '';
-  let on = ''; try { const c = (state.chars || []).find(x => x.id === b.characterId); if (c) on = ' (' + c.name + ')'; } catch {}
-  const what = r.op === 'SetLockState' ? (b.state ? 'Lock ' : 'Unlock ') + name : r.op === 'EquipItem' ? 'Equip ' + name
-    : r.op === 'TransferItem' ? 'Move ' + qty + name + (b.transferToVault ? ' to the vault' : ' to a character')
-    : r.op === 'PullFromPostmaster' ? 'Pull ' + qty + name + ' from the Postmaster' : r.op === 'InsertSocketPlugFree' ? 'Change a perk or mod on ' + name : 'A change to ' + name;
-  return what + on;
+// The copy a hold is about, only from what this page knows. i: its record here (null: not shown), place: where the last read
+// showed it ('' when not known), tier: its gear tier, gone: this page has read the inventory and the copy is not in it.
+function holdItem(k, r){
+  const id = (k.split('|i:')[1]) || '', S = typeof state === 'object' && state ? state : {}, out = { id, i: null, name: '', place: '', tier: 0, gone: false };
+  try {
+    const g = S.gear && S.gear.get ? S.gear.get(id) : null, d = (S.defs && S.defs[r.h]) || null;
+    if (id) out.i = (typeof byId === 'function' ? byId(id) : null) || g || null;
+    out.name = (out.i && out.i.name) || (d && d.n) || ''; out.tier = (g && g.gearTier) || (out.i && out.i.gearTier) || 0;
+    if (out.i) out.place = String(out.i.loc || '').replace(' (equipped)', '');
+    else if (!id) out.place = ((S.chars || []).find(c => c.id === r.b.characterId) || {}).name || '';   // a stack is held on one character
+    else out.gone = !!(S.lastScan && S.gear && d && (d.it === 2 || d.it === 3));   // every page's list of owned copies has weapons and armor only
+  } catch { /* what is known so far */ }
+  return out;
+}
+function holdWhat(r, name){
+  const b = r.b, x = (String(b.itemId) === '0' && b.stackSize ? b.stackSize + ' × ' : '') + (name || 'an item');
+  let to = ''; try { to = ((state.chars || []).find(c => c.id === b.characterId) || {}).name || ''; } catch {}
+  return r.op === 'SetLockState' ? (b.state ? 'Lock ' : 'Unlock ') + x : r.op === 'EquipItem' ? 'Equip ' + x + (to ? ' on your ' + to : '')
+    : r.op === 'TransferItem' ? 'Move ' + x + (b.transferToVault ? (to ? ' from your ' + to : '') + ' to the vault' : ' to ' + (to ? 'your ' + to : 'a character'))
+    : r.op === 'PullFromPostmaster' ? 'Pull ' + x + ' from the Postmaster' + (to ? ' to your ' + to : '') : r.op === 'InsertSocketPlugFree' ? 'Change a perk or mod on ' + x : 'A change to ' + x;
+}
+// what tells this copy from an identical one, for the review dialog
+function holdFacts(h){
+  const i = h.i; if (!i) return h.gone ? 'Your last read does not show this copy any more, so this page cannot say where it is.' : h.id ? 'This page does not show where this copy is now.' : '';
+  const perks = Array.isArray(i.active) ? i.active.join(', ') : '', note = window.noteForShared ? noteForShared(i.id) : '';
+  let n = 0; try { for (const g of state.gear.values()) if (g.hash === i.hash) n++; } catch {}
+  return 'This copy, as last read: ' + [h.place, i.equipped ? 'equipped' : '', i.power ? 'Power ' + i.power : '', h.tier ? 'Tier ' + h.tier : '', i.arch || '', i.total ? 'total ' + i.total : '', i.locked === undefined ? '' : i.locked ? 'locked' : 'not locked'].filter(Boolean).join(' · ') + '.' +
+    (perks ? '\nPerks: ' + perks + '.' : '') + (note ? '\nYour note: ' + (note.length > 120 ? note.slice(0, 120) + '…' : note) : '') +
+    (n > 1 ? '\nYou have ' + n + ' of these. Only this one is blocked: it carries the red Blocked mark in your lists.' : '');
+}
+// Items that can be reviewed come first, and one the player just kept blocked goes last, so none can keep another out of reach
+const canReview = (k, r) => !!r.read || readHere.get(k) === r.at;
+const holdOrder = () => holdList().sort((a, b) => canReview(...b) - canReview(...a) || (keptAt.get(a[0]) || 0) - (keptAt.get(b[0]) || 0));
+/* The mark on a held copy, the same on Vault, My Weapons, Characters and Armor Triage: a red no entry sign and the word
+   Blocked (small tiles show the sign, the word is in their tooltip). It goes on and comes off in place, by exact copy, so no
+   list is drawn again for it. Pages call drawHolds() after they draw; without a hold nothing is looked for or added.
+   A stack has no id of its own: its tile names item and character (holdHook). */
+const HELD_TIP = 'Blocked: Bungie never confirmed a change to this copy';
+const HELD_MARK = '<span class="heldmark" role="img" aria-label="' + HELD_TIP + '" title="' + HELD_TIP + '"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="rgba(0,0,0,.8)"/><circle cx="8" cy="8" r="6.3" fill="currentColor"/><path d="M4.2 6.8h7.6v2.4H4.2z" fill="#fff"/></svg><b aria-hidden="true">Blocked</b></span>';
+const holdHook = i => ' data-hold="' + (i.id ? 'i:' + esc(i.id) : 'h:' + esc(i.hash) + ':' + esc(i.charId || '')) + '"';
+const heldOn = new Map();   // element -> its mark
+function markHolds(list){
+  if (!list.length && !heldOn.size) return;
+  const want = new Set();
+  for (const [k] of list){
+    const key = k.slice(k.indexOf('|') + 1), id = key.startsWith('i:') ? CSS.escape(key.slice(2)) : '';
+    document.querySelectorAll('[data-hold="' + CSS.escape(key) + '"]' + (id ? ['.ctile[data-item="', '.ctile[data-pm="', '.vit[data-roll="', '.wcard[data-open="', '.cpick [data-pick="'].map(q => ', ' + q + id + '"]').join('') : '')).forEach(el => want.add(el));
+  }
+  for (const [el, m] of heldOn) if (!want.has(el) || !m.isConnected){ m.remove(); heldOn.delete(el); el.classList.remove('held'); if (el.title.endsWith('\n' + HELD_TIP)) el.title = el.title.slice(0, -HELD_TIP.length - 1); }
+  for (const el of want) if (!heldOn.has(el)){
+    const t = document.createElement('template'); t.innerHTML = HELD_MARK; const m = t.content.firstChild;
+    const row = el.querySelector('.vtop, .ctitle .top'), small = el.matches('[data-pick]') && el.querySelector('small');
+    if (row) row.after(m); else if (small) small.before(m); else el.append(m);
+    if (el.matches('.ctile')) el.title += '\n' + HELD_TIP;   // its mark is too small to point at
+    if (el.matches('.cheld')){ const s = HELD_TIP + '. Use Review in the notice.'; m.lastChild.textContent = s; m.setAttribute('aria-label', s); m.removeAttribute('title'); }   // the item card has room for the sentence
+    el.classList.add('held'); heldOn.set(el, m);
+  }
 }
 // the one notice for blocked items, and the one way the player lifts a block
 function drawHolds(){
   if (typeof document === 'undefined' || !document.body) return;
-  const n = holdList().length; let el = document.getElementById('holdNotice');
+  const list = holdOrder(), n = list.length; let el = document.getElementById('holdNotice');
+  markHolds(list);
   if (!n){ if (el) el.hidden = true; return; }
   if (!el){
     el = document.createElement('div'); el.id = 'holdNotice'; el.setAttribute('role', 'status');
@@ -794,18 +843,20 @@ function drawHolds(){
     el.onclick = e => { if (e.target.closest('[data-holdreview]')) reviewHold(); };
   }
   const box = document.getElementById('noticeStack') || document.body; if (el.parentNode !== box) box.appendChild(el);
-  el.firstChild.textContent = n === 1 ? 'Bungie never confirmed 1 change. That item is blocked.' : 'Bungie never confirmed ' + n + ' changes. Those items are blocked.';
+  const h = holdItem(...list[0]);   // the one Review opens next
+  const text = 'Bungie never confirmed a change to ' + (h.name || 'an item') + (h.place ? ' (' + h.place + ')' : '') + (n > 1 ? ' and ' + (n - 1) + ' more. Those items are blocked.' : '. ' + (h.id ? 'That copy is blocked.' : 'That item is blocked.')) +
+    (h.gone ? (n > 1 ? ' The first one is not in your last read.' : ' It is not in your last read.') : '');
+  if (el.firstChild.textContent !== text) el.firstChild.textContent = text;   // read out again only when it says something new
   el.hidden = false;
 }
-// Items that can be reviewed come first, and one the player just kept blocked goes last, so none can keep another out of reach
 async function reviewHold(){
-  const can = (k, r) => !!r.read || readHere.get(k) === r.at;
-  const x = holdList().sort((a, b) => can(...b) - can(...a) || (keptAt.get(a[0]) || 0) - (keptAt.get(b[0]) || 0))[0]; if (!x) return drawHolds();
-  const [k, r] = x;
-  if (!can(k, r)){ setStatus('Refresh first, then review: your inventory has not been read since that change.', true); return; }
-  const when = r.at ? ', sent ' + new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const x = holdOrder()[0]; if (!x) return drawHolds();
+  const [k, r] = x, h = holdItem(k, r), facts = holdFacts(h);
+  if (!canReview(k, r)){ setStatus('Refresh first, then review: your inventory has not been read since that change.', true); return; }
+  const day = r.at && new Date(r.at).toDateString() !== new Date().toDateString() ? { month: 'short', day: 'numeric' } : {};
+  const when = r.at ? ', sent ' + new Date(r.at).toLocaleString([], Object.assign(day, { hour: 'numeric', minute: '2-digit' })) : '';
   const ok = await uiConfirm({ title: 'Allow another change?', ok: 'I checked, allow it', cancel: 'Keep it blocked', danger: true,
-    body: holdWhat(r) + when + '. Bungie never said whether it happened, and what the app reads can be behind. Check it in game first. If it did happen and you send it again, a stacked item can move twice. Allowing sends nothing by itself.' });
+    body: holdWhat(r, h.name) + when + '.\n' + (facts ? facts + '\n' : '') + '\nBungie never said whether it happened, and what the app reads can be behind. Check it in game first. If it did happen and you send it again, a stacked item can move twice. Allowing sends nothing by itself.' });
   if (!ok) keptAt.set(k, Math.max(Date.now(), ...keptAt.values()) + 1);
   // Under the item's lock, and only the change this dialog was about: another tab can have allowed it and sent the next one
   const lift = async () => {

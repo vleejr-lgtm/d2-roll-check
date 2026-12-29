@@ -48,6 +48,13 @@ time: nothing is Verified for up to an hour. Cards saved before this change are 
 - "Full" means the vault, inventories and equipped items are all in the answer.
 - Unchanged: Bungie's own clear yes or no to the change itself still ends its hold. A change is sent once and never resent
   after an unknown outcome. The storage key, the account binding and the server's item check are the same.
+- The notice names the item and where the last read shows it (several: the one Review opens next, and how many more). Review
+  names the same copy, what was asked, when, and what this page knows about it. A copy the read does not show is said to be
+  missing from it; no place is guessed and no id is shown.
+- The held copy carries one mark on Vault, My Weapons, Characters and Armor Triage: a red no entry sign with the word Blocked and
+  a solid red line (`core.js` `markHolds`). A change that only waits for Bungie keeps its dashed amber line. The mark goes by exact
+  copy, or item and character for a stack, and follows a hold set or lifted in any tab without the list being drawn again.
+  It is display only.
 
 ## Cards
 
@@ -116,5 +123,6 @@ that used to be verified by the item read now usually needs one or more full rea
 | What | Where |
 |---|---|
 | V1 to V8 of the proposal, and H1 to H8 for Review only holds | `tests/e2e_verify_evidence.py` |
+| Which copy is blocked: notice, Review and mark, among identical copies and across tabs | `tests/e2e_held_item.py` |
 | The evidence rule by itself, with tabs, sign out and time limits | `tests/inventory_model_tests.js` |
 | The same on the built cloud site with the app server | `tests/e2e_cloud_txn_reconcile.py`, `tests/repro/inventory_sync.py` |
