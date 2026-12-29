@@ -35,7 +35,9 @@ server will ask, and sends when the answer shows the new place.
 | No answer later, or Bungie is limiting requests | stops: "Not sent" |
 
 - It ends 90 seconds after the click by the clock, checked after every wait and read and again right before sending (also after
-  Make room). A sleeping computer or a slowed down tab never sends an old click.
+  Make room). A sleeping computer or a slowed down tab never sends an old click. Moves, equips and Postmaster pulls that did
+  not have to wait get the same look at the clock, also before another item is moved aside for them and after Bungie said it
+  was too busy.
 - The card reads **Waiting for Bungie** and has a Cancel button, in every tab and also over an open item panel. Nothing is saved as sent and nothing is held meanwhile.
 - The write lock of that copy is kept while waiting: a second click, or a click in another tab, is refused.
 - The account and the in-game changes setting are checked again after every wait. A closed tab ends it; nothing is sent.

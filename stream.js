@@ -716,7 +716,8 @@
     try { const x = await ent('DestinyInventoryItemDefinition', h); return ((x && x.inventory) || {}).bucketTypeHash || 0; } catch { return 0; }
   }
   // free one slot in that bucket: move the least valuable unlocked item there to the vault
-  async function makeRoom(ch, bucket, bind){
+  // still: is the click this is for still wanted and not an old one (core.js settleItem)? Asked right before anything moves
+  async function makeRoom(ch, bucket, bind, still){
     if (!bucket || NO_VAULT.has(bucket)) return { err: bucket === 375726501 ? 'your engrams are full (open some in game)' : 'that slot can\'t be emptied into the vault', readonly: true };
     const rank = x => { const d = state.defs && state.defs[x.hash]; return [(d && d.tier) || 0, x.power]; };
     const cands = ch.inv.filter(x => x.bucket === bucket && !x.locked && !invOpen(x.id))
@@ -726,8 +727,9 @@
     for (const c of cands){ const r = await itemRules(c.hash); if (r && !r.noMove && !r.noActions){ x = c; break; } }
     if (!x) return { err: 'nothing in that slot on your ' + ch.name + (cands.length ? ' can be moved to the vault, or checked' : ' is unlocked'), readonly: true };
     try {
+      if (still) still();
       mayChange(bind);
-      await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: x.hash, stackSize: x.qty, transferToVault: true, itemId: x.id, characterId: ch.id, membershipType: state.acct.membershipType }, { bind });
+      await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: x.hash, stackSize: x.qty, transferToVault: true, itemId: x.id, characterId: ch.id, membershipType: state.acct.membershipType }, { bind, still });
     } catch (e){ return { err: NO_ROOM.test(e.message || '') ? 'your vault is full too' : 'couldn\'t move ' + pmDef(x.hash).n + ' to the vault (' + e.message + ')', ambiguous: !!e.ambiguous, readonly: !!e.readonly, stale: !!e.stale, held: !!e.held }; }
     const at = ch.inv.findIndex(y => y === x), same = at >= 0 ? at : ch.inv.findIndex(y => y.id === x.id && y.hash === x.hash);
     if (same >= 0) ch.inv.splice(same, 1);
@@ -746,13 +748,13 @@
     return used >= cap;
   }
   // make room for one postmaster item on a character, before the pull (force = Bungie already said there's no room)
-  async function ensureRoom(cid, hash, instanced, force, bind){
+  async function ensureRoom(cid, hash, instanced, force, bind, still){
     bind = bind || actBind();
     if (!pm || ls.get('pmMakeRoom') === '0') return {};
     const ch = pm.chars.find(c => c.id === cid); if (!ch) return {};
     const bucket = await destBucket(hash);
     if (!force && !(instanced && await bucketFull(ch, bucket))) return {};
-    return makeRoom(ch, bucket, bind);
+    return makeRoom(ch, bucket, bind, still);
   }
   // after a pull the item takes a slot: keep the count right for the next item in Pull all
   function landed(cid, it, bucket){ const ch = pm && pm.chars.find(c => c.id === cid); if (!ch) return;
@@ -760,7 +762,7 @@
     if (bucket && !(it.id !== '0' && ch.inv.some(x => x.id === it.id))) ch.inv.push({ id: it.id, hash: it.hash, qty: it.qty, bucket, locked: false, power: 0 });
     pmButton(); if (!$('pmPanel').classList.contains('hidden')) pmRender(); }
   // the item cards on Weapons, Armor and Vault pull from the postmaster through this too
-  window.pmEnsureRoom = (cid, hash, instanced, force, bind) => ensureRoom(cid, hash, instanced, force, bind);
+  window.pmEnsureRoom = (cid, hash, instanced, force, bind, still) => ensureRoom(cid, hash, instanced, force, bind, still);
   // an accepted change: the Postmaster list and the shared gear record follow the view
   // Not while a Postmaster run or a move is going on: those keep the records themselves, and a redraw from the last
   // answer would make them count an item twice.

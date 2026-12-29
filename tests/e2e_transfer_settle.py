@@ -13,12 +13,14 @@ C1, C2, KIN, VAULT, ME = '100501', '100502', 1498876634, 138197802, '100:100001'
 ID = {str(1009010 + n): 700 + n for n in range(10)}
 LITE = {str(h): {"displayProperties": {"name": 'Weapon %d' % h, "icon": "/i.png"}, "itemType": 3, "itemTypeDisplayName": "Pulse Rifle", "inventory": {"tierType": 5, "bucketTypeHash": KIN}, "classType": 3} for h in ID.values()}
 DEFS = {'/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/%s/' % h: dict(d, hash=int(h)) for h, d in LITE.items()}
+OTHER = ('1009050', 750)   # carried by the second character: what Make room would move aside
+LITE['750'] = dict(LITE['700'], displayProperties={"name": 'Carried', "icon": "/i.png"}); DEFS['/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/750/'] = dict(LITE['750'], hash=750)
 DEFS['/Platform/Destiny2/Manifest/DestinyInventoryBucketDefinition/%d/' % KIN] = {"hash": KIN, "itemCount": 30, "category": 3}
 def profile():   # it never catches up: every copy is in the Vault, whatever was moved
     ch = {"classType": 1, "light": 2000, "raceHash": 1, "emblemPath": "/e.png"}
     return {"responseMintedTimestamp": "2026-12-28T10:00:00Z", "characters": {"data": {C1: dict(ch, characterId=C1, dateLastPlayed="2026-12-28T00:00:00Z"), C2: dict(ch, characterId=C2, dateLastPlayed="2026-12-01T00:00:00Z")}},
             "profileInventory": {"data": {"items": [{"itemHash": h, "itemInstanceId": i, "bucketHash": VAULT, "state": 0, "lockable": True} for i, h in ID.items()]}},
-            "characterInventories": {"data": {C1: {"items": []}, C2: {"items": []}}}, "characterEquipment": {"data": {C1: {"items": []}, C2: {"items": []}}}, "itemComponents": {"instances": {"data": {}}}}
+            "characterInventories": {"data": {C1: {"items": []}, C2: {"items": [{"itemHash": OTHER[1], "itemInstanceId": OTHER[0], "bucketHash": KIN, "state": 0, "lockable": True}]}}}, "characterEquipment": {"data": {C1: {"items": []}, C2: {"items": []}}}, "itemComponents": {"instances": {"data": {}}}}
 CARDS = "JSON.parse(localStorage.getItem('stream') || '[]').filter(e => e.kind === 'txn')"
 HOLDS = "Object.keys(localStorage).filter(k => k.startsWith('writeHold:')).length"
 async def until(p, expr, timeout=30):   # the site's policy stops wait_for_function
@@ -151,6 +153,15 @@ async def work(pw, engine, app, ask):
         await pg.evaluate(REAL + "window.pmEnsureRoom = async () => { %s; return {}; }; 0" % JUMP)
         ask('next item code:1623'); b = await pg.evaluate(out(i)); await pg.evaluate("window.pmEnsureRoom = window.__real; 0"); await pg.evaluate(NOW)   # missing once, so it waits first
         check('waited too long' in b and len(sent()) == 2, E + '5 or two hours pass while room is made, after the wait', (b, sent()))
+        # the same while Make room looks for something to move aside: nothing else may move for an old click. Then that it does move it otherwise
+        for jump in (JUMP, '0'):
+            i = await fresh(); await pg.evaluate("window.__rules = window.__rules || itemRules; itemRules = async h => { const r = await window.__rules(h); if (+h === %d){ %s; } return r; }; 0" % (OTHER[1], jump))
+            ask('next write code:1642'); b = await pg.evaluate(out(i, C2)); await pg.evaluate("itemRules = window.__rules; 0"); await pg.evaluate(NOW if jump != '0' else '0'); went = [w['id'] for w in ask('writes')[fresh.w:]]
+            if jump == '0': check(b == 'sent' and went == [OTHER[0], i], E + '5 no room: one item is moved aside, then the move is sent', (b, went)); await pg.evaluate("scan({ force: true, manual: true }).then(() => 0)")
+            else: check('waited too long' in b and went == [], E + '5 the computer sleeps while something to move aside is looked for: nothing moves at all', (b, went))
+        # and in the short wait after Bungie said it is too busy
+        i = await fresh(); ask('next write code:36/3'); await begin(pg, out(i)); await answered(1); await asyncio.sleep(0.5); await pg.evaluate(JUMP); b = await end(pg); await pg.evaluate(NOW)
+        check('too much time has passed' in b and not b.startswith('UNKNOWN') and sent() == [] and len(answers) == 1 and await pg.evaluate(HOLDS) == 0, E + '5 or after Bungie was too busy: not sent again', (b, sent(), answers))
         # the same while the mark is being saved in the database: for a change that waited, and for one that did not have to
         TAKE = "window.__take = window.__take || markTake; markTake = async (k, r) => { const had = await window.__take(k, r); %s; return had; }; 0" % JUMP
         i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS); await pg.evaluate(TAKE); ask('lag 0'); b = await end(pg); await pg.evaluate(NOW)
@@ -221,7 +232,7 @@ async def main():
                 line = srv.stdout.readline()
                 if not line.startswith('{'): check(False, 'the local worker did not start (npm ci in worker/app?)', line); return
                 info = json.loads(line)
-                ask('items ' + json.dumps({i: {'itemHash': h} for i, h in ID.items()})); ask('profile ' + json.dumps(profile())); ask('definitions ' + json.dumps(DEFS))
+                ask('items ' + json.dumps(dict({i: {'itemHash': h} for i, h in ID.items()}, **{OTHER[0]: {'itemHash': OTHER[1], 'characterId': C2}}))); ask('profile ' + json.dumps(profile())); ask('definitions ' + json.dumps(DEFS))
                 ask('manifest ' + json.dumps({"version": "v-test", "jsonWorldComponentContentPaths": {"en": {"DestinyInventoryItemLiteDefinition": "/common/lite.json"}}}))
                 await work(pw, engine, info['origin'], ask)
             finally:
