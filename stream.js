@@ -94,6 +94,7 @@
     // waiting for Bungie to show the item's last move (core.js settleItem): nothing has been sent yet
     if (e.status === 'pending' && e.stop && !held() && Date.now() - e.t < TXN_LATE) return ['Cancelling…', 'quiet', ''];
     if (e.status === 'pending' && e.wait && !held()) return Date.now() - e.t >= TXN_LATE ? ['Not sent', 'warn', 'The page was closed while this was waiting. Nothing was sent.']
+      : e.wait === 2 ? ['Checking your settings', 'quiet', 'The app is asking whether in-game changes are still on. The change goes on once that is known, or not at all.']
       : ['Waiting for Bungie', 'quiet', 'Bungie still shows where this item was before its last move. The change is sent as soon as it shows the new place, or not at all.'];
     // the page was closed while it was being sent: nobody will finish this card, and what happened is not known
     if (e.status === 'pending' && (held() || Date.now() - e.t >= TXN_LATE)) e = Object.assign({}, e, { status: 'unknown', bungieOp: 1 });
@@ -727,8 +728,7 @@
     for (const c of cands){ const r = await itemRules(c.hash); if (r && !r.noMove && !r.noActions){ x = c; break; } }
     if (!x) return { err: 'nothing in that slot on your ' + ch.name + (cands.length ? ' can be moved to the vault, or checked' : ' is unlocked'), readonly: true };
     try {
-      if (still) still();
-      mayChange(bind);
+      await mayChangeNow(bind, still);
       await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: x.hash, stackSize: x.qty, transferToVault: true, itemId: x.id, characterId: ch.id, membershipType: state.acct.membershipType }, { bind, still });
     } catch (e){ return { err: NO_ROOM.test(e.message || '') ? 'your vault is full too' : 'couldn\'t move ' + pmDef(x.hash).n + ' to the vault (' + e.message + ')', ambiguous: !!e.ambiguous, readonly: !!e.readonly, stale: !!e.stale, held: !!e.held }; }
     const at = ch.inv.findIndex(y => y === x), same = at >= 0 ? at : ch.inv.findIndex(y => y.id === x.id && y.hash === x.hash);
@@ -799,20 +799,21 @@
   async function pmPull(cid, pick, btn, toVault){
     if (pmBusy) return;
     if (!state.acct || !auth.valid()){ setStatus('Sign in with Bungie (top right) to pull from the postmaster.', true); return; }
-    const no = writeWhy(); if (no){ setStatus(no, true); return; }   // 05H readonly enforcement, and a browser that cannot send safely: said once
     const bind = actBind();   // the account that started the run
+    const no = await writeWhyNow(); if (no){ setStatus(no, true); return; }   // 05H readonly enforcement, and a browser that cannot send safely: said once
+    if (pmBusy || !actOk(bind)) return;   // another run or another account while the setting was read
     const ch = pm.chars.find(c => c.id === cid); if (!ch) return;
     const items = pick ? pick.map(f => f(ch)).filter(Boolean) : ch.items.slice();
     pmBusy = true; btn.disabled = true; btn.textContent = '…';
     let ok = 0, vaulted = 0; const fails = [], moved = [], skips = [];
     let still = null;   // for the item at hand: not an old one, a computer asleep in between (core.js freshClick)
-    const pull = it => { still(); mayChange(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: it.hash, stackSize: it.qty, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType }, { bind, still }); };
-    let stopped = false, unsure = false;   // unsure: a change was not confirmed, so the run ends there
+    const pull = async it => { await mayChangeNow(bind, still); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: it.hash, stackSize: it.qty, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType }, { bind, still }); };
+    const began = runBegins(); let stopped = false, unsure = false;   // unsure: a change was not confirmed, so the run ends there
     const noRoom = r => roomError('NoRoom: ' + r.err, r);
     for (const it of items){
       if (unsure) break;
       // the setting (or the account) can change during a long run: checked again before every item; nothing more is sent
-      if (!gameChangesOn() || !actOk(bind)){ stopped = true; break; }
+      stopped = await runMayGoOn(bind, began); if (stopped) break;
       still = freshClick(Date.now());
       try {
         // what Bungie does not allow is skipped before anything else is read, moved or sent
@@ -840,8 +841,8 @@
         if (toVault){
           await new Promise(res => setTimeout(res, 300));
           try {
-            mayChange(bind);
-            await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: it.hash, stackSize: it.qty, transferToVault: true, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType }, { bind });
+            await mayChangeNow(bind, still);
+            await bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: it.hash, stackSize: it.qty, transferToVault: true, itemId: it.id, characterId: cid, membershipType: state.acct.membershipType }, { bind, still });
             ch.inv = ch.inv.filter(x => !(x.id === it.id && x.hash === it.hash)); vaulted++;
             const gv = it.id !== '0' && state.gear && state.gear.get(it.id); if (gv){ gv.charId = null; gv.loc = 'Vault'; }
             const ov = it.id !== '0' && typeof byId === 'function' ? byId(it.id) : null; if (ov){ ov.charId = null; ov.postmaster = false; ov.loc = 'Vault'; if ('where' in ov) ov.where = 'vault'; }
@@ -861,7 +862,7 @@
     pmBusy = false; pmButton(); pmRender();
     // another account is loaded now: nothing about the first one's items is said under it
     if (!actOk(bind)){ setStatus('Stopped: the signed-in account changed. Nothing more was sent.', true); return; }
-    if (stopped) setStatus('Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent' + (ok ? ' (' + ok + ' done before that)' : '') + '.', true);
+    if (stopped) setStatus(RUN_ENDS[stopped].trim().replace(/\.$/, '') + (ok ? ' (' + ok + ' done before that)' : '') + '.', true);
     if (toVault && vaulted) toast('Sent ' + vaulted + ' item' + (vaulted > 1 ? 's' : '') + ' from the postmaster to the vault');
     else if (ok && !toVault) toast('Pulled ' + ok + ' item' + (ok > 1 ? 's' : '') + ' to your ' + ch.name + (moved.length ? ', moved ' + moved.length + ' to the vault to make room' : ''));
     if (fails.length) setStatus((unsure ? 'Stopped: Bungie did not confirm a change. Nothing more was sent. Check it before doing it again.\n' : '') + (moved.length ? 'Moved to the vault to make room: ' + moved.join(', ') + '\n' : '') + 'Some items stayed in the postmaster:\n' + fails.slice(0, 6).join('\n') + (fails.length > 6 ? '\n+' + (fails.length - 6) + ' more' : ''), true);
@@ -1394,7 +1395,7 @@
     const held = state.gear && state.gear.get(id), rule = held && ruleKnown(held.hash);
     if (held && held.postmaster && pullWhy(rule)) return '<div class="rp-move"><span class="pmwhy">' + esc(pullWhy(rule)) + '</span></div>';
     if (typeof auth === 'undefined' || !auth.valid() || !state.acct || !state.gear) return '';
-    if (!gameChangesOn()) return '';   // 05H readonly enforcement: no Move buttons while in-game changes are off
+    if (!gameChangesOn() && !changesUnknown()) return '';   // 05H readonly enforcement: no Move buttons while in-game changes are off
     const g = state.gear.get(id); if (!g) return '';
     const cls = state.defs && state.defs[g.hash] ? state.defs[g.hash].c : undefined;
     const chars = (state.chars || []).filter(c => g.postmaster || c.id !== g.charId).filter(c => g.kind !== 'armor' || cls === undefined || cls === null || cls > 2 || c.name === CLS[cls]);

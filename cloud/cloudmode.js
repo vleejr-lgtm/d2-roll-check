@@ -30,6 +30,7 @@
   const NO_WRITES = 'Perk, mod and loadout changes are not available on this version of the app yet. No changes were sent to Bungie.';
   const WRITES_OFF = 'Live changes are turned off for this deployment right now. No changes were sent to Bungie.';
   const CHANGES_OFF = 'In-game changes are off for this account. Nothing was sent.';
+  const CHANGES_CHECKING = 'Your in-game changes setting could not be checked just now. Nothing was sent. Repeat the change in a moment, or reload the page.';
   // Phase 1 (05M): the only operations this script will ever attempt server side, named exactly as core.js's
   // own literal Bungie paths so the existing call sites (transfer, equip, lock, postmaster pull) need no
   // change at all. Everything else -- perks, mods, loadouts -- still throws NO_WRITES below, unconditionally,
@@ -269,15 +270,20 @@
     const chosen = s && s.signedIn && s.membershipId && ms.find(x => String(x.membershipId) === String(s.membershipId));
     return chosen ? { acct: chosen, why: 'chosen' } : { ask: ms };
   };
+  let choosing = false;   // the player is picking another account: nothing is known to be on
   root.chooseAccount = async function(ms){
     // fail closed for the whole gap between picking a new account and refresh() re-confirming consent for
     // it: a write attempted mid-switch must never be judged by the OUTGOING account's cached answer.
-    if (M.session) M.session.consentOn = false;
-    const m = await orig.chooseAccount(ms);
-    const r = await api.post('/api/account/select', { membershipId: String(m.membershipId) });
-    if (r.status !== 200) throw new Error('That Destiny account could not be selected.');
-    await refresh();
-    return m;
+    choosing = true;
+    try {
+      const m = await orig.chooseAccount(ms);
+      const r = await api.post('/api/account/select', { membershipId: String(m.membershipId) });
+      if (r.status !== 200) throw new Error('That Destiny account could not be selected.');
+      if (M.session) M.session.consentOn = M.session.writesEnabled = undefined;   // the outgoing account's answer ends here, also if the next read fails
+      choosing = false;
+      await refresh();
+      return m;
+    } finally { choosing = false; }
   };
 
   /* ---------- sign-in, sign-out, no renewal, no live changes ---------- */
@@ -313,28 +319,48 @@
     const cur = M.session && M.session.signedIn ? M.session.owner : '';
     if (!cur) return false;
     if (owner && owner !== cur) return false;
+    if (choosing) return false;
     return M.session.consentOn === true && M.session.writesEnabled === true;
   };
   root.gameWritesEnabled = () => M.session && M.session.signedIn ? M.session.writesEnabled === true : false;
   root.gameWritesBlocked = NO_WRITES;   // informational only: no caller reads this today
+  // Off and not known yet are different facts. A page that comes back to the front reads its session again and does not know
+  // the setting until the next answer; so does one whose read failed. Nothing is sent then, but it is not "turned off" either:
+  // core.js changesKnown() waits for the answer, within its limits.
+  root.changesUnknown = () => !!(M.session && M.session.signedIn && (choosing || typeof M.session.consentOn !== 'boolean' || typeof M.session.writesEnabled !== 'boolean'));
   root.gcAssert = owner => {
     if (root.gameChangesOn(owner)) return;
-    const e = new Error(M.session && M.session.signedIn && M.session.writesEnabled !== true ? WRITES_OFF : CHANGES_OFF); e.readonly = true; throw e;
+    const s = M.session, mine = s && s.signedIn && (!owner || owner === s.owner);
+    const e = new Error(mine && root.changesUnknown() ? CHANGES_CHECKING : mine && s.writesEnabled === false ? WRITES_OFF : CHANGES_OFF); e.readonly = true; throw e;
   };
-  async function refreshChangesOn(){
-    if (!M.session || !M.session.signedIn){ return; }
+  // One read, and up to three more when it fails. Only the newest question counts (checkGen), and only for the session it was
+  // asked for: an older answer never puts back what a newer one, the player's own switch or an account change has decided.
+  const CHECK_AGAIN = [1000, 3000, 8000]; let checkGen = 0, checking = false, checkT = 0, checkEnd = 0;
+  async function refreshChangesOn(again){
+    const s = M.session, gen = ++checkGen, n = again === undefined ? 0 : again;
+    clearTimeout(checkT);
+    if (!s || !s.signedIn){ checking = false; return; }
+    checking = true; s.consentOn = s.writesEnabled = undefined;
+    let ok = false, status = 0;
     try {
-      const r = await api.get('/api/settings/game-changes');
+      const r = await api.get('/api/settings/game-changes', 8000);
+      if (gen !== checkGen || M.session !== s) return;
+      if (r.status === 401 && r.data && (r.data.error === 'signin_required' || r.data.error === 'reauth_required')){ checking = false; apply({ signedIn: false }); return; }   // signed out: as every other read says it
       // both read from the one response, both fail closed together on anything short of a clean 200: an
       // unreadable or malformed answer must never be read as "consent is fine, only writes are off" or the
       // reverse -- either real fact missing means neither is reported as on.
-      const ok = r.status === 200 && r.data && typeof r.data.on === 'boolean' && typeof r.data.writesEnabled === 'boolean';
-      M.session.consentOn = ok && r.data.on; M.session.writesEnabled = ok && r.data.writesEnabled;
+      status = r.status; ok = r.status === 200 && r.data && typeof r.data.on === 'boolean' && typeof r.data.writesEnabled === 'boolean' && (!r.data.owner || r.data.owner === s.owner);   // and it is this account's answer
+      if (ok){ s.consentOn = r.data.on; s.writesEnabled = r.data.writesEnabled; }
     }
-    catch { M.session.consentOn = false; M.session.writesEnabled = false; }
+    catch { if (gen !== checkGen || M.session !== s) return; }
+    // refused (signed out, another account) will not change by asking again, and too many requests get worse by it; anything else may
+    if (!ok && ![401, 403, 429].includes(status) && n < CHECK_AGAIN.length) checkT = setTimeout(() => { if (gen === checkGen && M.session === s) refreshChangesOn(n + 1).then(emit).catch(() => emit()); }, tms(CHECK_AGAIN[n]));
+    else { checking = false; checkEnd = Date.now(); }
     if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {}
   }
-  M.refreshChangesOn = refreshChangesOn;
+  M.refreshChangesOn = () => refreshChangesOn();
+  // somebody waits for the answer, or the connection is back: ask again when no question is open, 15 seconds after the last one ended
+  root.recheckChanges = () => { if (!choosing && root.changesUnknown() && !checking && Date.now() - checkEnd > tms(15000)) refreshChangesOn().then(emit).catch(() => emit()); };
   // 05M Phase 1 (owner approval, Dec 21 2026): returns the confirmed outcome (true/false) so a caller that owns
   // its own UI control, such as cloud/cloudui.js's settings toggle, can wait for it rather than guess from a
   // later, unrelated re-render; a caller that still fires-and-forgets (the original use) is unaffected.
@@ -346,8 +372,10 @@
     if (!M.session || !M.session.signedIn || M.session.owner !== owner) return Promise.resolve(false);
     const reread = () => refreshChangesOn().then(() => { emit(); return false; }).catch(() => { emit(); return false; });
     return api.post('/api/settings/game-changes', { owner, on: !!on }).then(r => {
+      if (!M.session || !M.session.signedIn || M.session.owner !== owner) return false;   // another account by now: this answer is not about it
       const ok = r.status === 200 && r.data && typeof r.data.on === 'boolean' && typeof r.data.writesEnabled === 'boolean';
       if (!ok) return reread();
+      checkGen++; clearTimeout(checkT); checking = false;   // newer than any read still on its way
       M.session.consentOn = r.data.on; M.session.writesEnabled = r.data.writesEnabled;
       if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {}
       emit();
@@ -462,7 +490,7 @@
     if (M.session && M.session.signedIn) refresh().then(() => schedule(200)).catch(() => {});
     else if (M.sessionErr) M.ready().then(() => schedule(200)).catch(() => {});
   });
-  root.addEventListener('online', () => { schedule(500); if (M.sessionErr && !M.session) M.ready().then(() => schedule(200)).catch(() => {}); });
+  root.addEventListener('online', () => { schedule(500); root.recheckChanges(); if (M.sessionErr && !M.session) M.ready().then(() => schedule(200)).catch(() => {}); });
   root.addEventListener('d2rc:loadouts', e => { if (!e.detail || e.detail.why !== 'sync') schedule(); });
   // tags, notes and preferences are written by the pages: look after the player does something
   const looked = () => { const now = watched(); if (now !== snapshot){ snapshot = now; schedule(); } };

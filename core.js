@@ -870,7 +870,7 @@ const OLD_BROWSER = 'This browser cannot change items safely. Nothing was sent. 
 const writeLocks = () => typeof navigator === 'object' && navigator.locks && typeof navigator.locks.request === 'function' ? navigator.locks : null;
 function assertLocks(){ if (!writeLocks()) throw Object.assign(new Error(OLD_BROWSER), { readonly: true }); }
 // why this page can send no change now, for a button or a run to say once before it starts; '' when it can
-const writeWhy = () => !gameChangesOn() ? GC_OFF : !writeLocks() ? OLD_BROWSER : '';
+const writeWhy = () => changesUnknown() ? CHANGES_CHECKING : !gameChangesOn() ? GC_OFF : !writeLocks() ? OLD_BROWSER : '';
 async function bungieAction(path, body, opts){
   if (!auth.valid()) throw new Error('Sign in with Bungie first (top right).');
   assertLocks();   // before anything is remembered or sent, in-game slot writes included
@@ -933,6 +933,8 @@ async function writeAttempts(path, body, opts, bind, again){
   const began = latSafe(() => latStamp().w);
   for (let n = 0; ; n++){
     try {
+      // a page that came back just now does not know the setting yet: wait for it, then look at the clock again
+      if (changesUnknown()){ await changesKnown(bind, opts && opts.still); if (opts && opts.still) opts.still(); }
       actLive(bind);   // before every attempt: a retry is never sent for another account (or after a sign out)
       const sent = bungie(path, body, false, opts);
       latSafe(() => latWatch(path, body, sent));
@@ -1143,6 +1145,59 @@ function roomError(msg, r){ return Object.assign(new Error(msg), { ambiguous: !!
 // after any wait: still the account that asked for this, and in-game changes still on. Before every write, and before the
 // first step of a move, so a browser that cannot send safely stops before Make room too.
 function mayChange(bind){ actLive(bind); gcAssert(); assertLocks(); }
+/* On the cloud site the in-game changes setting is the server's, and the page does not know it for a moment after it comes
+   back to the front, or for longer when the read fails (cloudmode.js). Not known is never "on": nothing is sent. It is not
+   "off" either, so a change waits for the answer here instead of failing. changesUnknown and recheckChanges are replaced by
+   cloudmode.js; everywhere else the setting is always known. */
+function changesUnknown(){ return false; }
+function recheckChanges(){}
+const CHANGES_CHECKING = 'Your in-game changes setting could not be checked just now. Nothing was sent. Repeat the change in a moment, or reload the page.';
+// still: the check of the change that waits (Cancel, its own end by the clock). ms: at most, also by the clock; 0 = only still ends it
+async function changesKnown(bind, still, ms = 20000){
+  const t0 = Date.now();
+  while (changesUnknown()){
+    recheckChanges(); await sleep(100);
+    if (bind) actLive(bind); if (still) still();
+    const t = Date.now() - t0; if (ms && (t > ms || t < -1000)) throw Object.assign(new Error(CHANGES_CHECKING), { readonly: true });
+  }
+}
+// at the start of a change to one item: a second click on it is refused while the first one waits for the answer
+async function askFirst(i, charId, bind){
+  if (!changesUnknown()) return;
+  assertFree(i, charId);
+  const key = holdKey(bind.owner, { itemId: i.id, itemReferenceHash: i.hash, characterId: charId });
+  settling.add(key);
+  try { await changesKnown(bind); } finally { settling.delete(key); }
+}
+// mayChange for a change that may have to wait for that answer first
+async function mayChangeNow(bind, still){ if (changesUnknown()) await changesKnown(bind, still); if (still) still(); mayChange(bind); }
+// the reason a button or run cannot start, once it is known
+let startAsking = false;
+async function writeWhyNow(){
+  if (!changesUnknown()) return writeWhy();
+  if (startAsking) return 'The app is still checking your in-game changes setting for the last click. Nothing more was started.';
+  const says = 'Checking your in-game changes setting...', box = document.getElementById('status');
+  startAsking = true;
+  try { setStatus(says); await changesKnown(); if (box && box.textContent.includes(says)) setStatus(''); return writeWhy(); }
+  catch { return changesUnknown() ? CHANGES_CHECKING : SETTLE_OVER; }   // its time was up, also when the computer slept through it: an old click starts nothing
+  finally { startAsking = false; }
+}
+// A device that slept leaves a hole in this beat (longer than the once a minute a browser grants a hidden tab)
+let awakeAt = Date.now(), sleptAt = 0;
+function noteAwake(){ const n = Date.now(), gap = n - awakeAt; if (gap > 100000 || gap < -1000) sleptAt = n; awakeAt = n; }
+setInterval(noteAwake, 2000);
+// a run starts now: a hole before it (a confirmation left open stops the beat too) is none of its own
+function runBegins(){ noteAwake(); return Date.now(); }
+// inside a run over several items, before each one: '' to go on, else why the run ends there. began: when the run started
+async function runMayGoOn(bind, began){
+  noteAwake(); if (sleptAt > began) return 'slept';
+  if (changesUnknown()) try { await changesKnown(bind); } catch (e){ return e.stale ? 'off' : 'check'; }
+  noteAwake(); if (sleptAt > began) return 'slept';
+  return gameChangesOn() && actOk(bind) ? '' : 'off';
+}
+const RUN_ENDS = { off: 'Stopped: in-game changes are off or the signed-in account changed. Nothing more was sent. ', check: 'Stopped: your in-game changes setting could not be checked in time. Nothing more was sent. ',
+  slept: 'Stopped: too much time had passed, as when a device sleeps. Nothing more was sent. Start it again if you still want it. ' };
+const tagLockWhy = no => no === GC_OFF ? ' (not locked: in-game changes are off)' : no === OLD_BROWSER ? ' (not locked: this browser cannot change items safely)' : ' (not locked: your in-game changes setting is not known yet)';
 // The newest Bungie mint time this page has read for each Destiny membership (Bungie's own clock, never this
 // browser's): a later answer that is not newer than what was already seen is a replayed copy, not evidence.
 const mintSeen = {};
@@ -1160,14 +1215,14 @@ function txnExpect(op, body, hash, proof){
 }
 function txnFail(e){ return Object.assign({ status: txnOutcome(e), note: e.message }, e.expect || {}); }
 async function setLock(i, v){
-  gcAssert();
+  const t0 = Date.now(), bind = actBind();   // the account that started this: confirmWrite must never update or resurrect a card under a different one
+  if (changesUnknown()) await askFirst(i, i.charId, bind); gcAssert();
   if (i.lockable === false) throw refused('This item cannot be locked.');
-  const bind = actBind();   // the account that started this: confirmWrite must never update or resurrect a card under a different one
   await assertActions(i);
-  mayChange(bind);
+  await mayChangeNow(bind);
   const txnId = typeof txnCard === 'function' ? txnCard(null, { op: v ? 'lock' : 'unlock', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: i.loc }) : null;
   try {
-    await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }, { bind });
+    await bungieAction('/Destiny2/Actions/Items/SetLockState/', { state: v, itemId: i.id, characterId: i.charId || selChar(), membershipType: state.acct.membershipType }, { bind, still: freshClick(t0) });
     i.locked = v; markInventoryChanged();
     confirmWrite(txnId, 'SetLockState', { itemId: i.id, characterId: i.charId || selChar(), state: v }, i.hash, bind);
   } catch (e){ if (txnId) txnCard(txnId, txnFail(e)); throw e; }
@@ -1423,39 +1478,50 @@ const SETTLE_ELSEWHERE = 'Bungie shows this item somewhere else: it was moved in
 const freshClick = t0 => () => { const t = Date.now() - t0; if (t > SETTLE_END.ms || t < -1000) throw Object.assign(new Error(SETTLE_OVER), { readonly: true }); };
 /* from: where the change needs the copy to be now ('v' or a character id). Answers a check to make again right before
    anything is sent for this change, also before another item is moved aside for it (Make room). */
-async function settleItem(i, from, bind, txnId, busy){
+async function settleItem(i, from, bind, txnId, busy, t0){   // t0: when the player asked for it; the end counts from there
   const id = String(i.id || ''), was = window.D2RC_CLOUD ? invSafe(() => InvModel.moved(id)) : null;
   const locks = writeLocks();   // without them nothing is sent anyway (assertLocks)
-  if (!was || was.to !== from || !locks) return freshClick(Date.now());
+  if (!was || was.to !== from || !locks) return freshClick(t0);
   // a run over many items that has just waited in vain does not wait again for each of the others
-  if (typeof state === 'object' && state.busy && Date.now() - settleGaveUp < SETTLE_MS) return freshClick(Date.now());
+  if (typeof state === 'object' && state.busy && Date.now() - settleGaveUp < SETTLE_MS) return freshClick(t0);
   assertFree(i, from);   // blocked, or already waiting or being sent
   const key = holdKey(bind.owner, { itemId: id });
   settling.add(key);
   // the lock of the write itself, so another tab cannot send a change to this copy while this one waits
-  try { return await locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return settleWait(i, id, from, was, bind, txnId, busy); }); }
+  try { return await locks.request('d2rc-write:' + key, { ifAvailable: true }, lock => { if (!lock) throw heldError({ st: 'pending' }); return settleWait(i, id, from, was, bind, txnId, busy, t0); }); }
   finally { settling.delete(key); }
 }
-async function settleWait(i, id, from, was, bind, txnId, busy){
-  const stop = (msg, more) => Object.assign(new Error(msg), { readonly: true }, more), t0 = Date.now();
-  // still wanted, still in time, still this account with changes on
+async function settleWait(i, id, from, was, bind, txnId, busy, t0){
+  const stop = (msg, more) => Object.assign(new Error(msg), { readonly: true }, more);
+  // still wanted, still in time, still this account, and changes not known to be off (not known at all: known())
   const still = () => {
     if (typeof txnCancelled === 'function' && txnCancelled(txnId)) throw stop('Cancelled. Nothing was sent.', { cancelled: true });
     const t = Date.now() - t0; if (t > SETTLE_END.ms || t < -1000){ settleGaveUp = Date.now(); throw stop(SETTLE_OVER); }
-    mayChange(bind);
+    if (changesUnknown()){ actLive(bind); assertLocks(); } else mayChange(bind);
+  };
+  // on it goes: the card no longer says that it waits, and no longer offers Cancel
+  let waited = false; const on_ = () => { if (waited) txnCard(txnId, { wait: 0 }); return still; };
+  // the setting is being read again: this change pauses, its end stays where it was
+  const known = async inPause => {   // inPause: the page already counts this change as waiting (busy)
+    if (!changesUnknown()) return;
+    if (txnId){ txnCard(txnId, { wait: 2 }); waited = true; }
+    if (busy && !inPause) invSafe(() => InvModel.busy(-1));
+    try { await changesKnown(bind, still, 0); } finally { if (busy && !inPause) invSafe(() => InvModel.busy(1)); }
+    if (txnId) txnCard(txnId, { wait: 1 });
+    still();
   };
   const path = '/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/Item/' + id + '/?components=307';
   let gone = false;
   for (const s of SETTLE_S){
     if (s){
-      if (txnId) txnCard(txnId, { wait: 1 });
+      if (txnId){ txnCard(txnId, { wait: 1 }); waited = true; }
       // while waiting the page may read and draw as usual: nothing of this change is under way
       if (busy) invSafe(() => InvModel.busy(-1));
-      try { const end = Date.now() + s * 1000; do { await sleep(250); still(); } while (Date.now() < end); } finally { if (busy) invSafe(() => InvModel.busy(1)); }
+      try { const end = Date.now() + s * 1000; do { await sleep(250); still(); await known(true); } while (Date.now() < end); } finally { if (busy) invSafe(() => InvModel.busy(1)); }
     }
-    still();
+    await known(); still();
     const now = Date.now(); while (settleAt.length && now - settleAt[0] >= SETTLE_MS) settleAt.shift();
-    if (settleAt.length >= SETTLE_READS){ if (!s) return still; throw stop(SETTLE_LATE); }
+    if (settleAt.length >= SETTLE_READS){ if (!s) return on_(); throw stop(SETTLE_LATE); }
     settleAt.push(now);
     let on = null; gone = false;
     try {
@@ -1464,15 +1530,15 @@ async function settleWait(i, id, from, was, bind, txnId, busy){
     } catch (e){
       still();
       if (e.code === 1623) gone = true;   // it can be missing for a moment after a move
-      else if (!s) return still;          // nothing known: straight to the server's own check, as for any other change
+      else if (!s) return on_();          // nothing known: straight to the server's own check, as for any other change
       else throw stop('Bungie could not be asked about this item. Nothing was sent. Wait a moment, then repeat the change.');
     }
     still();
     if (on === from){
-      if (!s){ latCount('settle.current', t0); return still; }
-      if (txnId) txnCard(txnId, { wait: 0 });
+      await known();
+      if (!s){ latCount('settle.current', t0); return on_(); }
       latCount('settle.waited', t0); latAdd('settle.waited', Date.now() - t0, t0);   // how long Bungie's item read really stays behind
-      return still;
+      return on_();
     }
     if (on !== null && !was.was.includes(on)){ latCount('settle.elsewhere', t0); throw stop(SETTLE_ELSEWHERE); }
   }
@@ -1485,15 +1551,15 @@ async function settleWait(i, id, from, was, bind, txnId, busy){
 // instead of duplicating the same card lifecycle four times. Caller keeps its own local state update
 // (i.equipped = true, toast, etc.) exactly as before -- this only wraps the one Bungie call and the card.
 async function equipItem(i, charId, asked){
-  gcAssert();
+  const t0 = Date.now(), bind = asked || actBind();
+  if (changesUnknown()) await askFirst(i, charId, bind); gcAssert();
   // canEquip and its reason are about where the copy was read (i.equipAt): after a move they say nothing
   const cannot = i.equipAt === charId ? equipWhy(i) : ''; if (cannot) throw refused(cannot);
-  const bind = asked || actBind();
   await assertActions(i);
-  mayChange(bind);
+  await mayChangeNow(bind);
   const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'equip', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: charName(charId) }) : null;
   try {
-    const still = asked ? null : await settleItem(i, String(charId), bind, txnId);   // asked: a step of a larger run
+    const still = asked ? freshClick(t0) : await settleItem(i, String(charId), bind, txnId, false, t0);   // asked: a step of a larger run
     await bungieAction('/Destiny2/Actions/Items/EquipItem/', { itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind, still });
     markInventoryChanged();
     confirmWrite(txnId, 'EquipItem', { itemId: i.id, characterId: charId }, i.hash, bind);
@@ -1503,16 +1569,17 @@ async function equipItem(i, charId, asked){
 // the list of steps already done.
 async function transfer(i, toVault, charId, move){
   assertTransferable(i);
-  gcAssert();   // before Make room too: nothing moves while in-game changes are off
+  const t0 = Date.now(), bind = (move && move.bind) || actBind();
+  if (changesUnknown()) await askFirst(i, charId, bind); gcAssert();   // before Make room too: nothing moves while in-game changes are off
   assertFree(i, charId);   // nor when this item is blocked or already being sent
-  const bind = (move && move.bind) || actBind(), done = (move && move.done) || [];
+  const done = (move && move.done) || [];
   await assertCanMove(i);   // before Make room: nothing else moves for an item that cannot
-  mayChange(bind);
+  await mayChangeNow(bind);
   const txnId = !move && typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: toVault ? 'Vault' : charName(charId) }) : null;
-  let still = (move && move.still) || freshClick(Date.now()); if (move) move.still = null;   // the wait was the first step's
-  const go = () => { still(); mayChange(bind); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind, still }); };
+  let still = (move && move.still) || freshClick(t0); if (move) move.still = null;   // the wait was the first step's
+  const go = async () => { await mayChangeNow(bind, still); return bungieAction('/Destiny2/Actions/Items/TransferItem/', { itemReferenceHash: i.hash, stackSize: 1, transferToVault: toVault, itemId: i.id, characterId: charId, membershipType: state.acct.membershipType }, { bind, still }); };
   try {
-    if (!move) still = await settleItem(i, toVault ? String(charId) : 'v', bind, txnId);   // before Make room: nothing else moves for a change that cannot be sent
+    if (!move) still = await settleItem(i, toVault ? String(charId) : 'v', bind, txnId, false, t0);   // before Make room: nothing else moves for a change that cannot be sent
     if (toVault){ await go(); if (typeof pmLeft === 'function') pmLeft(charId, i.id); markInventoryChanged(); confirmWrite(txnId, 'TransferItem', { itemId: i.id, characterId: charId, transferToVault: true }, i.hash, bind); return; }
     // to a character: when that slot is full, stream.js first moves the lowest rarity, lowest power unlocked item there to the vault
     const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(charId, i.hash, true, force, bind, still);
@@ -1526,15 +1593,15 @@ async function transfer(i, toVault, charId, move){
   } catch (e){ if (!move) partly(e, done); if (txnId) txnCard(txnId, txnFail(e)); throw e; }
 }
 async function pullFromPostmaster(i, move){
-  gcAssert();
+  const t0 = Date.now(), bind = (move && move.bind) || actBind(), done = (move && move.done) || [];
+  if (changesUnknown()) await askFirst(i, i.charId, bind); gcAssert();
   assertFree(i, i.charId);
-  const bind = (move && move.bind) || actBind(), done = (move && move.done) || [];
   await assertCanPull(i);
-  mayChange(bind);
+  await mayChangeNow(bind);
   const txnId = !move && typeof txnCard === 'function' ? txnCard(null, { op: 'pull', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: 'Postmaster', to: charName(i.charId) }) : null;
   // stream.js (Postmaster panel) frees a slot first by moving an unlocked item to the vault when the slot is full
-  const still = freshClick(Date.now());
-  const go = () => { still(); mayChange(bind); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind }); };
+  const still = freshClick(t0);
+  const go = async () => { await mayChangeNow(bind, still); return bungieAction('/Destiny2/Actions/Items/PullFromPostmaster/', { itemReferenceHash: i.hash, stackSize: i.qty || 1, itemId: i.id, characterId: i.charId, membershipType: state.acct.membershipType }, { bind, still }); };
   const room = async force => { if (typeof pmEnsureRoom !== 'function') return {}; const r = await pmEnsureRoom(i.charId, i.hash, !!i.id && i.id !== '0', force, bind, still);
     if (r.err) throw roomError(i.name + ' stayed in the postmaster: ' + r.err + '.', r); if (r.moved){ done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); } return r; };
   try {
@@ -1557,26 +1624,27 @@ async function pullTo(i, target, asked){
 }
 async function pullSteps(i, target, asked){
   assertTransferable(i);
-  gcAssert();
+  const t0 = Date.now(), bind = asked || actBind();   // up to three moves: each one only for the account that started them
+  if (changesUnknown()) await askFirst(i, i.charId || target, bind); gcAssert();
   assertFree(i, i.charId || target);
-  const bind = asked || actBind();   // up to three moves: each one only for the account that started them
   const toVault = !target, moves = toVault ? !!i.charId : i.charId !== target;
   if (i.postmaster) await assertCanPull(i);
   if (moves) await assertCanMove(i);
   if (moves && i.equipped) throw Object.assign(new Error(i.name + ' is equipped. Unequip it in game first.'), { readonly: true });
-  mayChange(bind);
+  await mayChangeNow(bind);
   const dest = toVault ? 'Vault' : charName(target);
   // one shared card across every leg of this one logical move, even when it takes two TransferItem calls
   const txnId = typeof txnCard === 'function' ? txnCard(null, { op: 'transfer', itemId: i.id, hash: i.hash, name: i.name, icon: (typeof ornamentIcon === 'function' ? ornamentIcon(i) : i.icon), from: i.loc, to: dest }) : null;
   const move = { bind, done: [] };
   try {
-    if (!i.postmaster && moves) move.still = await settleItem(i, i.charId ? String(i.charId) : 'v', bind, txnId, true);   // the first step only
+    if (!i.postmaster && moves) move.still = await settleItem(i, i.charId ? String(i.charId) : 'v', bind, txnId, true, t0);   // the first step only
     // Between two characters the target's slot is freed first and Bungie's answer is waited for. A refusal or an
     // unknown outcome stops here: the requested item has not moved, and nothing else is sent. (Never alongside the
     // first leg: an unknown outcome there was lost, and a bulk run went on.)
     if (!toVault && i.charId && i.charId !== target && typeof pmEnsureRoom === 'function'){
-      mayChange(bind);
-      const r = await pmEnsureRoom(target, i.hash, true, false, bind, move.still || freshClick(Date.now()));
+      move.still = move.still || freshClick(t0);
+      await mayChangeNow(bind, move.still);
+      const r = await pmEnsureRoom(target, i.hash, true, false, bind, move.still);
       if (r.err) throw roomError('No room for ' + i.name + ': ' + r.err + '.', r);
       if (r.moved){ move.done.push('moved ' + r.moved + ' to the vault to make room'); toast('Moved ' + r.moved + ' to the vault to make room'); await sleep(300); }
     }
