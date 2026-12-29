@@ -63,7 +63,7 @@ async def work(pw, engine, app, ask):
         u = rt.request.url
         if u.startswith(app): return await rt.continue_()
         if u.endswith('/common/lite.json'): return await rt.fulfill(body=json.dumps(LITE), headers=hdr)
-        if 'www.bungie.net/' in u: return await rt.fulfill(body='{}' if '/common/' in u else json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
+        if u.startswith('https://www.bungie.net/'): return await rt.fulfill(body='{}' if '/common/' in u else json.dumps({"ErrorCode": 1, "Response": {}}), headers=hdr)
         await rt.fulfill(status=404, body='', headers=hdr)
     await ctx.route('**/*', outside)
     async def sign_in(bnet):
