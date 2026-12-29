@@ -182,9 +182,9 @@ stack) is decided by the list as before, and a list that cannot be read stops th
 stops it at once. What is different: a failing list no longer stops a change that does not need it. One call more than before: a
 character of somebody else, and an item in the vault that can never be moved (both refused).
 
-**To confirm on staging:** the saved call needs Bungie's real answer to name the copy (`itemInstanceId`, which its documentation lists for
-instanced items); the tests use a fake one. If it does not, the list is asked as before: nothing is less safe, one call is not saved.
-The number of Bungie calls is in the `Server-Timing` header of every item change.
+**Confirmed on staging (Dec 29 2026):** Bungie's real answer names the copy. The browser's own counts show one Bungie read for 39 of 40
+equips and 13 of 20 locks, and 5 trips for all 60; before that build one read was impossible. The others asked for the list or for an
+item's rules (kept for an hour per instance). Moves out of the vault always ask for the list.
 
 Tests: `tests/cloud/ownership_tests.mjs`, `trips_tests.mjs`. All checks before sending, the claim, the one send and the last
 check right before it are unchanged.
@@ -230,5 +230,44 @@ one runs twice, which shows the noise. Answers 40 ms later (`--wait 40`) make on
 more CPU (2.69 to 3.44), so waiting is not counted; the rest is probably the cost of being woken up. Not counted: garbage
 collection on other threads. The bench has no large profile, sign-in callback, sync push or passkey request: there is no valid CPU
 figure for those now.
+
+## Two more database trips less for an item change (Dec 29 2026)
+
+| Trip | Before | Now |
+|---|---|---|
+| 1 | session | **one batch:** session, claim of the operation id, setting, limit, grant |
+| 2 | setting, limit, grant | the last check right before sending |
+| 3 | claim | outcome and security event |
+| 4 | the last check | |
+| 5 | outcome and event | |
+
+Equip, lock, move and Postmaster pull: 5 to **3** trips. Refused after the item read: 4 to **2**. Bungie calls are the same.
+
+- Setting and grant are read through the session row, never by the account the request names. Nothing is counted or claimed unless the
+  session is live and is that account's; the claim also needs the setting, room within the limit and a token that needs no renewal.
+- In every other case the older order follows: refusals as before, renewal first, then the claim. A token renewal costs 8 trips.
+- It applies only where item changes can be sent (`WRITES_ENABLED` is `"true"`). With writes off a request takes the older path.
+- A database that fails or loses its answer in the first trip: nothing is sent, and an id that was stored is never used again.
+
+Tests: `tests/cloud/claim_tests.mjs`, `trips_tests.mjs`, `privacy_tests.mjs` (an account deleted at that moment).
+
+Measured with the bench described above on commit `3f7b485` against `68e780a`, same machine, waiting not included:
+
+| Warm, n 300 each | Before: p50 / p90 / p95 / max | Now: p50 / p90 / p95 / max | p50 |
+|---|---|---|---|
+| Equip | 2.24 / 2.51 / 2.66 / 4.61 | 1.77 / 2.02 / 2.24 / 4.16 | **-21 %** |
+| Lock | 2.25 / 2.56 / 2.70 / 5.75 | 1.76 / 2.03 / 2.18 / 3.81 | **-22 %** |
+| Move to the vault | 2.23 / 2.63 / 2.81 / 12.23 | 1.77 / 2.07 / 2.41 / 13.06 | **-20 %** |
+| Vault to character | 2.45 / 2.79 / 3.04 / 19.93 | 1.97 / 2.32 / 2.63 / 22.22 | **-20 %** |
+| Postmaster pull | 2.21 / 2.53 / 2.63 / 5.04 | 1.75 / 1.96 / 2.12 / 4.10 | **-20 %** |
+| Refused after the item read | 1.74 / 2.01 / 2.14 / 5.08 | 1.27 / 1.48 / 1.54 / 3.64 | **-27 %** |
+
+| New process, n 40 each | Before | Now | p50 |
+|---|---|---|---|
+| Equip, first request | 8.17 / 8.50 / 8.62 / 9.64 | 7.61 / 8.05 / 8.30 / 9.45 | -7 % |
+| Move, first request | 8.17 / 8.59 / 8.69 / 8.82 | 7.49 / 8.27 / 8.73 / 9.41 | -8 % |
+
+Session, reads, token renewal (2.53) and sync are unchanged. As above: a comparison on one machine, no forecast for Cloudflare. The first
+request of a new process stays about four times as expensive as a warm one, and this change hardly touches that.
 
 **The acceptance gate is unchanged and still open:** p99 below 8 ms per route, measured by Cloudflare.
