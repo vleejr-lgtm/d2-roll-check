@@ -1866,7 +1866,7 @@ async function applyTags(i, arr){
     // locking only: a tag never unlocks anything (junk, trash or a cleanup suggestion must not change the lock state)
     const want = (arr.includes('favorite') || arr.includes('keep')) ? true : null;
     // 05H readonly enforcement: with in-game changes off the tag is saved and the lock is left alone
-    if (want !== null && i.locked !== want && !gameChangesOn()) extra = ' (not locked: in-game changes are off)';
+    if (want !== null && i.locked !== want && writeWhy()) extra = gameChangesOn() ? ' (not locked: this browser cannot change items safely)' : ' (not locked: in-game changes are off)';
     else if (want !== null && i.locked !== want){ await setLock(i, want); extra = want ? ' and locked' : ' and unlocked'; }
   }
   return extra;
@@ -1917,7 +1917,7 @@ function wireBulkBar(){
     const arr = [...$('bulkTags').querySelectorAll('input:checked')].map(c => c.value);
     await bulkRun(arr.length ? 'Tagging ' + arr.join(' + ') : 'Clearing tags', async i => { await applyTags(i, arr); await sleep($('tagLockSync').checked && auth.valid() ? 250 : 0); });
   };
-  const needAuth = fn => async () => { if (!auth.valid()){ setStatus('Sign in with Bungie first (top right). Sign-in lasts about an hour.', true); return; } if (!gameChangesOn()){ setStatus(GC_OFF, true); return; } await fn(); };
+  const needAuth = fn => async () => { if (!auth.valid()){ setStatus('Sign in with Bungie first (top right). Sign-in lasts about an hour.', true); return; } const no = writeWhy(); if (no){ setStatus(no, true); return; } await fn(); };
   $('bulkLock').onclick = needAuth(() => bulkRun('Locking', async i => { if (i.locked) return 'skip'; await setLock(i, true); await sleep(250); }));
   // unlocking is only ever this explicit click, confirmed, and never touches favorites, equipped copies, copies in a saved
   // loadout or copies you protected (they are skipped and counted)
@@ -2037,7 +2037,7 @@ async function bulkLock(filterFn, label){
   if (!auth.valid()){ setStatus('Sign in with Bungie first (top right).', true); return; }
   const list = state.items.filter(i => filterFn(i) && !i.locked);
   if (!list.length){ toast('Nothing to lock'); return; }
-  if (!gameChangesOn()){ setStatus(GC_OFF, true); return; }
+  const no = writeWhy(); if (no){ setStatus(no, true); return; }
   const bind = actBind();   // taken before the confirmation: a sign out or another account while it is open sends nothing
   if (!confirm('Lock ' + list.length + ' ' + label + ' in game? Nothing is unlocked.')) return;
   let done = 0, failed = 0, stop = false, unsure = false;

@@ -306,6 +306,12 @@ async def main():
         check(not W['actions'] and 'Another tab' in await pg.inner_text('#lgReport'), 'another tab holds the account lock: nothing sent')
         await pg2.evaluate("window.__free()"); await pg2.close(); await pg.click('#lgDone')
 
+        # ---- a browser without Web Locks: a slot change is refused before it is sent ----
+        W['actions'].clear(); await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="91"]'); await review()
+        await pg.evaluate("Object.defineProperty(navigator, 'locks', { get: () => undefined, configurable: true }); 0"); await go()
+        check(not W['actions'] and 'cannot change items safely' in await pg.inner_text('#lgReport'), 'no Web Locks: nothing sent, and the report says why')
+        await pg.evaluate("delete navigator.locks; 0"); await pg.click('#lgDone')
+
         # ---- 05L: Bungie accepts the edit but the profile still reads as before: Check again only reads ----
         W['actions'].clear(); W['fail'] = {1: 'lag'}
         await menu(0, 'ident'); await pg.wait_for_selector('#lgPreview'); await pg.click('[data-lgname="94"]'); await review(); await go()

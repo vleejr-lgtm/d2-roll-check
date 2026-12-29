@@ -780,7 +780,7 @@
   async function pmPull(cid, pick, btn, toVault){
     if (pmBusy) return;
     if (!state.acct || !auth.valid()){ setStatus('Sign in with Bungie (top right) to pull from the postmaster.', true); return; }
-    if (!gameChangesOn()){ setStatus(GC_OFF, true); return; }   // 05H readonly enforcement
+    const no = writeWhy(); if (no){ setStatus(no, true); return; }   // 05H readonly enforcement, and a browser that cannot send safely: said once
     const bind = actBind();   // the account that started the run
     const ch = pm.chars.find(c => c.id === cid); if (!ch) return;
     const items = pick ? pick.map(f => f(ch)).filter(Boolean) : ch.items.slice();

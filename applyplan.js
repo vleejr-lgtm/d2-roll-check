@@ -277,6 +277,8 @@
         stage('applying', { step: s, n: n + 1, of: todo.length });
         lastStart = Date.now();
         try { rep.calls++; ans = await timed(() => io.insert(s, plan)); } catch (e){ err = e; }
+        // refused in the app, before anything reached Bungie: there is nothing to read back, and nothing is unconfirmed
+        if (err && (err.readonly || err.held) && !err.reached && !err.ambiguous){ rep.calls--; rep.code = 'blocked'; rep.why = err.message; rep.notTried = todo.slice(n).map(x => Object.assign({}, x, { status: 'nottried' })); break; }
         // 2. verify: Bungie's answer for this copy, else read the exact copy back
         stage('verifying', { step: s, n: n + 1, of: todo.length });
         let after = !err ? fromAnswer(ans) : null;

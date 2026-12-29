@@ -124,11 +124,14 @@ if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
       // test only: the next outbound call of one kind misbehaves (harness.mjs misbehave names)
       else if (line.startsWith('next ')){ const [, kind, how] = line.split(' ');
         // 'code:<n>' answers that call with a Bungie refusal of that ErrorCode
-        const c = /^code:(\d+)$/.exec(how);
-        s.B.queue(kind, c ? () => new Response(JSON.stringify({ ErrorCode: +c[1], ErrorStatus: 'Fixture' + c[1], Message: 'Fixture refusal ' + c[1], ThrottleSeconds: 0 }), { headers: { 'Content-Type': 'application/json' } }) : how);
+        const c = /^code:(\d+)(?:\/(\d+))?$/.exec(how);   // code:36/3 = and asks for 3 seconds
+        s.B.queue(kind, c ? () => new Response(JSON.stringify({ ErrorCode: +c[1], ErrorStatus: 'Fixture' + c[1], Message: 'Fixture refusal ' + c[1], ThrottleSeconds: +c[2] || 0 }), { headers: { 'Content-Type': 'application/json' } }) : how);
         console.log('{"ok":true}'); }
       else if (line.startsWith('items ')){ Object.assign(s.B.users['100'].items, JSON.parse(line.slice(6))); console.log('{"ok":true}'); }
       else if (line === 'writes') console.log(JSON.stringify(s.B.writes.map(w => ({ op: w.path.split('/').filter(Boolean).pop(), id: String(w.body.itemId || '') }))));
+      // test only: the same with the account whose sign-in carried it; and another player, or this one's memberships
+      else if (line === 'writers') console.log(JSON.stringify(s.B.writes.map(w => ({ op: w.path.split('/').filter(Boolean).pop(), id: String(w.body.itemId || ''), bnet: w.bnet, at: w.at }))));
+      else if (line.startsWith('user ')){ const [, id, o] = /^user (\d+) (.*)$/.exec(line); if (s.B.users[id]) Object.assign(s.B.users[id], JSON.parse(o)); else s.B.user(id, JSON.parse(o)); console.log('{"ok":true}'); }
       else if (line.startsWith('profile ')){ s.B.users['100'].profile = JSON.parse(line.slice(8)); console.log('{"ok":true}'); }
       // Phase B: the manifest pointer, milestones and single-definition lookups now go through this app's own
       // /api/public/* worker route (server-side, via the outboundService hook above), never a direct browser
