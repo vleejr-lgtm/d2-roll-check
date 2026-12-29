@@ -372,6 +372,15 @@
     const id = String(itemId || '');
     return !!id && enabled() && live(load(), env.now()).some(e => e.item === id && !e.verified && !e.seenMint);
   }
+  /* Where the app's own accepted moves of the last 3 minutes took one copy: { to, was } ('v' or a character id; was: the
+     places it left), or null. Also when a profile answer has shown the move already: that says nothing about the single
+     item read the app server checks with. Never a reason to send, only a reason to ask Bungie again (core.js settleItem). */
+  function moved(itemId){
+    const id = String(itemId || ''); if (!id || id === '0' || !enabled()) return null;
+    const e = live(load(), env.now()).filter(x => x.item === id && x.kind === 'place').pop(); if (!e) return null;
+    const plain = p => p === 'v' ? 'v' : charOf(p), to = plain(e.to);
+    return { to, was: union(e.was.map(plain)).filter(p => p !== to) };
+  }
   /* What is pending for one copy, for pages that patch their own records instead of redrawing from an answer:
      { where, equipped } and / or { locked }. An equip's displaced item reads { where, equipped: false }. */
   function pending(itemId){
@@ -403,7 +412,7 @@
   const unsettled = () => live(load(), env.now()).filter(e => !e.verified && !e.seenMint).length;
 
   return {
-    view, observe, accept, verified, expire, nextExpiry, latest, open, waiting, pending, claimRead, clear, count, unsettled, enabled,
+    view, observe, accept, verified, expire, nextExpiry, latest, open, waiting, pending, moved, claimRead, clear, count, unsettled, enabled,
     starting, dropped, noted, evidence, look,
     forget: () => { base = null; settled.clear(); },
     on: fn => { listeners.push(fn); },

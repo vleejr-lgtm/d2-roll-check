@@ -319,6 +319,15 @@ async def main():
         await pg.evaluate("document.getElementById('bulkVault').click()"); await pg.wait_for_timeout(500)
         check(SENT() == s4 and 'In-game changes are off' in await pg.evaluate("document.getElementById('status').textContent"), 'Armor bulk To vault, setting off: refused, nothing sent')
         await pg.evaluate(ON_JS)
+        # a browser without Web Locks (setting on): a run says why once, before its first item
+        await pg.evaluate("Object.defineProperty(navigator, 'locks', { get: () => undefined, configurable: true }); setStatus(''); 0"); s4b = SENT()
+        await pg.evaluate("document.getElementById('bulkVault').click()"); await pg.wait_for_timeout(500)
+        said = await pg.evaluate("document.getElementById('status').textContent")
+        check(SENT() == s4b and said.count('cannot change items safely') == 1 and 'failed' not in said, 'Armor bulk To vault without Web Locks: said once, nothing tried (%s)' % said.strip()[:90])
+        await pg.evaluate("setStatus(''); 0"); await pg.evaluate("(async () => { await pullFromPostmaster({ id: '0', hash: 9101, qty: 1, charId: 'w1', name: 'x' }).catch(e => { window.__pm = [!!e.readonly, !!e.ambiguous]; }); })()")
+        check(await pg.evaluate("window.__pm") == [True, False] and SENT() == s4b, 'and a Postmaster pull is Not sent, never unknown')
+        await pg.evaluate("delete navigator.locks; 0")
+        check(await pg.evaluate("writeWhy()") == '', 'with Web Locks again nothing is in the way')
         for iid in ('3104000000', '3204000000'):
             for a in ARMOR:
                 if a[0] == iid: a[4] = 'inv'

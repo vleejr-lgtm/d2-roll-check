@@ -73,7 +73,7 @@ async def work(pg, app, ask):
         await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true")
         await pg.wait_for_timeout(300)
         if clean:
-            await pg.evaluate("['stream','invLedger'].forEach(k=>localStorage.removeItem(k)); sessionStorage.removeItem('invReceipts'); Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k)); 0")
+            await pg.evaluate("['stream','invLedger'].forEach(k=>localStorage.removeItem(k)); sessionStorage.removeItem('invReceipts'); writeHold.clear()")
             await reload(); del posts[:]
     async def reload():
         await pg.evaluate("(async()=>{ while (state.scanning) await new Promise(r=>setTimeout(r,100)); await scan({force:true, manual:true}); })()")
@@ -392,6 +392,8 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         bungie(mint=20, where=dict(away, **{'9111': C1})); await reload()     # the profile catches up, the single item read has not
         check(o == 'ok' and await until(pg, CARDS + ".some(c => String(c.itemId) === '9111' && c.status === 'verified')", 30), 'Q1 moved to the Hunter and verified from the profile', o)
         sent = len(ask('writes'))
+        # the page waits for the item read itself since Dec 28 2026 (e2e_transfer_settle.py). Switched off here: these check the server's own refusal
+        await pg.evaluate("window.__moved = InvModel.moved; InvModel.moved = () => null; 0")
         o = await pg.evaluate(move % 'null')
         check('item check shows something else' in o and 'Nothing was sent' in o and len(ask('writes')) == sent and await pg.evaluate(WHERE, '9111') == [C1],
               'Q2 the return is refused while the item read is late: nothing is sent to Bungie', (o, await pg.evaluate(WHERE, '9111')))
@@ -409,6 +411,7 @@ async def cases(pg, app, ask, posts, bungie, open_page, reload):
         ask('items ' + json.dumps({'9111': {'itemHash': 111, 'characterId': C1}}))
         o = await pg.evaluate(move % 'null')
         check(o == 'ok' and len(ask('writes')) == sent + 1, 'Q6 once the item read catches up it is sent, once', o)
+        await pg.evaluate("InvModel.moved = window.__moved; 0")
     async def refusal_without_sent_is_unknown():
         await fresh()
         async def nosent(rt): await rt.fulfill(status=409, content_type='application/json', body=json.dumps({'error': 'item_moved'}))

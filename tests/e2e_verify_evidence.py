@@ -77,7 +77,7 @@ async def main():
             q = page or pg
             reset(); bungie(mint, **k)
             await q.goto(BASE + 'vault.html'); await q.wait_for_selector('.vit', timeout=15000)
-            await q.evaluate("['stream','invLedger','invMint','invModel'].forEach(k => localStorage.removeItem(k)); Object.keys(localStorage).filter(k => k.startsWith('writeHold:')).forEach(k => localStorage.removeItem(k)); 0")
+            await q.evaluate("['stream','invLedger','invMint','invModel'].forEach(k => localStorage.removeItem(k)); writeHold.clear()")
             await q.reload(); await q.wait_for_selector('.vit', timeout=15000)
             await q.wait_for_function("!state.scanning && gameChangesOn()"); await q.wait_for_timeout(250)
             # this test makes its own reads: the page's own timers must not add any

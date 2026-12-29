@@ -3,7 +3,7 @@
 # (Chromium's virtual authenticator as a USB security key: enrolled with the one-time code, then the step-up), published data shown and
 # escaped, unavailable data labelled, one action kept in D1, strict content security policy, desktop and mobile.
 # Sanitized fixtures; every host but localhost and the Bungie stand in is unresolvable or mocked.
-import json, asyncio, subprocess, os, datetime
+import json, re, asyncio, subprocess, os, datetime
 from playwright.async_api import async_playwright
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -167,7 +167,10 @@ async def main():
             OK_LINKS = ('https://www.bungie.net/', 'https://github.com/vleejr-lgtm/d2-roll-check', 'https://dash.cloudflare.com/', 'https://github.com/settings/tokens', 'https://discord.com/developers/applications')
             check(all(l.startswith(OK_LINKS) for l in links) and all('?' not in l and '#' not in l for l in links if not l.startswith('https://github.com/vleejr-lgtm/d2-roll-check')), 'links go only to bungie.net, the repository and the fixed provider pages', links)
             check(raw_headers and not any('cookie' in h or 'x-d2rc-csrf' in h for h in raw_headers), 'no cookie or CSRF token goes to the public data host')
-            check(await pg.evaluate("!/101001|AT-|RT-/.test(document.body.innerText)"), 'no account id or token on the page')
+            # the fake Bungie's tokens are AT- or RT- and 48 hex digits; the keyed account hash shown here is random and can hold "RT-" by itself
+            shown = await pg.evaluate('document.body.innerText')
+            leak = r'101001|[AR]T-[0-9a-f]{12}'
+            check(re.search(leak, 'AT-' + 'a1' * 24) and not re.search(leak, shown), 'no account id or token on the page')
             await pg.screenshot(path=os.path.join(OUT, 'cloud_admin_desktop.png'), full_page=True)
 
             print('3. the one action')

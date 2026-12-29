@@ -373,6 +373,7 @@ body.streampinned #noticeStack{right:410px}
     drawer at all. */
 }
 body.streampinned #txnFloat{right:calc(var(--pinw, 390px) + 20px)}
+@media (min-width:641px){ :root #txnFloat.over{top:auto; bottom:20px; left:calc(var(--side, 0px) + 20px); right:auto} }   /* over an item's details: only a waiting change, clear of its close control and of the notices */
 #txnFloat .sev{background:var(--panel2); box-shadow:0 6px 24px rgba(0,0,0,.35); width:100%; pointer-events:auto}
 /* On a narrow screen a page's own header content (title, mode switches like Characters' #cMode) can sit
    anywhere below the fixed app header, with no single offset from the top that reliably clears every
