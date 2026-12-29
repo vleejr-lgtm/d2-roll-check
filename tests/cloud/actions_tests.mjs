@@ -205,7 +205,7 @@ console.log('11. 05M Phase 2A: a refusal says what the item read answered; the d
     const made = B.calls.slice(from);
     ok(r.status === status && r.json.error === code && r.json.sent === false && r.json.itemRead === word, name + ': ' + code + ' as before, read "' + word + '"', r.json);
     ok(made.filter(c => c.kind === 'write').length === 0 && made.filter(c => c.kind === 'item').length === 1 &&
-      made.filter(c => c.kind === 'profile').map(c => c.search).join() === '?components=200' && B.tokenCalls() === tokens,
+      made.filter(c => c.kind === 'profile').map(c => c.search).join() === (name === 'another hash' ? '' : '?components=200') && B.tokenCalls() === tokens,   // that answer names the character: no list needed
       name + ': nothing sent, one item read, no added profile read, no token call', made.map(c => c.kind + c.search));
     ok(!JSON.stringify(r.json).includes('secret text') && Object.keys(r.json).sort().join() === 'error,itemRead,sent', name + ': only fixed words leave the server', r.json);
   }

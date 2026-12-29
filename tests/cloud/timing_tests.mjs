@@ -81,7 +81,7 @@ console.log('2. on the real routes');
   const r = await player.post('/api/actions/setLockState', body());
   const h = r.headers.get('Server-Timing') || '', n = name => +((new RegExp(name + ';dur=[\\d.]+;desc="(\\d+)"').exec(h) || [])[1] || 0);
   ok(r.status === 200 && r.json.outcome === 'ok' && W.B.writes.length === 1, 'the action behaves as before: one write', r.json);
-  ok(n('d1') >= 6 && n('d1') <= 7 && n('write') === 1 && n('read') >= 2, 'it reports its database round trips (6, or 7 with a last seen update), the preflight reads and one write', h);
+  ok(n('d1') >= 5 && n('d1') <= 6 && n('write') === 1 && n('read') >= 2, 'it reports its database round trips (5, or 6 with a last seen update), the preflight reads and one write', h);
   ok(!h.includes('100001') && !h.includes('1009001'), 'no account or item id in the header', h);
   const refused = await player.post('/api/actions/setLockState', Object.assign(body(), { itemId: '999999999' }));
   ok(refused.status === 409 && refused.json.error === 'item_not_found' && refused.headers.get('Server-Timing') && W.B.writes.length === 1, 'a refusal is unchanged and is measured too', refused.json);
@@ -89,8 +89,8 @@ console.log('2. on the real routes');
   const d1 = res => +((/d1;dur=[\d.]+;desc="(\d+)"/.exec(res.headers.get('Server-Timing') || '') || [])[1] || 0);
   W.B.queue('item', () => new Response(JSON.stringify({ ErrorCode: 36 }), { headers: { 'Content-Type': 'application/json' } }));
   const throttled = await player.post('/api/actions/setLockState', body());
-  ok(throttled.json.itemRead === 'throttled' && d1(throttled) === d1(refused) && d1(refused) >= 5 && d1(refused) <= 6 && d1(r) >= 6, 'a refusal takes the same database round trips whatever the item read answered (5, or 6 with a last seen update)', [d1(refused), d1(throttled), d1(r)]);
-  // the cache word sent with a refusal is the item read's, not the earlier character read's
+  ok(throttled.json.itemRead === 'throttled' && d1(throttled) === d1(refused) && d1(refused) >= 4 && d1(refused) <= 5 && d1(r) >= 5, 'a refusal takes the same database round trips whatever the item read answered (4, or 5 with a last seen update)', [d1(refused), d1(throttled), d1(r)]);
+  // the cache word sent with a refusal is the item read's, not the character list's, which is asked after it
   const word = w => () => new Response(JSON.stringify({ ErrorCode: 1, Response: w === 'HIT' ? { characters: { data: W.B.users['100'].characters } } : {} }), { headers: { 'Content-Type': 'application/json', 'CF-Cache-Status': w } });
   W.B.queue('profile', word('HIT')); W.B.queue('item', word('MISS'));
   const linked = await player.post('/api/actions/setLockState', body());

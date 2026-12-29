@@ -23,8 +23,8 @@ const none = r => !r.sent.includes('write') && !r.sent.includes('refresh');
 console.log('1. trips');
 await fresh();
 for (const [name, f] of [['equip', equip], ['lock', () => act('setLockState', { state: true })], ['transfer', () => act('transferItem', { itemReferenceHash: 111, stackSize: 1, transferToVault: true })],
-  ['Postmaster pull', () => act('pullFromPostmaster', { itemReferenceHash: 111, stackSize: 1 })]]){
-  const r = await count(f); ok(r.status === 200 && r.json.outcome === 'ok' && r.trips === 6, name + ': 6 trips', [r.status, r.json, r.trips, sql]);
+  ['Postmaster pull', () => act('pullFromPostmaster', { itemReferenceHash: 111, stackSize: 1 })]]){   // all of a copy on that character
+  const r = await count(f); ok(r.status === 200 && r.json.outcome === 'ok' && r.trips === 5 && !r.sent.includes('profile'), name + ': 5 trips, and no character list', [r.status, r.json, r.trips, sql]);
 }
 for (const [name, path] of [['profile', 'profile?components=200'], ['one item', 'item?item=1009001&components=300'], ['memberships', 'memberships']]){
   const r = await count(() => a.get('/api/bungie/' + path)); ok(r.status === 200 && r.trips === 2, name + ' read: 2 trips', [r.status, r.trips, sql]);
