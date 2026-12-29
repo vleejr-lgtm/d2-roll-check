@@ -159,7 +159,7 @@ export function fakeBungie(){
     if (kind === 'memberships') return J({ ErrorCode: 1, Response: { bungieNetUser: { membershipId: bnet }, destinyMemberships: user.memberships, primaryMembershipId: user.primary } });
     const m = u.pathname.match(/\/Destiny2\/\d+\/Profile\/(\d+)\//);
     if (m && !user.memberships.some(x => x.membershipId === m[1])) return J({ ErrorCode: 1601, ErrorStatus: 'DestinyAccountNotFound' }, 500);
-    if (kind === 'write'){ B.writes.push({ path: u.pathname, body: JSON.parse(init.body), bnet }); const no = B.late && lateWrite(u.pathname, JSON.parse(init.body)); if (no) return J(no, 500); return J(B.writeAnswer || { ErrorCode: 1, ErrorStatus: 'Success', Response: 0 }); }
+    if (kind === 'write'){ B.writes.push({ path: u.pathname, body: JSON.parse(init.body), bnet, at: Date.now() }); const no = B.late && lateWrite(u.pathname, JSON.parse(init.body)); if (no) return J(no, 500); return J(B.writeAnswer || { ErrorCode: 1, ErrorStatus: 'Success', Response: 0 }); }
     if (kind === 'item'){
       const iid = u.pathname.match(/\/Item\/(\d+)\//)[1], it = B.late && user.items[iid] ? lateItem(iid, user.items[iid]) : user.items[iid];
       if (!it) return J({ ErrorCode: 1623, ErrorStatus: 'DestinyItemNotFound', Message: 'The item requested was not found.' }, 500);

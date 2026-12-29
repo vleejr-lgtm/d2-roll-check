@@ -93,8 +93,16 @@ that used to be verified by the item read now usually needs one or more full rea
 - **Stacks** (materials pulled from the Postmaster) are never Verified: a quantity proves nothing.
 - **Full storage.** If not even the small marker for "nothing is proven" can be saved, other tabs and the next page do not know
   about the lost change. A card could then be Verified wrongly. It cannot lift a hold.
+- **Two marks for one change.** The mark that keeps an item from being sent again is saved in localStorage and, since Dec 28 2026,
+  in IndexedDB (`writeMark:`), taken under the item's Web Lock. On a very busy machine WebKit handed over the lock before the
+  other tab saw the localStorage mark, and a change with an unknown outcome was sent twice (0 to 8 of 100 made up items in a
+  test with 28 to 40 busy processes; never without them). With the database mark: none. If the database does not answer,
+  nothing is sent.
 - **Two tabs.** If another tab saw a newer answer, a change made here before the next read cannot be Verified. Two tabs that
-  save at the same instant could lose one remembered change.
+  save at the same instant could lose one remembered change. `tests/e2e_two_tabs.py` (built cloud site, Chromium and WebKit):
+  from 100 ms after the other tab's change none of 10 rounds per browser was Verified too early; 20 and 0 ms are measured and
+  printed, not promised. Both tabs also save one list of cards, so now and then a card is saved over by the other tab: it
+  is then missing, never wrongly Verified.
 - **An answer more than an hour old** served by Bungie after the remembered changes are dropped would not be recognized.
 - **Two equips at once.** If Bungie answers them in the other order, the cards are right, but the page can draw the first one as
   worn for up to 3 minutes. That is how the display already worked.

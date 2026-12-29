@@ -69,7 +69,7 @@ async def work(pg, app, ask):
         await pg.wait_for_timeout(1200)
         await pg.click('#btnReload'); await pg.wait_for_timeout(2000)
     async def fresh():
-        await pg.evaluate("localStorage.removeItem('invLedger'); localStorage.setItem('stream','[]'); Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k))")
+        await pg.evaluate("localStorage.removeItem('invLedger'); localStorage.setItem('stream','[]'); writeHold.clear()")
         del posts[:]
 
     await open_page('vault.html', "document.querySelector('.vit') !== null")

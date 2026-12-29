@@ -112,6 +112,11 @@ async def work(pw, engine, app, ask):
     await two.evaluate("document.querySelector('#txnFloat [data-txncancel]').click()"); b = await end(pg); ask('lag 0'); await asyncio.sleep(1)
     check('Cancelled' in b and len(sent()) == 1, E + '2 Cancel in another tab stops it', (b, sent()))
 
+    i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS); ask('next write network'); ask('lag 0'); b = await end(pg)
+    n = len(await answered(2)); again, other = await pg.evaluate(back(i)), await two.evaluate(back(i)); await asyncio.sleep(0.3)
+    marks = await two.evaluate("markGet('%s|i:%s').then(m => !!m)" % (ME, i))
+    check(b.startswith('UNKNOWN') and again.startswith('not sent') and other.startswith('not sent') and marks and await pg.evaluate(HOLDS) == 1 and len(answers) == n, E + '2 a change that waited and whose outcome is then unknown: blocked in both tabs, by both marks, and never sent again', (b, again, other, marks, answers))
+
     if engine == 'chromium':
         print("3. nothing without Bungie's word", flush=True)
         REAL = "window.__real = window.__real || window.pmEnsureRoom; window.__room = 0; "
@@ -146,6 +151,11 @@ async def work(pw, engine, app, ask):
         await pg.evaluate(REAL + "window.pmEnsureRoom = async () => { %s; return {}; }; 0" % JUMP)
         ask('next item code:1623'); b = await pg.evaluate(out(i)); await pg.evaluate("window.pmEnsureRoom = window.__real; 0"); await pg.evaluate(NOW)   # missing once, so it waits first
         check('waited too long' in b and len(sent()) == 2, E + '5 or two hours pass while room is made, after the wait', (b, sent()))
+        # the same while the mark is being saved in the database: for a change that waited, and for one that did not have to
+        TAKE = "window.__take = window.__take || markTake; markTake = async (k, r) => { const had = await window.__take(k, r); %s; return had; }; 0" % JUMP
+        i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS); await pg.evaluate(TAKE); ask('lag 0'); b = await end(pg); await pg.evaluate(NOW)
+        j = next(ids); c = await pg.evaluate(out(j)); await pg.evaluate("markTake = window.__take; 0"); await pg.evaluate(NOW)
+        check('waited too long' in b and 'waited too long' in c and len(sent()) == 1 and await pg.evaluate(HOLDS) == 0 and await pg.evaluate("Promise.all([markGet('%s|i:%s'), markGet('%s|i:%s')]).then(m => m.every(x => !x))" % (ME, i, ME, j)), E + '5 or while the mark is saved: not sent, and nothing stays blocked', (b, c, sent()))
         i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS); b = await pg.evaluate("setLock(%s, true)" % item(i, C1) + OK); ask('lag 0'); await end(pg)
         check('still waiting for Bungie' in b and sent() == ['TransferItem'] * 2, E + '5 a lock on the same copy meanwhile is refused with the true reason', (b, sent()))
         await during("localStorage.setItem('auth', JSON.stringify({ token: 'cloud-session', exp: Date.now() + 36e5, bnetId: '200', cloud: 1 })); localStorage.setItem('acctOwner', '200:200001'); 0", 'another account while it waits', 'account')

@@ -456,7 +456,7 @@ async def main():
             # from a worded-only refusal, per-item in-flight protection holds across tabs, the persistent
             # unknown-outcome record survives a reload and is lifted only by Review (never a plain read),
             # stacked Postmaster stop/Make room distinguish a real no-room refusal from wording, account
-            # isolation holds during a throttle wait, and the Web Locks-unsupported fallback is checked
+            # isolation holds during a throttle wait, and the refusal without Web Locks is checked
             # directly by forcing navigator.locks away.
             wk = await getattr(pw, ENGINE).launch()
             wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
@@ -570,30 +570,25 @@ async def main():
             check(n() == 1 and r[0] == 'error' and r[5] is True, E + ': account changed during the wait: the retry is not sent (%d requests)' % n())
             await wpg.evaluate("localStorage.setItem('acctOwner', 'B1:42')")
 
-            # Web Locks-unsupported mode (M28, known limit): forced directly since this engine's own build
-            # supports navigator.locks on http://127.0.0.1 (confirmed before writing this test) and so never
-            # exercises the fallback on its own. Same-tab in-flight protection does not depend on Web Locks
-            # (it is enforced by the write-hold record/guard in core.js, not by the lock alone), so it must
-            # still hold here. Cross-tab mutual exclusion is NOT re-asserted in this mode: the documented known
-            # limit is that two tabs can race the record when Web Locks is unavailable, and this is recorded
-            # rather than silently treated as still safe.
+            # ---- a browser without Web Locks (Safari before 15.4 and similar): no in-game change is sent at all, because only the
+            # Web Lock keeps two tabs apart for certain. Forced here: this engine has them. ----
             await wctx.add_init_script("Object.defineProperty(window.navigator, 'locks', { get: () => undefined, configurable: true });")
             nolocks_pg = await wctx.new_page()
             await open_page(page=nolocks_pg)
             has_locks = await nolocks_pg.evaluate("typeof navigator.locks")
-            check(has_locks == 'undefined', E + ': Web Locks forced unsupported for this fallback check (%s)' % has_locks)
-            await clean(nolocks_pg); W['fail'] = {1: 'slow'}
-            job = asyncio.ensure_future(nolocks_pg.evaluate(SEND, lock2))
-            for _ in range(100):
-                if n(): break
-                await asyncio.sleep(0.05)
-            r = await nolocks_pg.evaluate(SEND, vault2)
-            check(r[0] == 'error' and n() == 1, E + ', Web Locks unsupported: same-tab in-flight guard still refuses a second write to the item (%d requests) %s' % (n(), r[3:4]))
-            done = await job
-            check(done == ['ok'], E + ', Web Locks unsupported: the original write still completes normally')
+            check(has_locks == 'undefined', E + ': Web Locks forced unsupported (%s)' % has_locks)
+            await clean(nolocks_pg)
+            r = await nolocks_pg.evaluate(SEND, lock2)
+            check(r[0] == 'error' and n() == 0 and not r[2] and 'cannot change items safely' in r[3] and 'Nothing was sent' in r[3], E + ', no Web Locks: a change is refused before it is sent (%d requests) %s' % (n(), r[3:4]))
+            check(await nolocks_pg.evaluate(held) == 0, E + ', no Web Locks: and nothing is held for it')
+            r = await nolocks_pg.evaluate("bungieAction('/Destiny2/Actions/Loadouts/ClearLoadout/', { loadoutIndex: 0, characterId: 'c1', membershipType: 3 }).then(() => 'sent', e => [!!e.readonly, !!e.ambiguous])")
+            check(r == [True, False] and n() == 0, E + ', no Web Locks: a change to an in-game loadout slot, which names no item, is refused too %s' % (r,))
+            two = await nolocks_pg.evaluate("""(async () => { let room = 0; const real = window.pmEnsureRoom; window.pmEnsureRoom = async () => { room++; return {}; };
+              const i = { id: 'K2', hash: 1, name: 'X', loc: 'Vault', charId: null }, say = p => p.then(() => 'sent', e => !!e.readonly && !e.partial && /cannot change items safely/.test(e.message));
+              const out = [await say(transfer(Object.assign({}, i), false, 'c1')), await say(pullTo(Object.assign({}, i, { charId: 'c1' }), 'c2')), await say(equipItem(Object.assign({}, i, { charId: 'c1' }), 'c1')), await say(setLock(Object.assign({}, i), true)), room];
+              window.pmEnsureRoom = real; return out; })()""")
+            check(two == [True, True, True, True, 0] and n() == 0, E + ', no Web Locks: a move, a two step move, an equip and a lock stop before Make room and before the first step (%d requests) %s' % (n(), two))
             await nolocks_pg.close()
-            print(E + ', Web Locks unsupported (recorded, known limit per M28): cross-tab mutual exclusion is not '
-                  'guaranteed without navigator.locks; same-tab request-level guarding is unaffected and was just verified')
 
             check(not unexplained(E), E + ': no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
 
@@ -677,44 +672,11 @@ async def main():
             check(done == ['ok'] and n() == 1, E + " batch B, Web Locks ON: A's gated write completes normally, exactly one request total")
             await a2.close(); await b2.close()
 
-            # ---- same scenario with Web Locks unavailable: this is the one place where a conflicting write can
-            # go out, and it is reported as a finding, not asserted as safe (M28 known limit) ----
+            # ---- the same scenario without Web Locks: this used to send the change twice (known limit M28). Now neither tab sends ----
             await wctx2.add_init_script("Object.defineProperty(window.navigator, 'locks', { get: () => undefined, configurable: true });")
-            a3 = await wctx2.new_page(); await attach(a3)
-            has_locks_a3 = await a3.evaluate("typeof navigator.locks")
-            check(has_locks_a3 == 'undefined', E + ' batch B: tab A has Web Locks forced unsupported for the locks-off phase (%s)' % has_locks_a3)
-            await clean(a3); b3 = await stale_page(); W['fail'] = {1: 'slow'}   # tab B is ready first, see above
-            job = asyncio.ensure_future(a3.evaluate(SEND, lock2))
-            for _ in range(100):
-                if n(): break
-                await asyncio.sleep(0.05)
-            has_locks_b3 = await b3.evaluate("typeof navigator.locks")
-            raw_a3 = await a3.evaluate("localStorage.getItem('writeHold:B1:42|i:K2') !== null")   # A's own page, unpatched
-            stale_b3 = await b3.evaluate("writeHold.get('B1:42|i:K2')")
-            check(has_locks_b3 == 'undefined' and raw_a3 is True and stale_b3 is None, E + ' batch B: tab B, locks-off phase, stale-read injection in place (locks=%s, raw-on-A=%s, stale-on-B=%s)' % (has_locks_b3, raw_a3, stale_b3))
-            check(not job.done(), E + ' batch B: tab A\'s write is still open when tab B sends (a failure here is this test being late, not a second write)')
-            r = await b3.evaluate(SEND, lock2)
-            n_after_b = n()
-            done = await job
-            if n_after_b == 2 and r[0] == 'ok' and done == ['ok']:
-                print("DETERMINISTIC SIMULATED-STALE-READ REPRODUCTION (M28, Web Locks unsupported, known fallback "
-                      "limitation -- not a new defect, not naturally occurring, not generalized to any browser): "
-                      "with navigator.locks forced unavailable AND this tab's own writeHold.get() forced to always "
-                      "return null (both conditions set up by this test, not observed), a tab sends a second, "
-                      "conflicting SetLockState for the same item while an identical write from another tab is "
-                      "still in flight -- two requests went out for one item (K2, owner B1:42). This demonstrates, "
-                      "under conditions this test manufactures on purpose, that the writeHold localStorage record "
-                      "alone is read-then-write with no atomicity across tabs/processes, so it depends entirely on "
-                      "navigator.locks for cross-tab safety when both a stale read AND an unsupported-locks engine "
-                      "are present together. It does NOT show that a real browser's localStorage actually goes "
-                      "stale this way, how often any engine's propagation lag reaches this window, or that every "
-                      "browser lacking Web Locks would double-send in practice. Not a defect introduced by this "
-                      "batch; this is the same known limitation Batch A already flagged without reproducing it -- "
-                      "this batch adds a deterministic, on-demand simulation of the exact failure mode, nothing "
-                      "more is claimed.")
-                check(True, E + ' batch B, Web Locks OFF: the simulated-stale-read reproduction of the known fallback limitation ran as designed (2 requests for one item) -- see note above')
-            else:
-                check(False, E + ' batch B, Web Locks OFF: expected the simulated-stale-read reproduction to run as designed (forced stale read + forced no Web Lock); got %d requests, b3=%s, a-job=%s -- re-check the injection before trusting this path either way' % (n_after_b, r, done))
+            a3 = await wctx2.new_page(); await attach(a3); await clean(a3); b3 = await stale_page()
+            both = await asyncio.gather(a3.evaluate(SEND, lock2), b3.evaluate(SEND, lock2))
+            check([r[0] for r in both] == ['error', 'error'] and n() == 0, E + ' batch B, Web Locks OFF: two tabs, one of them blind to the other one\'s mark, send nothing (%d requests) %s' % (n(), [r[3:4] for r in both]))
             await a3.close(); await b3.close()
             await wctx2.close()
             check(not unexplained(E), E + ' batch B: no page errors beyond refusals a caller received %s' % [str(x) for x in unexplained(E)])
@@ -722,7 +684,7 @@ async def main():
                   "does not name the switched-to identity (mutIdentity mismatch) -- it does NOT exercise two tabs "
                   "genuinely authenticated as two different real accounts both attempting writes at once. That "
                   "scenario is not demonstrated by this test and remains an open, undemonstrated case for M28, "
-                  "separate from the Web-Locks-unsupported limitation above.")
+                  "separate from the refusal without Web Locks above.")
 
             # ==== valid-account cross-tab transition (05M M28 Batch C) ====
             # Architectural finding (read from core.js before writing this section, not assumed): auth.get() and

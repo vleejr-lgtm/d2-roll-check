@@ -1,7 +1,7 @@
 # Phase 0 instrumentation on the built cloud site (real worker, local D1, fake Bungie): each step of an item action is
 # timed under its own name, every outcome is counted, nothing that identifies the player or an item is stored, and a
 # broken timer changes nothing about an action.
-import json, asyncio, subprocess, os
+import json, re, asyncio, subprocess, os
 from datetime import datetime, timedelta, timezone
 from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,7 +83,7 @@ async def work(pg, app, ask):
     # every other ending is counted, not left out
     ask('next write code:1663'); await pg.evaluate(LOCK % ('9111', 111))
     ask('next write network'); await pg.evaluate(LOCK % ('9111', 111))
-    await pg.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k))")
+    await pg.evaluate("writeHold.clear()")
     await pg.evaluate(LOCK % ('9666', 666))
     async def never(rt):
         if rt.request.post_data_json.get('transferToVault') is False: return await rt.fulfill(status=502, body='{"error":"preflight_failed","sent":false}', headers={'content-type': 'application/json'})
@@ -110,7 +110,7 @@ async def work(pg, app, ask):
 
     # nothing that identifies anyone or anything
     stored = await pg.evaluate("localStorage.getItem('opsTelemetry') + JSON.stringify(opsReport())")
-    bad = [x for x in ('100501', '100502', '100001', '100:100001', '9111', '9333', '9666', 'Stored', 'Carried', 'NoActions', '"111"', 'Bearer', 'opId') if x in stored]
+    bad = [x for x in ('100501', '100502', '100001', '100:100001', '9111', '9333', '9666', 'Stored', 'Carried', 'NoActions', '"111"', 'Bearer', 'opId') if (re.search(r'(?<!\d)' + x + r'(?!\d)', stored) if x.isdigit() else x in stored)]   # an id is stored whole; a time in milliseconds can hold its digits by chance
     check(not bad, 'no account, character, item, hash, name or token in what is stored or reported', bad)
 
     # ---- clearing and account changes start a fresh benchmark ----
@@ -183,7 +183,7 @@ async def work(pg, app, ask):
 
     # an answer that leaves the outcome open holds the item, is never sent again, and is not a Bungie error
     HELD = "Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).map(k=>[k.split('|')[1], JSON.parse(localStorage.getItem(k)).st])"
-    CLEARH = "Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k)); 0"
+    CLEARH = "writeHold.clear()"
     TRY = "setLock({id:'9111',hash:111,charId:null,name:'x',loc:'Vault'}, true).then(()=>({ok:1}), e=>({m:e.message, a:!!e.ambiguous, h:!!e.held}))"
     for name, answer, column in (('a refusal with no Bungie code', '{"outcome":"refused","sent":true}', 'unk'), ('a success with no Bungie code', '{"outcome":"ok","sent":true}', 'unk'),
                                  ('a refusal carrying the success code', '{"outcome":"refused","sent":true,"bungie":{"ErrorCode":1}}', 'unk'),

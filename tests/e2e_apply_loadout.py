@@ -234,6 +234,13 @@ async def main():
         check(where('K9') == 'vault' and where(HELM) == 'vault', 'restore ran: moved items back in the vault')
         await pg.click('#laClose'); await pg.wait_for_timeout(500)
 
+        # ---- a browser without Web Locks: refused before the run ----
+        n9 = len(W['actions'])
+        await pg.click('#loMine [data-bact="apply"]'); await pg.click('#laReview'); await pg.wait_for_selector('#laOk:not([disabled])', timeout=15000); await pg.check('#laOk')
+        await pg.evaluate("Object.defineProperty(navigator, 'locks', { get: () => undefined, configurable: true }); 0"); await pg.click('#laGo'); await pg.wait_for_selector('#laReport', timeout=20000)
+        check(len(W['actions']) == n9 and 'cannot change items safely' in await pg.inner_text('#laReport'), 'no Web Locks: Apply sends nothing and says why')
+        await pg.evaluate("delete navigator.locks; 0"); await pg.click('#laClose'); await pg.wait_for_timeout(300)
+
         # ---- cross-tab: one apply per account at a time ----
         pg2 = await ctx.new_page(); pg2.on('pageerror', lambda e: perr.append(str(e))); pg2.on('dialog', on_dialog)
         await pg2.goto(URL + '#loadouts'); await pg2.wait_for_selector('#loMine [data-bact="apply"]', timeout=20000)

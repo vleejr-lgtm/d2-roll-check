@@ -70,7 +70,7 @@ async def work(pg, app, ask):
         await pg.goto(app + '/' + name); await until(pg, ready)
         await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn")
         await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true"); await pg.wait_for_timeout(400)
-        await pg.evaluate("localStorage.setItem('stream','[]'); Object.keys(localStorage).filter(k=>k.startsWith('writeHold:')).forEach(k=>localStorage.removeItem(k)); 0")
+        await pg.evaluate("localStorage.setItem('stream','[]'); writeHold.clear()")
         new()
     seen = [0]
     def new():

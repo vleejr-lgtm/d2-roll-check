@@ -80,7 +80,7 @@ waits for it to be able to say yes.
 - The second step of a two step move (character to character, Vault straight into the equipped slot, a replacement for an
   unequip) is not covered: that is `docs/05m-phase3-design.md`. Perk and mod changes and Apply Loadouts are not covered either.
 - Stacks have no item check and are not affected. A move made on another device is not known here and goes to the server's check.
-- With storage blocked, or the display model switched off (`invModel = '0'`), it behaves as before.
+- With the display model switched off (`invModel = '0'`) nothing is waited for: the server's check answers, as before.
 - Two reads can disagree: the page may get a new answer and the server then an old one. The server refuses, nothing is sent.
 - After several moves back and forth an old answer can show the right place by chance. The server's check has the same limit.
 - The times are a choice, not a measured limit. `settle.waited` and `settle.late` will show whether it fits.
