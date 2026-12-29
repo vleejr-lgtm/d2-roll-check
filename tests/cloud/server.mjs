@@ -129,6 +129,12 @@ if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
         console.log('{"ok":true}'); }
       else if (line.startsWith('items ')){ Object.assign(s.B.users['100'].items, JSON.parse(line.slice(6))); console.log('{"ok":true}'); }
       else if (line === 'writes') console.log(JSON.stringify(s.B.writes.map(w => ({ op: w.path.split('/').filter(Boolean).pop(), id: String(w.body.itemId || '') }))));
+      // test only: a Bungie whose single item read is <ms> behind (off: 'late off'), a move made in another app, what it was asked
+      else if (line.startsWith('late ')){ const v = line.slice(5); s.B.late = v === 'off' ? null : { ms: +v, at: {} }; console.log('{"ok":true}'); }
+      else if (line.startsWith('lag ')){ s.B.late.ms = +line.slice(4); console.log('{"ok":true}'); }   // only the delay: what was moved stays moved
+      else if (line.startsWith('elsewhere ')){ const [, id, c] = line.split(' '); s.B.moveTo(id, c === 'vault' ? '' : c); console.log('{"ok":true}'); }
+      else if (line === 'where') console.log(JSON.stringify(Object.fromEntries(Object.entries(s.B.late ? s.B.late.at : {}).map(([k, v]) => [k, v[v.length - 1].c || 'vault']))));
+      else if (line === 'itemreads') console.log(JSON.stringify(s.B.calls.filter(c => c.kind === 'item').length));
       else if (line.startsWith('profile ')){ s.B.users['100'].profile = JSON.parse(line.slice(8)); console.log('{"ok":true}'); }
       // Phase B: the manifest pointer, milestones and single-definition lookups now go through this app's own
       // /api/public/* worker route (server-side, via the outboundService hook above), never a direct browser

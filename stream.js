@@ -71,6 +71,16 @@
     }));
   }
   window.txnPending = txnPending;
+  // The player's Cancel on a change that is still waiting (core.js settleWait); nothing has been sent for it. Kept on the
+  // card, so any tab can cancel. A card that was there and is gone counts as cancelled too: nobody could stop that change any
+  // more. One that never could be saved (full storage) does not.
+  const txnStopped = new Set(), txnThere = new Set();
+  window.txnCancelled = id => {
+    if (!id) return false; if (txnStopped.has(id)) return true;
+    const e = load().find(x => x.kind === 'txn' && x.txnId === id);
+    if (e) txnThere.add(id); return e ? !!e.stop : txnThere.has(id);
+  };
+  const txnStop = id => { txnStopped.add(id); txnCard(id, { stop: 1 }); };
   const TXN_OP = { transfer: 'Move', lock: 'Lock', unlock: 'Unlock', pull: 'Postmaster pull', equip: 'Equip' };
   // accepted: Bungie's own write call answered success, nothing more. verified: a later complete answer proved the change
   // (core.js reconcileTxns). shown: an unknown outcome whose state Bungie shows now, which is not proof that this request
@@ -81,6 +91,10 @@
   const ago = ms => { const s = Math.max(1, Math.round(ms / 1000)); return s < 120 ? s + ' s' : Math.round(s / 60) + ' min'; };
   function txnState(e){
     const held = () => { try { return typeof txnHeld === 'function' && txnHeld(e); } catch { return false; } };
+    // waiting for Bungie to show the item's last move (core.js settleItem): nothing has been sent yet
+    if (e.status === 'pending' && e.stop && !held() && Date.now() - e.t < TXN_LATE) return ['Cancelling…', 'quiet', ''];
+    if (e.status === 'pending' && e.wait && !held()) return Date.now() - e.t >= TXN_LATE ? ['Not sent', 'warn', 'The page was closed while this was waiting. Nothing was sent.']
+      : ['Waiting for Bungie', 'quiet', 'Bungie still shows where this item was before its last move. The change is sent as soon as it shows the new place, or not at all.'];
     // the page was closed while it was being sent: nobody will finish this card, and what happened is not known
     if (e.status === 'pending' && (held() || Date.now() - e.t >= TXN_LATE)) e = Object.assign({}, e, { status: 'unknown', bungieOp: 1 });
     if (e.status === 'accepted' && e.ev){
@@ -109,7 +123,7 @@
       '<div class="sb-body"><div class="sb-top"><b>' + esc(e.name || 'Item') + '</b><span class="sb txn-badge txn-' + esc(cls) + '">' + esc(label) + '</span></div>' +
       '<div class="dim-lbl">' + esc(TXN_OP[e.op] || e.op || '') + (e.from ? ' from ' + esc(e.from) : '') + (e.to ? ' to ' + esc(e.to) : '') + '</div>' +
       (text ? '<div class="dim-lbl' + (err ? ' err' : '') + '">' + esc(text) + '</div>' : '') +
-      '<div class="sloc">' + (cls !== 'quiet' || e.status !== 'pending' ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
+      '<div class="sloc">' + (cls !== 'quiet' || e.status !== 'pending' ? '<button class="ghost" data-txndismiss="' + esc(e.txnId) + '">Dismiss</button>' : e.wait && !e.stop ? '<button class="ghost" data-txncancel="' + esc(e.txnId) + '">Cancel</button>' : '') + '<span class="sw">' + timeAgo(e.t) + '</span></div></div></div>';
   }
   // Any overlay the player is actively using -- item details, Transfer/Import/Export/Apply dialogs, a
   // uiConfirm() confirmation, the Postmaster drawer, the Activity drawer itself, or the mobile nav drawer --
@@ -137,11 +151,14 @@
   function renderTxnFloat(){
     let host = document.getElementById('txnFloat');
     if (!host){ host = document.createElement('div'); host.id = 'txnFloat'; host.setAttribute('aria-live', 'polite'); document.body.appendChild(host); }
-    if (!mine() || overlayOpen()){ host.innerHTML = ''; return; }
+    // over an item's details or the Postmaster only a change that is waiting is shown, at the bottom: its Cancel must be in reach
+    const over = overlayOpen(), root = document.documentElement.classList, drawer = document.getElementById('stream');
+    host.classList.toggle('over', over);
+    if (!mine() || (over && (root.contains('uic-open') || root.contains('sn-open') || (drawer && !drawer.classList.contains('hidden'))))){ host.innerHTML = ''; return; }
     const now = Date.now();
-    const cards = load().filter(e => e.kind === 'txn' && !(e.status === 'verified' && now - (e.verifiedAt || e.t) > 5000)).slice(0, 5);
+    const cards = load().filter(e => e.kind === 'txn' && !(e.status === 'verified' && now - (e.verifiedAt || e.t) > 5000) && (!over || (e.status === 'pending' && e.wait))).slice(0, 5);
     host.innerHTML = cards.map(txnHtml).join('');
-    host.querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
+    host.querySelectorAll('[data-txndismiss], [data-txncancel]').forEach(b => b.onclick = () => b.dataset.txncancel ? txnStop(b.dataset.txncancel) : txnDismiss(b.dataset.txndismiss));
     // draw again when the next open card reaches 3 minutes
     clearTimeout(lateT);
     const next = Math.min(...cards.filter(e => e.status === 'accepted' && e.ev && !e.shown && !e.note).map(e => (e.sentAt || e.t) + TXN_LATE - now).filter(ms => ms > 0));
@@ -482,7 +499,7 @@
       if (own && typeof runAction === 'function' && typeof streamOpen === 'function'){ if (b.dataset.sact === 'open') streamOpen(own); else Promise.resolve(runAction(b.dataset.sact, id, b)).then(renderStream); return; }
       const g = state.gear && state.gear.get(id); if (g) actOther(b.dataset.sact, g, b);
     });
-    $('streamList').querySelectorAll('[data-txndismiss]').forEach(b => b.onclick = () => txnDismiss(b.dataset.txndismiss));
+    $('streamList').querySelectorAll('[data-txndismiss], [data-txncancel]').forEach(b => b.onclick = () => b.dataset.txncancel ? txnStop(b.dataset.txncancel) : txnDismiss(b.dataset.txndismiss));
   }
   window.renderStream = renderStream;
 

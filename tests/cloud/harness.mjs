@@ -69,6 +69,22 @@ export function fakeBungie(){
     queue(kind, ...b){ (this.next[kind] = this.next[kind] || []).push(...b); },
     tokenCalls(){ return this.calls.filter(c => c.kind === 'refresh').length; }
   };
+  /* Test only: a Bungie that answers late. Moves and equips really change where a copy is; the single item read shows where
+     it was B.late.ms ago. A change from a place the copy is not in is refused (a model: what the real one does in every such
+     case is not established). B.late = null: nothing ever moves by itself, as before. */
+  B.late = null;
+  const track = id => (B.late.at[id] = B.late.at[id] || [{ t: 0, c: (Object.values(B.users).map(u => u.items[id]).find(Boolean) || {}).characterId || '' }]);
+  const nowAt = id => track(id)[track(id).length - 1].c;
+  B.moveTo = (id, c) => track(id).push({ t: Date.now(), c });
+  const lateWrite = (path, b) => {
+    const cid = String(b.characterId), id = String(b.itemId), op = path.split('/').filter(Boolean).pop();
+    const need = op === 'EquipItem' || b.transferToVault ? cid : '';
+    if (op !== 'EquipItem' && op !== 'TransferItem') return null;
+    if (nowAt(id) !== need) return { ErrorCode: 1623, ErrorStatus: 'DestinyItemNotFound', Message: 'The item requested was not found.' };
+    if (op === 'TransferItem') B.moveTo(id, b.transferToVault ? '' : cid);
+    return null;
+  };
+  const lateItem = (id, it) => { const seen = track(id).filter(x => x.t <= Date.now() - B.late.ms).pop() || track(id)[0]; return Object.assign({}, it, { characterId: seen.c || undefined }); };
   const J = (o, s, h) => new Response(JSON.stringify(o), { status: s || 200, headers: Object.assign({ 'Content-Type': 'application/json' }, h) });
   const misbehave = how => {
     if (how === 'timeout') throw new DOMException('timed out', 'TimeoutError');
@@ -143,9 +159,9 @@ export function fakeBungie(){
     if (kind === 'memberships') return J({ ErrorCode: 1, Response: { bungieNetUser: { membershipId: bnet }, destinyMemberships: user.memberships, primaryMembershipId: user.primary } });
     const m = u.pathname.match(/\/Destiny2\/\d+\/Profile\/(\d+)\//);
     if (m && !user.memberships.some(x => x.membershipId === m[1])) return J({ ErrorCode: 1601, ErrorStatus: 'DestinyAccountNotFound' }, 500);
-    if (kind === 'write'){ B.writes.push({ path: u.pathname, body: JSON.parse(init.body), bnet }); return J(B.writeAnswer || { ErrorCode: 1, ErrorStatus: 'Success', Response: 0 }); }
+    if (kind === 'write'){ B.writes.push({ path: u.pathname, body: JSON.parse(init.body), bnet }); const no = B.late && lateWrite(u.pathname, JSON.parse(init.body)); if (no) return J(no, 500); return J(B.writeAnswer || { ErrorCode: 1, ErrorStatus: 'Success', Response: 0 }); }
     if (kind === 'item'){
-      const it = user.items[u.pathname.match(/\/Item\/(\d+)\//)[1]];
+      const iid = u.pathname.match(/\/Item\/(\d+)\//)[1], it = B.late && user.items[iid] ? lateItem(iid, user.items[iid]) : user.items[iid];
       if (!it) return J({ ErrorCode: 1623, ErrorStatus: 'DestinyItemNotFound', Message: 'The item requested was not found.' }, 500);
       return J({ ErrorCode: 1, Response: Object.assign({ item: { data: Object.assign({ itemHash: it.itemHash }, it.state !== undefined ? { state: it.state } : {}) } },
         it.equipped !== undefined ? { instance: { data: { isEquipped: it.equipped } } } : {}, it.characterId ? { characterId: it.characterId } : {}) });

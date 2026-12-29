@@ -380,5 +380,28 @@ const still = (w, id) => w.m.waiting(id) && w.m.unsettled() === 1;
   check(w.m.look(a, 'EquipItem', B('1', C1)) === true && w.m.look(a, 'EquipItem', B('1', C2)) === false && w.m.look(a, 'EquipItem', B('7', C1)) === null
     && w.m.look(a, 'SetLockState', B('3', C1, { state: true })) === true && w.m.look(nolock, 'SetLockState', B('1', C1, { state: false })) === null && w.m.look(part, 'EquipItem', B('1', C1)) === null, 'evidence: look says yes, no, or cannot tell');
 }
+// ---- moved(): where the app's own accepted moves took a copy (core.js settleItem asks Bungie again because of it, never sends because of it)
+{
+  const w = world(), a = answer(10, { 1: 'v', 2: C1 });
+  draw(w, a);
+  check(w.m.moved('1') === null && w.m.moved('0') === null && w.m.moved('') === null, 'moved: nothing for a copy this app has not moved, or a stack');
+  pull(w, '1', C1);
+  let m = w.m.moved('1');
+  check(m.to === C1 && m.was.length === 1 && m.was[0] === 'v', 'moved: from the Vault to a character', m);
+  draw(w, answer(20, { 1: C1, 2: C1 }));
+  check(w.m.moved('1') && w.m.moved('1').to === C1, 'moved: still known once a profile answer has shown it: the single item read can be older');
+  vaultIt(w, '1', C1); m = w.m.moved('1');
+  check(m.to === 'v' && m.was.includes(C1) && !m.was.includes('v'), 'moved: and back', m);
+  equip(w, '2', C1); m = w.m.moved('2');
+  check(m.to === C1 && !m.was.includes(C1), 'moved: an equip leaves the copy on its character', m);
+  lock(w, '2', C1, true);
+  check(w.m.moved('2').to === C1, 'moved: a lock says nothing about the place');
+  w.now += w.m.PENDING_MS + 1;
+  check(w.m.moved('1') === null && w.m.moved('2') === null, 'moved: forgotten after 3 minutes');
+  const x = world(); draw(x, a); pull(x, '1', C1); x.owner = '200:200001';
+  check(x.m.moved('1') === null, 'moved: nothing for another account');
+  const off = world(); draw(off, a); pull(off, '1', C1); off.mem.set('invModel', '0');
+  check(off.m.moved('1') === null, 'moved: nothing with the model switched off');
+}
 console.log('\n' + (n - fails) + ' passed, ' + fails + ' failed');
 process.exit(fails ? 1 : 0);
