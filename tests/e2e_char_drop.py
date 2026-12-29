@@ -50,7 +50,7 @@ async def main():
             await pg.reload(); await pg.wait_for_selector('.ctile[data-item="K1"]', timeout=20000); await pg.wait_for_function('!state.scanning && gameChangesOn()'); await pg.wait_for_timeout(500)
             await pg.evaluate("setStatus('')"); W['writes'].clear(); W['fail'] = None
         T = lambda i: '.ctile[data-item="%s"]' % i
-        async def grab(src, to, mid=None):
+        async def grab(src, to, mid=None, sends=True):
             """A real drag; mid runs while the mouse button is held."""
             # both places in one step, and again when the page was just being drawn
             for _ in range(80):
@@ -64,11 +64,12 @@ async def main():
             if mid: await mid()
             await pg.mouse.move(z['x'] + z['width'] / 2 + 2, z['y'] + z['height'] / 2 + 2, steps=2)
             await pg.mouse.up()
-            # done when nothing is busy any more, however slow the machine; a tile that stays busy is found by the checks below
-            for _ in range(60):
+            # A drop that sends something is done when nothing is busy any more, however slow the machine. One that sends nothing
+            # has no answer to wait for: its tile must be free within a second, not by some later redraw.
+            for _ in range(60 if sends else 4):
                 await pg.wait_for_timeout(250)
                 if not await stuck(): break
-            await pg.wait_for_timeout(150)
+            if sends: await pg.wait_for_timeout(150)
         said = lambda: pg.evaluate("document.getElementById('status').textContent")
         stuck = lambda: pg.evaluate("document.querySelectorAll('.busy, .dragging, .dover, .dropping').length + (dragging ? 1 : 0)")
         worn = lambda b: pg.evaluate("b => (state.full.find(c => c.id === 'h1').items.find(i => i.b === b && i.equipped) || {}).id", b)
@@ -78,6 +79,7 @@ async def main():
         check(W['writes'] == [('EquipItem', 'K2', 'h1')], 'dropped on the equipped item of its slot: equipped, one request', W['writes'])
         check(await worn(KIN) == 'K2' and await pg.locator('.ctile.big' + '[data-item="K2"]').count() == 1, 'and the page shows it equipped', await worn(KIN))
         check(await stuck() == 0, 'nothing is left busy', await stuck())
+        await pg.wait_for_timeout(3000); check(len(W['writes']) == 1, 'and no second request comes later', W['writes'])
         await fresh('one'); W['fail'] = 1623; await grab(T('K2'), T('K1'))
         check(len(W['writes']) == 1 and 'Refused by Bungie' in await said() and await stuck() == 0 and await worn(KIN) == 'K1', 'refused by Bungie: said once, not sent again, nothing left busy', (W['writes'], await said()))
         await fresh('one'); await grab(T('K2'), T('E1'))
@@ -99,12 +101,12 @@ async def main():
         check(W['writes'] == [('TransferItem', 'K2', 'h1')] and await stuck() == 0, 'the Vault tab still works', W['writes'])
 
         print('All + vault: dropped where it was')
-        await fresh('all'); await grab(T('V1'), T('V2'))
+        await fresh('all'); await grab(T('V1'), T('V2'), sends=False)
         check(not W['writes'], 'a vault item dropped back on the vault: nothing is sent', W['writes'])
         check(await stuck() == 0, 'its tile is not left busy', await stuck())
         await pg.locator(T('V1')).click(timeout=3000) if not await stuck() else None
         check(await pg.locator('#cPop:not(.hidden)').count() == 1, 'and it still opens with a real click')
-        await fresh('all'); await grab(T('K2'), T('K3'))
+        await fresh('all'); await grab(T('K2'), T('K3'), sends=False)
         check(not W['writes'] and await stuck() == 0, 'a character item dropped back on its own cell: the same', (W['writes'], await stuck()))
         await fresh('all'); await grab(T('V1'), T('K1'))
         check(W['writes'] == [('TransferItem', 'V1', 'h1'), ('EquipItem', 'V1', 'h1')] and await worn(KIN) == 'V1', 'control: from the vault onto an equipped item moves it, then equips it', W['writes'])
