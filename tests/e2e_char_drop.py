@@ -52,14 +52,23 @@ async def main():
         T = lambda i: '.ctile[data-item="%s"]' % i
         async def grab(src, to, mid=None):
             """A real drag; mid runs while the mouse button is held."""
-            await pg.locator(src).scroll_into_view_if_needed()
-            a, z = await pg.locator(src).bounding_box(), await pg.locator(to).bounding_box()
+            # both places in one step, and again when the page was just being drawn
+            for _ in range(80):
+                both = await pg.evaluate("q => { const e = q.map(x => document.querySelector(x)); if (!e.every(Boolean)) return null; e[0].scrollIntoView({ block: 'nearest' }); return e.map(x => { const r = x.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }); }", [src, to])
+                if both: break
+                await pg.wait_for_timeout(100)
+            a, z = both
             await pg.mouse.move(a['x'] + a['width'] / 2, a['y'] + a['height'] / 2); await pg.mouse.down()
             await pg.mouse.move(a['x'] + a['width'] / 2 + 12, a['y'] + a['height'] / 2 + 12, steps=3)
             await pg.mouse.move(z['x'] + z['width'] / 2, z['y'] + z['height'] / 2, steps=6)
             if mid: await mid()
             await pg.mouse.move(z['x'] + z['width'] / 2 + 2, z['y'] + z['height'] / 2 + 2, steps=2)
-            await pg.mouse.up(); await pg.wait_for_timeout(700)
+            await pg.mouse.up()
+            # done when nothing is busy any more, however slow the machine; a tile that stays busy is found by the checks below
+            for _ in range(60):
+                await pg.wait_for_timeout(250)
+                if not await stuck(): break
+            await pg.wait_for_timeout(150)
         said = lambda: pg.evaluate("document.getElementById('status').textContent")
         stuck = lambda: pg.evaluate("document.querySelectorAll('.busy, .dragging, .dover, .dropping').length + (dragging ? 1 : 0)")
         worn = lambda b: pg.evaluate("b => (state.full.find(c => c.id === 'h1').items.find(i => i.b === b && i.equipped) || {}).id", b)
