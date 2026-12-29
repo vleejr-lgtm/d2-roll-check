@@ -799,7 +799,8 @@ function holdFacts(h){
   const i = h.i; if (!i) return h.gone ? 'Your last read does not show this copy any more, so this page cannot say where it is.' : h.id ? 'This page does not show where this copy is now.' : '';
   const perks = Array.isArray(i.active) ? i.active.join(', ') : '', note = window.noteForShared ? noteForShared(i.id) : '';
   let n = 0; try { for (const g of state.gear.values()) if (g.hash === i.hash) n++; } catch {}
-  return 'This copy, as last read: ' + [h.place, i.equipped ? 'equipped' : '', i.power ? 'Power ' + i.power : '', h.tier ? 'Tier ' + h.tier : '', i.arch || '', i.total ? 'total ' + i.total : '', i.locked === undefined ? '' : i.locked ? 'locked' : 'not locked'].filter(Boolean).join(' · ') + '.' +
+  // the page draws accepted changes before Bungie shows them (inventory.js): then this is not what was last read
+  return (invWait(h.id) ? 'This copy, as this page shows it, with an earlier change Bungie accepted and does not show yet: ' : 'This copy, as last read: ') + [h.place, i.equipped ? 'equipped' : '', i.power ? 'Power ' + i.power : '', h.tier ? 'Tier ' + h.tier : '', i.arch || '', i.total ? 'total ' + i.total : '', i.locked === undefined ? '' : i.locked ? 'locked' : 'not locked'].filter(Boolean).join(' · ') + '.' +
     (perks ? '\nPerks: ' + perks + '.' : '') + (note ? '\nYour note: ' + (note.length > 120 ? note.slice(0, 120) + '…' : note) : '') +
     (n > 1 ? '\nYou have ' + n + ' of these. Only this one is blocked: it carries the red Blocked mark in your lists.' : '');
 }
@@ -1416,7 +1417,8 @@ function reconcileTxns(path, since, res){
 function invSafe(fn){ try { if (typeof InvModel !== 'undefined') return fn(); } catch (e){ console.warn('inventory', e); } }
 // what a page draws from this answer (the answer itself when nothing applies); never used for checks or verification
 const invView = p => invSafe(() => InvModel.view(p, typeof state === 'object' && state.acct ? state.acct.membershipId : '')) || p;
-const invOpen = id => !!invSafe(() => InvModel.open(id));       // a change is pending: never a cleanup candidate or moved aside
+// a change is pending, or Bungie never confirmed one: never a cleanup candidate or moved aside
+const invOpen = id => !!invSafe(() => InvModel.open(id)) || !!invSafe(() => id && String(id) !== '0' && writeHold.get(holdKey(acctOwnerNow(), { itemId: String(id) })));
 const invWait = id => !!invSafe(() => InvModel.waiting(id));    // accepted, not yet shown or verified: marked on its tile
 const INV_WAIT_TIP = 'waiting for Bungie';
 // for pages that keep their own item records (My Weapons, Armor Triage): where each pending copy is now

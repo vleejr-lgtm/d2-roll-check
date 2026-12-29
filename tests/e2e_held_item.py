@@ -156,6 +156,21 @@ async def main():
             await pg.locator('.wcard[data-open="%s"] [data-act="lock"]' % HELD_W).click(); await pg.wait_for_timeout(600)
             check(W['writes'] == [('SetLockState', HELD_W)], 'the released copy works again, one request', W['writes']); await two.close()
 
+            # two holds: the notice and Review mean the same one, only that one is released, and keeping it blocked offers the other next
+            lines = "(k => localStorage.getItem('writeHold:1:1|i:' + k) !== null)"
+            for allow in (True, False):
+                await clean(); await go('vault.html', PAGES[0][1]); await pg.evaluate("a => (%s)(...a)" % HOLD.replace('Date.now() - 1000', 'Date.now() - 9000'), [W1[1], 'EquipItem', {'characterId': 'c1'}, 1]); await pg.evaluate("a => (%s)(...a)" % HOLD, [A1[1], 'SetLockState', {'state': True}, 2])
+                await pg.evaluate("drawHolds()"); t = await notice(); await pg.click('#holdNotice [data-holdreview]'); body = await pg.inner_text('#uicBody'); await pg.click('#uicOk' if allow else '#uicNo'); await pg.wait_for_timeout(400)
+                left = [await pg.evaluate(lines + "('%s')" % i) for i in (W1[1], A1[1])]; t2 = await notice(); await pg.click('#holdNotice [data-holdreview]'); body2 = await pg.inner_text('#uicBody'); await pg.click('#uicNo')
+                check('Chroma Rush (Vault) and 1 more' in t and 'Equip Chroma Rush' in body and left == [not allow, True] and 'Crest of Alpha Lupi (Vault)' in t2 and 'Lock Crest of Alpha Lupi' in body2, 'two holds, the first %s: the notice names the one Review opens, then the other' % ('allowed' if allow else 'kept'), (t, body, left, t2, body2))
+            # accepted but not shown yet, then a change without an answer: the dialog does not call the page's own state the last read
+            await clean(); await pg.evaluate("InvModel.clear()"); await go('vault.html', PAGES[0][1]); await pg.evaluate("setLock(byId('%s'), true).then(() => 0, () => 0)" % W1[1]); await pg.evaluate("a => (%s)(...a)" % HOLD, [W1[1], 'SetLockState', {'state': False}, 1]); await pg.evaluate("drawHolds()")
+            await pg.click('#holdNotice [data-holdreview]'); body = await pg.inner_text('#uicBody'); await pg.click('#uicNo'); check('as last read' not in body and 'Bungie accepted and does not show yet' in body, 'an accepted change is not called the last read', body)
+            # a blocked copy is never suggested for cleanup, unlocked in bulk or moved aside
+            await clean(); await pg.evaluate("InvModel.clear()"); await go('armor.html', PAGES[2][1]); clean_ = "state.items.filter(i => elOf(i).cl === 'candidate').map(i => i.id)"; had = await pg.evaluate(clean_)
+            pick = had[0] if had else ''; await pg.evaluate("a => (%s)(...a)" % HOLD, [pick, 'SetLockState', {'state': True}, 2]); now = await pg.evaluate(clean_)
+            check(len(had) > 1 and sorted(now) == sorted(set(had) - {pick}) and await pg.evaluate("i => [elOf(byId(i)).junk, keepLockedA(byId(i)), invOpen(i)]", pick) == [False, True, True], 'Armor Triage: a blocked piece is no cleanup candidate and gets no junk tag, the others stay as they were', (had, now))
+
             # several, a missing copy, a stack, an unreadable record
             await clean(); await pg.evaluate("a => (%s)(...a)" % HOLD, [W1[1], 'EquipItem', {'characterId': 'c1'}, 1])
             for i in A1[:2]: await pg.evaluate("a => (%s)(...a)" % HOLD, [i, 'SetLockState', {'state': True}, 2])

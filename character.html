@@ -853,7 +853,7 @@ function wireDragOne(c){
   const root = $('cView'), tabs = $('cTabs');
   root.querySelectorAll('[draggable=true]').forEach(t => {
     t.addEventListener('dragstart', e => { const f = findAny(t.dataset.item); if (!f) return e.preventDefault(); dragging = f; closePop(); t.classList.add('dragging'); tabs.classList.add('dropping'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', t.dataset.item); } catch {} });
-    t.addEventListener('dragend', () => { t.classList.remove('dragging'); tabs.classList.remove('dropping'); tabs.querySelectorAll('.dover').forEach(x => x.classList.remove('dover')); dragging = null; if (renderLater){ renderLater = false; render(); } if (dropNo){ setStatus(dropNo, true); dropNo = ''; } });
+    t.addEventListener('dragend', () => { t.classList.remove('dragging'); tabs.classList.remove('dropping'); [tabs, root].forEach(p => p.querySelectorAll('.dover').forEach(x => x.classList.remove('dover'))); dragging = null; if (renderLater){ renderLater = false; render(); } if (dropNo){ setStatus(dropNo, true); dropNo = ''; } });
   });
   root.querySelectorAll('[data-eqb]').forEach(z => {
     z.addEventListener('dragover', e => { if (!dragging) return; dropNo = slotWhy(dragging.i, +z.dataset.eqb, c); if (dropNo) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; z.classList.add('dover'); });
