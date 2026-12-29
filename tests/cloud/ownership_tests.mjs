@@ -37,10 +37,10 @@ for (const [name, x] of Object.entries(OPS)){
   if (name !== 'setLockState'){ await fresh(); r = await act(name, Object.assign({}, x, { characterId: MY2 })); ok(refused(r, 409, 'item_moved'), name + ', the copy is on another character of mine: refused', seen(r)); }
 }
 // answers that are not a complete answer about exactly this copy
-const full = { ErrorCode: 1, Response: { item: { data: { itemHash: 111 } }, characterId: FOREIGN } };
+const full = { ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInstanceId: ON } }, characterId: FOREIGN } };
 for (const [what, answer] of [
   ['an error that still carries a character', J({ ErrorCode: 1623, Response: full.Response }, 500)], ['a server error with a complete body', J(full, 500)], ['no item in it', J({ ErrorCode: 1, Response: { characterId: FOREIGN } })],
-  ['an item without its definition', J({ ErrorCode: 1, Response: { item: { data: {} }, characterId: FOREIGN } })], ['a definition that is not a number', J({ ErrorCode: 1, Response: { item: { data: { itemHash: '111' } }, characterId: FOREIGN } })],
+  ['a copy it does not name', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111 } }, characterId: FOREIGN } })], ['an item without its definition', J({ ErrorCode: 1, Response: { item: { data: { itemInstanceId: ON } }, characterId: FOREIGN } })], ['a definition that is not a number', J({ ErrorCode: 1, Response: { item: { data: { itemHash: '111', itemInstanceId: ON } }, characterId: FOREIGN } })],
   ['another copy', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInstanceId: '42' } }, characterId: FOREIGN } })], ['throttled', J({ ErrorCode: 36, ThrottleSeconds: 1 })], ['no connection', 'network'], ['a time out', 'timeout'], ['not readable', 'html']]){
   await fresh(); B.queue('item', answer); const r = await act('equipItem', { characterId: FOREIGN });
   ok(refused(r, 403, 'not_your_character') && r.sent.filter(k => k === 'item').length === 1 && r.sent.includes('profile'), 'an item answer that is ' + what + ' proves no character: the list says no, nothing sent, asked once', seen(r));
@@ -48,6 +48,8 @@ for (const [what, answer] of [
 for (const [what, answer, status, code] of [['another copy', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInstanceId: '42' } }, characterId: C } }), 409, 'item_mismatch'], ['throttled', J({ ErrorCode: 36 }), 409, 'item_not_found'], ['not readable', 'html', 502, 'preflight_failed']]){
   await fresh(); B.queue('item', answer); const r = await act('equipItem'); ok(refused(r, status, code) && r.sent.filter(k => k === 'item').length === 1, 'my own character, and an item answer that is ' + what + ': ' + code + ', the read is not repeated', seen(r));
 }
+{ await fresh(); B.queue('item', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111 } }, characterId: C } })); const r = await act('equipItem'); ok(r.status === 200 && r.sent.includes('profile') && B.writes.length === 1, 'my own character, and an answer that does not name the copy: the list is asked and says yes', seen(r)); }
+{ await fresh(); B.queue('item', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInstanceId: ON } }, characterId: '0' } })); const r = await act('equipItem', { characterId: '0' }); ok(refused(r, 403, 'not_your_character'), 'character "0" is nobody, whatever an answer says', seen(r)); }
 { await fresh(); B.queue('item', J({ ErrorCode: 1, Response: { item: { data: { itemHash: 111, itemInstanceId: ON } }, characterId: +C } })); const r = await act('equipItem'); ok(r.status === 200 && !r.sent.includes('profile'), 'a complete answer that names the copy itself counts', seen(r)); }
 
 console.log('3. the outcome and its security event');
@@ -77,6 +79,21 @@ for (const [want, go] of Object.entries(cases)){
   r = await act('equipItem').finally(() => { W.env.DB = db; W.env.HASH_KEY = key; }); ok(B.writes.length === 1 && r.status !== 401 && r.json && r.json.outcome === 'ok', 'even a database or key that throws at once does not take the answer away', seen(r));
   await fresh(); before = l => { if (l.some(q => q.startsWith('INSERT INTO action_ops'))) throw new Error('claim'); }; r = await act('equipItem'); before = null;
   ok(!r.sent.includes('item') && !r.sent.includes('write') && !B.writes.length, 'the claim cannot be stored: nothing is asked and nothing is sent', seen(r));
+}
+{ // the first batch is written late, after the second try
+  await fresh(); let held = null; const db = W.env.DB, batch = db.batch.bind(db); W.env.DB = { prepare: db.prepare.bind(db), batch: l => { if (RECORD(l.map(x => x[Q])) && !held){ held = () => batch(l); return Promise.reject(new Error('no answer yet')); } return batch(l); } };
+  const r = await act('equipItem'); W.env.DB = db; await held(); const s = await state(); ok(r.status === 200 && s.ops === 'ok' && s.events === 'ok', 'a batch that is carried out only after the second try: still one event', s);
+  // written, its answer lost, and the second try fails as well: the event is not stored a second time by itself
+  await fresh(); let n = 0; before = l => { if (RECORD(l) && l.length === 2 && ++n === 2) throw new Error('second try'); }; after = l => { if (RECORD(l) && l.length === 2 && n === 1) throw new Error('answer lost'); }; await act('equipItem'); before = after = null;
+  const q = await state(); ok(n === 2 && q.ops === 'ok' && q.events === 'ok', 'written, its answer lost, the second try failed too: still one event', [n, q]);
+  // the claim's row is gone (the account was deleted meanwhile) and the first try fails: the event is still recorded
+  await fresh(); n = 0; B.queue('write', async () => { await real.prepare('DELETE FROM action_ops').run(); }); before = l => { if (RECORD(l) && !n){ n = 1; throw new Error('once'); } }; await act('equipItem'); before = null;
+  const d = await state(); ok(d.ops === '' && d.events === 'ok', 'the claim is gone when the outcome comes: the event is still recorded, once', d);
+}
+{ // a database that is very slow after the send does not hold the answer back
+  await fresh(); let slow = false; before = l => slow && l.length ? new Promise(r => setTimeout(r, 4500)) : null; B.queue('write', () => { slow = true; }); const t = Date.now(), r = await act('equipItem'), took = Date.now() - t; slow = false;
+  const early = (await state()).ops; await Promise.all(W.waits.splice(0)); before = null; const s = await state();
+  ok(r.status === 200 && r.json.outcome === 'ok' && took > 2500 && took < 4300 && early === 'pending' && s.ops === 'ok' && s.events === 'ok', 'a slow database: the answer comes after 3 seconds, the record is finished after it', [took, early, s]);
 }
 { // the same operation twice at the same moment
   await fresh(); const rs = await Promise.all([1, 2, 3, 4].map(() => act('equipItem', { opId: 'own-same-moment-1' }))), s = await state();

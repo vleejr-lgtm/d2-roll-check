@@ -47,6 +47,7 @@ function validate(op, b){
   }
   if (op.fields.includes('itemId') && b.itemId === '0' && !op.stack) throw new HttpError(400, 'bad_itemId');
 }
+const RECORD_WAIT = 3000;   // ms the player's answer waits for the record at most
 // The definition flags that decide whether Bungie allows a change at all (allowActions: only an explicit false), read
 // from Bungie with the server's own key (never from the client) and kept for an hour. Unreadable = not checked = nothing is sent.
 const DEF_TTL = 3600e3, defRules = new Map();
@@ -74,11 +75,13 @@ function itemReadWord(status, j){
   return j.ErrorCode === 5 ? 'unavailable' : 'other_error';
 }
 /* Whose character is it, and where is the item: the owner rule of every change.
-   Bungie's answer to the single item read is asked for under this session's own membership and names the character that holds
-   the copy, so an answer that names the character of the request proves that it belongs to this account, from the same moment
-   as the item itself. Only a complete answer for exactly this copy does. In every other case (the item is in the vault or
-   somewhere else, not found, throttled, unreadable, no item at all) the character list decides, as it always did, and a list
-   that cannot be read stops the change. Each is asked once: a failed read is judged as it is, never repeated. */
+   Bungie's answer to the single item read is asked for under this session's own membership and sign-in, and names the character
+   "that is holding the item". An answer that names exactly this copy and the character of the request is taken as proof that
+   the character is this account's, from the same moment as the item itself. (That the item belongs to the membership in the
+   address is how Bungie behaves, not something its documentation promises; the change itself is sent with this player's
+   sign-in, so Bungie still refuses another account's character.) In every other case (no copy named, in the vault or somewhere
+   else, not found, throttled, unreadable, no item at all) the character list decides, as it always did, and a list that cannot
+   be read stops the change. Each is asked once: a failed read is judged as it is, never repeated. */
 async function preflight(deps, env, s, op, b, token){
   const base = '/Destiny2/' + s.membership_type + '/Profile/' + s.membership_id;
   const one = op.fields.includes('itemId') && b.itemId !== '0';
@@ -89,7 +92,7 @@ async function preflight(deps, env, s, op, b, token){
   }
   const item = !unread && j && j.ErrorCode === 1 && j.Response && j.Response.item && j.Response.item.data;
   const on = item && j.Response.characterId ? String(j.Response.characterId) : '';
-  const proven = r !== null && r.status === 200 && !!item && isUint32(item.itemHash) && on === b.characterId && (item.itemInstanceId === undefined || String(item.itemInstanceId) === b.itemId);
+  const proven = r !== null && r.status === 200 && !!item && isUint32(item.itemHash) && item.itemInstanceId != null && String(item.itemInstanceId) === b.itemId && on !== '0' && on === b.characterId;
   if (!proven){
     const p = await platformOk(deps, env, base + '/?components=200', token);
     const chars = p && p.characters && p.characters.data;
@@ -108,7 +111,7 @@ async function preflight(deps, env, s, op, b, token){
   const itemRead = itemReadWord(r.status, j);
   if (!j || typeof j.ErrorCode !== 'number') throw new HttpError(502, 'preflight_failed', { itemRead });
   if (!item) throw new HttpError(409, 'item_not_found', { itemRead });
-  if (item.itemInstanceId !== undefined && String(item.itemInstanceId) !== b.itemId) throw new HttpError(409, 'item_mismatch', { itemRead });   // an answer about another copy
+  if (item.itemInstanceId != null && String(item.itemInstanceId) !== b.itemId) throw new HttpError(409, 'item_mismatch', { itemRead });   // an answer about another copy
   if (b.itemReferenceHash != null && item.itemHash !== b.itemReferenceHash) throw new HttpError(409, 'item_mismatch', { itemRead });
   // equip and lock name no definition: the hash is the one Bungie just showed for this copy
   if ((op === OPS.equipItem || op === OPS.setLockState) && (await itemRules(deps, env, item.itemHash)).noActions) throw new HttpError(403, 'actions_not_allowed');
@@ -176,17 +179,22 @@ async function actOnce(deps, env, ctx, s, req, name){
     if (!await env.DB.prepare('SELECT 1 AS n FROM sessions WHERE id_hash = ?1').bind(s.id_hash).first()) throw new HttpError(401, 'signin_required');
     throw new HttpError(409, 'duplicate_operation');   // it was there a moment ago: never treat it as new
   }
-  // The outcome and its security event, together in one transaction. The answer of a batch can be lost after it was written:
-  // the second try writes the event only while the outcome is still open, so there is one event, not two. If the database
-  // takes neither, each is tried by itself; without its outcome the claim stays as it is, and is never resent.
-  // Nothing in here may throw: after the send the player's answer is Bungie's, whatever happens to the record.
-  const record = async outcome => {
+  // The outcome and its security event, together in one transaction, the event only while the change has no outcome yet: the
+  // answer of a batch can be lost, or come after the next try, and there is still one event. If the database takes neither,
+  // each is tried by itself; without its outcome the claim stays as it is, and is never resent.
+  const store = async outcome => {
     const done = () => env.DB.prepare('UPDATE action_ops SET outcome = ?1 WHERE owner = ?2 AND op_id = ?3').bind(outcome, s.owner, b.opId);
     let row = null; try { row = await auditRow(deps, env, 'action', s.bnet_id, outcome); } catch { /* the outcome alone */ }
-    const tries = row ? [() => env.DB.batch([done(), eventStatement(env.DB, row)]), () => env.DB.batch([eventStatement(env.DB, row, s.owner, b.opId), done()])] : [];
-    for (const go of tries) try { await go(); return; } catch { /* the next way */ }
-    // each by itself, so that one that cannot be stored does not take the other with it; the event first, it asks whether the outcome is open
-    for (const st of [row && (() => eventStatement(env.DB, row, s.owner, b.opId)), done]) try { if (st) await st().run(); } catch { /* the claim stays: never resent */ }
+    const event = () => eventStatement(env.DB, row, s.owner, b.opId);
+    if (row) for (let n = 0; n < 2; n++) try { await env.DB.batch([event(), done()]); return; } catch { /* once more, then apart */ }
+    for (const st of [row && event, done]) try { if (st) await st().run(); } catch { /* the claim stays: never resent */ }
+  };
+  // Nothing in here may throw or hold the answer back for long: after the send it is Bungie's answer the player needs. A slow
+  // database goes on storing after it (waitUntil).
+  const record = async outcome => {
+    const stored = store(outcome).catch(() => {}); let t = 0;
+    try { ctx.waitUntil(stored); } catch { /* it is awaited below */ }
+    await Promise.race([stored, new Promise(r => { t = setTimeout(r, RECORD_WAIT); })]); clearTimeout(t);
   };
   try {
     await preflight(deps, env, s, op, b, token);

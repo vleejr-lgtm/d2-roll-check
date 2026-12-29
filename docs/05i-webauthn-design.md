@@ -198,6 +198,7 @@ isolate, player traffic included. (Windows CPU counters tick in about 15 ms step
 **CPU, the library alone** (`tests/cloud/wa_lib_bench.mjs`, Node V8, 300 calls after a warm up, no D1): ES256
 authentication 0.21 ms, RS256 authentication 0.16 ms, ES256 registration 0.16 ms, RS256 registration 0.05 ms per call.
 
+**Not CPU time, see `docs/worker-cpu.md` (found Dec 28 2026: these figures contain waiting).**
 **CPU, whole requests in workerd** (`tests/cloud/cpu_bench.mjs`, V8 profiler busy time of the worker isolate, local
 D1, average of 20; includes local binding and tracing overhead):
 
@@ -249,7 +250,7 @@ live acceptance: confirm `wrangler secret list --env staging` shows neither old 
 - `tests/e2e_cloud_admin.py`: the dashboard in Chromium against the bundled worker in workerd, a virtual USB security
   key enrolled with the code and used for the step-up.
 - `tests/cloud/admin_tests.mjs`, `api_tests.mjs`: the Access checks and the gate order, now ending in the step-up.
-- By hand: `tests/cloud/cpu_bench.mjs` (passkey scenarios added), `tests/cloud/wa_d1_count.mjs`.
+- By hand: `tests/cloud/cpu_bench.mjs` (it had passkey scenarios until Dec 28 2026; the corrected bench has none), `tests/cloud/wa_d1_count.mjs`.
 
 ## 14. Live acceptance (owner present, after a separate deployment approval)
 
