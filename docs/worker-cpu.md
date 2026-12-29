@@ -187,36 +187,44 @@ check right before it are unchanged.
 
 ### Measured locally
 
-`node tests/cloud/cpu_bench.mjs --against <ref> --n 300 --cold 20`, Ryzen 7 7800X3D, Windows. CPU of the event loop thread in
-ms, waiting not included. **Not Cloudflare's billed CPU:** use the shares, not the milliseconds.
+`node tests/cloud/cpu_bench.mjs --against <main before> --n 300 --cold 40` on commit `aba78d5`, Ryzen 7 7800X3D, Windows. CPU of the
+event loop thread in ms, waiting not included.
+
+**What these figures show, and what not.** They compare two versions on one machine. A good part of what a trip or a call costs
+here is workerd's own HTTP and sockets on the same thread, and whether Cloudflare counts that is not known. So neither the
+milliseconds nor the percentages are a forecast for Cloudflare, and they say nothing about the acceptance gate. Certain is: one
+trip and, where the item read is proof, one call less.
 
 | Warm, n 300 each | Before: p50 / p90 / p95 / max | Now: p50 / p90 / p95 / max | p50 |
 |---|---|---|---|
-| Equip | 2.88 / 3.19 / 3.31 / 5.78 | 2.39 / 2.71 / 2.89 / 6.87 | **-17 %** |
-| Lock | 2.84 / 3.14 / 3.21 / 4.24 | 2.41 / 2.67 / 2.81 / 6.98 | **-15 %** |
-| Move to the vault | 2.84 / 3.21 / 3.45 / 8.11 | 2.38 / 2.66 / 2.78 / 8.15 | **-16 %** |
-| Postmaster pull | 2.86 / 3.16 / 3.37 / 28.19 | 2.41 / 2.71 / 2.91 / 7.55 | **-16 %** |
-| Vault to character | 2.86 / 3.13 / 3.23 / 5.15 | 2.62 / 2.92 / 3.05 / 5.50 | **-8 %** |
-| Refused after the item read | 2.36 / 2.67 / 2.83 / 6.36 | 1.89 / 2.12 / 2.19 / 4.68 | **-20 %** |
-| Profile read | 1.35 / 1.58 / 1.69 / 37.12 | 1.37 / 1.58 / 1.74 / 4.35 | the same |
+| Equip | 2.62 / 2.97 / 3.26 / 24.88 | 2.21 / 2.44 / 2.60 / 4.83 | **-16 %** |
+| Lock | 2.61 / 2.88 / 3.02 / 11.34 | 2.19 / 2.47 / 2.63 / 4.55 | **-16 %** |
+| Move to the vault | 2.62 / 2.90 / 3.06 / 29.27 | 2.19 / 2.41 / 2.53 / 6.41 | **-16 %** |
+| Postmaster pull | 2.59 / 2.84 / 2.99 / 5.05 | 2.18 / 2.46 / 2.61 / 6.61 | **-16 %** |
+| Vault to character | 2.61 / 2.94 / 3.14 / 6.97 | 2.39 / 2.68 / 2.90 / 6.52 | **-8 %** |
+| Refused after the item read | 2.17 / 2.46 / 2.57 / 4.54 | 1.75 / 1.98 / 2.30 / 15.88 | **-19 %** |
+| Profile read (a small profile) | 1.24 / 1.44 / 1.53 / 3.70 | 1.22 / 1.41 / 1.49 / 3.72 | the same |
 
-| Cold, n 20 each | Before: p50 / p90 / p95 / max | Now: p50 / p90 / p95 / max | p50 |
+| New process, n 40 each | Before: p50 / p90 / p95 / max | Now: p50 / p90 / p95 / max | p50 |
 |---|---|---|---|
-| Equip, first request of a new process | 8.06 / 8.39 / 8.52 / 8.77 | 7.52 / 8.23 / 8.26 / 8.44 | -7 % |
-| Equip, second request | 3.80 / 4.09 / 4.11 / 4.21 | 3.23 / 3.41 / 3.50 / 3.62 | -15 % |
+| Equip, first request | 8.39 / 9.03 / 10.22 / 11.11 | 8.02 / 8.40 / 8.69 / 9.78 | -4 % |
+| Equip, second request | 3.42 / 3.89 / 4.19 / 4.53 | 3.00 / 3.29 / 3.38 / 3.60 | -12 % |
+| Move to the vault, first request | 8.52 / 8.83 / 8.91 / 10.19 | 8.03 / 8.31 / 8.40 / 9.45 | -6 % |
+| Move to the vault, second request | 3.49 / 3.68 / 3.75 / 4.24 | 3.01 / 3.28 / 3.39 / 3.47 | -14 % |
 
-The same code measured twice differs by 0.03 ms or less in the median (warm). Session, item read, token renewal and sync state are unchanged
-within that. The highest single values (28, 37, 48 ms) appear in any version and route: another program on the same machine.
-
-**The first request of a new process costs about two and a half times as much.** That share is hardly touched by this change.
+- Session, item read, token renewal and sync state are unchanged (within 2 %). The same code measured twice differed by up to 0.07 ms
+  in the median in any warm run, and by about 0.1 ms on a new process.
+- The first request of a new process costs about 3.5 times a warm one. That is hardly touched by this change. Starting the process and
+  loading the code come before it and are not in it.
+- Single high values (up to 48 ms) appear in both versions and any route, and not in every run. Their cause is not known.
 
 ### What the bench does
 
 `tests/cloud/cpu_bench.mjs` runs the bundled worker alone in a workerd process; the database and the fake Bungie are outside it.
 `cpu_clock.py` reads the CPU time of its event loop thread before and after each request. The versions take turns, and the new
 one runs twice, which shows the noise. Answers 40 ms later (`--wait 40`) make one equip last 332 instead of 4 ms and cost 0.75 ms
-more CPU (2.69 to 3.44), so waiting is not counted; the rest is the cost of being woken up. Counted besides the Worker's own
-code: HTTP and sockets on that thread. Not counted: garbage collection on other threads. Whether and how Cloudflare bills these
-is not known.
+more CPU (2.69 to 3.44), so waiting is not counted; the rest is probably the cost of being woken up. Not counted: garbage
+collection on other threads. The bench has no large profile, sign-in callback, sync push or passkey request: there is no valid CPU
+figure for those now.
 
 **The acceptance gate is unchanged and still open:** p99 below 8 ms per route, measured by Cloudflare.
