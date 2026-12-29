@@ -112,7 +112,7 @@ console.log('6. a request under way when the account is deleted leaves nothing b
   {
     await W.reset(); W.B.writes.length = 0;
     const a = await W.signIn('100'); await a.post('/api/settings/game-changes', { owner: a.owner, on: true });
-    const g = gate(); W.hooks.claim = [g.wait];
+    const g = gate(); W.hooks.open = [g.wait];   // right before the one batch that reads the session and claims
     const body = { owner: a.owner, opId: 'synthetic-op-000001', characterId: '100501', itemId: '1009001' };
     const pending = a.post('/api/actions/equipItem', body); await g.reached;
     await (await W.signIn('100')).post('/api/account/delete', { confirm: 'DELETE' }); g.open();

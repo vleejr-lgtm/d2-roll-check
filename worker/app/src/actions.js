@@ -2,7 +2,7 @@
    guards are not trusted: each check below is made by the server.
 
      1. WRITES_ENABLED must be "true" (off by default; not enabled anywhere).
-     2. A live session, same origin, CSRF token (app.js).
+     2. A live session, same origin, CSRF token (app.js; the session itself is read here, in one batch with 4 and 5).
      3. The request names the account it was started for, and it is the session's account. The server fills the
         membership; unknown fields are refused.
      4. The account's server side Allow In-Game Changes is on (no record = off).
@@ -13,7 +13,8 @@
         unreadable answer is "ambiguous": the caller reads back and decides. */
 import { HttpError, json, readJson, onlyKeys, isDigits, isUint32, isOpId } from './util.js';
 import { platformGet, platformPost, platformOk, platformGetPublic } from './bungie.js';
-import { tokenFor, grantStatement } from './grants.js';
+import { tokenFor, MARGIN } from './grants.js';
+import { readSession, acceptSession, sessionStatement, sessionLive } from './sessions.js';
 import { requireOwner } from './account.js';
 import { limitStatement, judgeLimit } from './limits.js';
 import { audit, auditRow, eventStatement } from './audit.js';
@@ -139,38 +140,64 @@ async function stillAllowed(deps, env, s){
 // work, not something a global write toggle should ever bypass.
 export const PHASE1_OPS = new Set(['transferItem', 'equipItem', 'setLockState', 'pullFromPostmaster']);
 
+// a change of this kind can be sent by this deployment
+export const canSend = (env, name) => env.WRITES_ENABLED === 'true' && PHASE1_OPS.has(name);
+
 // Every refusal before the dispatch below says so (sent: false), so the page never has to treat it as unknown.
 // duplicate_operation is the exception: the first request with that id may have been sent.
-export async function act(deps, env, ctx, s, req, name){
-  try { return await actOnce(deps, env, ctx, s, req, name); }
+// s: the session, for a change this deployment cannot send (it is refused here). For one it can, null and `key` (sessionKey): the
+// session is read here, with the rest, and nothing the request says counts before it is
+export async function act(deps, env, ctx, s, req, name, key){
+  try { return await actOnce(deps, env, ctx, s, req, name, key); }
   catch (e){
     if (e instanceof HttpError && e.code !== 'duplicate_operation') e.extra = Object.assign({ sent: false }, e.extra);
     throw e;
   }
 }
-async function actOnce(deps, env, ctx, s, req, name){
+async function actOnce(deps, env, ctx, s, req, name, key){
   if (!Object.prototype.hasOwnProperty.call(OPS, name)) throw new HttpError(404, 'unknown_operation');
   if (!PHASE1_OPS.has(name)) throw new HttpError(403, 'operation_not_enabled');
   const op = OPS[name];
   if (env.WRITES_ENABLED !== 'true') throw new HttpError(403, 'writes_disabled');
-  const b = await readJson(req, 2000);
-  requireOwner(s, b.owner);
-  validate(op, b);
+  // a request that is not in order is judged as ever: the session first, then the account, then the fields
+  const signedIn = async () => { s = await readSession(deps, env, req); if (!s) throw new HttpError(401, 'signin_required'); };
+  let b;
+  try { b = await readJson(req, 2000); } catch (e){ await signedIn(); throw e; }
+  try { if (typeof b.owner !== 'string' || !/^\d{1,20}:\d{1,20}$/.test(b.owner)) throw new HttpError(409, 'account_mismatch'); validate(op, b); }
+  catch (e){ await signedIn(); requireOwner(s, b.owner); throw e; }
   // the setting, the counter and the grant in one trip, judged in this order; no token is renewed before the first two passed.
   // While the setting is off nothing is counted.
-  const L = await limitStatement(env, 'act|' + s.owner, 120, 60, deps.now(), 1, { sql: 'EXISTS (SELECT 1 FROM game_changes WHERE owner = ?6 AND allow <> 0)', values: [s.owner] });
-  let setting, counted, grant;
+  // With them the session and the claim of the operation id. Whoever's account the request names, the
+  // setting and the grant are those of the session, and nothing is counted or claimed unless the session is live and is that
+  // account's. The claim is stored only when all the others hold too: setting on, within the limit (the same rule as the counter's
+  // own, asked before it counts), a grant whose token needs no renewal. In every other case it is made further down, as ever.
+  await deps.hook('open', { op: name });
+  const now = deps.now(), hash = key.id_hash, on = 'EXISTS (SELECT 1 FROM game_changes WHERE owner = ';
+  const L = await limitStatement(env, 'act|' + b.owner, 120, 60, now, 1, { sql: on + '?6 AND allow <> 0) AND ' + sessionLive(7, 6, 8), values: [b.owner, hash, now] });
+  const early = env.DB.prepare("INSERT INTO action_ops (owner, op_id, op, outcome, at) SELECT ?1, ?2, ?3, 'pending', ?4 WHERE " + sessionLive(5, 1, 4) + ' AND ' + on + '?1 AND allow <> 0) ' +
+    'AND NOT EXISTS (SELECT 1 FROM limits WHERE key = ?6 AND expires_at >= ?7 AND count + 1 > ?8) ' +
+    "AND EXISTS (SELECT 1 FROM grants WHERE bnet_id = (SELECT bnet_id FROM sessions WHERE id_hash = ?5) AND status = 'active' AND access_enc IS NOT NULL AND access_exp > ?9) ON CONFLICT DO NOTHING")
+    .bind(b.owner, b.opId, name, now, hash, L.key, L.expires, L.max, now + MARGIN);
+  let row, claimed, setting, counted, grant;
   // nothing was claimed or sent yet: a database that fails here is a plain refusal, never an unknown outcome
-  try { [setting, counted, grant] = await env.DB.batch([env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner), L.stmt, grantStatement(env.DB, s.bnet_id)]); }
+  try {
+    [row, claimed, setting, counted, grant] = await env.DB.batch([sessionStatement(env.DB, hash), early,
+      env.DB.prepare("SELECT allow FROM game_changes WHERE owner = (SELECT bnet_id || ':' || membership_id FROM sessions WHERE id_hash = ?1)").bind(hash), L.stmt,
+      env.DB.prepare('SELECT * FROM grants WHERE bnet_id = (SELECT bnet_id FROM sessions WHERE id_hash = ?1)').bind(hash)]);
+  }
   catch (e){ console.error('request failed:', e && e.name); throw new HttpError(503, 'storage_unavailable'); }
+  s = await acceptSession(env, key, row.results[0] || null, now);
+  if (!s) throw new HttpError(401, 'signin_required');
+  requireOwner(s, b.owner);
   const gc = setting.results[0];
   if (!gc || !gc.allow){ await audit(deps, env, 'action', s.bnet_id, 'changes_off'); throw new HttpError(403, 'changes_off'); }
   judgeLimit(L, counted);
-  const token = await tokenFor(deps, env, ctx, s.bnet_id, grant.results[0] || null);
+  const access = () => tokenFor(deps, env, ctx, s.bnet_id, grant.results[0] || null);
+  let token = claimed.meta.changes ? null : await access();
   // claim the operation id before anything else happens, so a concurrent duplicate can't pass the same checks
   // and only while this session still exists: an action already under way when the account was deleted leaves no row behind
-  await deps.hook('claim', { op: name });
-  const claim = await env.DB.prepare("INSERT INTO action_ops (owner, op_id, op, outcome, at) SELECT ?1, ?2, ?3, 'pending', ?4 WHERE EXISTS (SELECT 1 FROM sessions WHERE id_hash = ?5) ON CONFLICT DO NOTHING")
+  if (token) await deps.hook('claim', { op: name });
+  const claim = !token ? claimed : await env.DB.prepare("INSERT INTO action_ops (owner, op_id, op, outcome, at) SELECT ?1, ?2, ?3, 'pending', ?4 WHERE EXISTS (SELECT 1 FROM sessions WHERE id_hash = ?5) ON CONFLICT DO NOTHING")
     .bind(s.owner, b.opId, name, deps.now(), s.id_hash).run();
   if (!claim.meta.changes){
     // a known id stays a duplicate whatever happened to the session: the first request may have been sent
@@ -196,6 +223,7 @@ async function actOnce(deps, env, ctx, s, req, name){
     await Promise.race([stored, new Promise(r => { t = setTimeout(r, RECORD_WAIT); })]); clearTimeout(t);
   };
   try {
+    token = token || await access();   // claimed already: a token that cannot be opened after all is recorded as not sent
     await preflight(deps, env, s, op, b, token);
     const no = await stillAllowed(deps, env, s);
     if (no) throw new HttpError(no === 'signin_required' || no === 'reauth_required' ? 401 : 403, no);

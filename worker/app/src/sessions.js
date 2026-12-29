@@ -24,19 +24,31 @@ export async function createSession(deps, env, o){
 }
 export const clearSessionCookie = () => cookie(SESSION_COOKIE, '', 0);
 
-export async function readSession(deps, env, req){
+// what the cookie names, before the database is asked: { token, id_hash }, or null
+export async function sessionKey(req){
   const token = cookies(req)[SESSION_COOKIE];
-  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  const hash = await sha256(token), s = await env.DB.prepare('SELECT * FROM sessions WHERE id_hash = ?1').bind(hash).first();
+  return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? { token, id_hash: await sha256(token) } : null;
+}
+export const sessionStatement = (db, hash) => db.prepare('SELECT * FROM sessions WHERE id_hash = ?1').bind(hash);
+// The session is live and is this account's: the rule of acceptSession below as a condition, for a write that is batched with
+// the read. ?hash, ?owner, ?now are the numbers of the three values in the statement it is put into.
+export const sessionLive = (hash, owner, now) =>
+  `EXISTS (SELECT 1 FROM sessions WHERE id_hash = ?${hash} AND bnet_id || ':' || membership_id = ?${owner} AND expires_at > ?${now} AND ?${now} - last_seen < idle_ms)`;
+
+export async function readSession(deps, env, req){
+  const k = await sessionKey(req);
+  return k && acceptSession(env, k, await sessionStatement(env.DB, k.id_hash).first(), deps.now());
+}
+// the row as this request's session, or null. `now` is the time the row was asked for with
+export async function acceptSession(env, { token, id_hash: hash }, s, now){
   if (!s) return null;
-  const now = deps.now();
+  // tidying and the time of use are not worth a refusal: the rule above and below is asked on every request
   if (now >= s.expires_at || now - s.last_seen >= s.idle_ms){
-    await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?1').bind(hash).run();
+    try { await env.DB.prepare('DELETE FROM sessions WHERE id_hash = ?1').bind(hash).run(); } catch { /* it stays refused */ }
     return null;
   }
   if (now - s.last_seen >= TOUCH_EVERY){
-    await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id_hash = ?2').bind(now, hash).run();
-    s.last_seen = now;
+    try { await env.DB.prepare('UPDATE sessions SET last_seen = ?1 WHERE id_hash = ?2').bind(now, hash).run(); s.last_seen = now; } catch { /* the next request does it */ }
   }
   s.token = token;
   s.owner = s.membership_id ? s.bnet_id + ':' + s.membership_id : null;
