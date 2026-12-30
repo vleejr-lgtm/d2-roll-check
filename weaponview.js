@@ -70,7 +70,8 @@
     let lo = base && base.loadout;
     const was = r.lo === 'yes' || r.pw.includes(LO_IN);
     r.pw = r.pw.filter(w => w !== LO_IN && w !== LO_BUILD && !/^Saved loadout use unknown/.test(w));
-    if (window.InvModel && r.id && InvModel.open(r.id)){ if (!r.pw.includes(PENDING)) r.pw.push(PENDING); if (r.cl === 'candidate') r.cl = 'review'; }
+    const open = !r.id ? '' : typeof openWhy === 'function' ? openWhy(r.id) : window.InvModel && InvModel.open(r.id) ? PENDING : '';   // core.js: also a change Bungie never confirmed
+    if (open){ if (!r.pw.includes(open)) r.pw.push(open); if (r.cl === 'candidate') r.cl = 'review'; }
     if (bld) lo = true;
     if (lo === true){ if (!bld || g === true) r.pw.push(LO_IN); if (bld) r.pw.push(LO_BUILD); r.lo = 'yes'; }
     else if (lo === false) r.lo = 'no';

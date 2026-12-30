@@ -1341,6 +1341,7 @@ function render(){
       '</div>' +
       '</div>';
   }).join('') || '<div style="color:var(--dim)">Nothing to show.</div>';
+  drawHolds();
   $('grid').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy, 'Copied. Paste it into the DIM search bar.'));
   wireTagBoxes($('grid'), () => render());
   $('grid').querySelectorAll('[data-pick]').forEach(cb => cb.onchange = () => { cb.checked ? state.picked.add(cb.dataset.pick) : state.picked.delete(cb.dataset.pick); cb.closest('.card').classList.toggle('picked', cb.checked); updateBulkBar(); });

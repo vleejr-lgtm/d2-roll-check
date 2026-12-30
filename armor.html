@@ -1055,7 +1055,7 @@ function render(){
       '</div>';
   }).join('') + (list.length > 600 ? '<div class="dim-lbl">Showing 600 of ' + list.length + '. Use the filters to narrow it down.</div>' : '') || '<div class="dim-lbl">Nothing to show.</div>';
   if (state.items.length && !list.length) emptyArmor();
-  wireTagBoxes($('grid'), render);
+  drawHolds(); wireTagBoxes($('grid'), render);
   $('grid').querySelectorAll('[data-pick]').forEach(cb => cb.onchange = () => { cb.checked ? state.picked.add(cb.dataset.pick) : state.picked.delete(cb.dataset.pick); cb.closest('.card').classList.toggle('picked', cb.checked); updateBulkBar(); });
   $('grid').querySelectorAll('[data-act]').forEach(b => b.onclick = () => runAction(b.dataset.act, b.dataset.id, b));
   $('grid').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy, 'Copied. Paste it into the DIM search bar.'));
@@ -1079,7 +1079,7 @@ function elOf(i){
   const t = [].concat(tagStore()[i.id] || []), lo = state.loadouts;
   const protect = window.WeaponEval ? !!(WeaponEval.prefs().protect || {})[i.id] : false;
   if (!window.ArmorView) return { lo: 'unknown', pw: [], flags: [], prot: 'none', cl: i.v === 'trash' ? 'review' : 'no', clWhy: '', junk: false };
-  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: WeaponEval.inLoadout(lo, i.id), build: !!(window.Loadouts && Loadouts.has(i.id)), game: window.Loadouts ? Loadouts.gameHas(i.id) : null, tags: t, protect, pending: invOpen(i.id) });
+  return ArmorView.eligibility({ v: i.v, rated: true, stale: '', equipped: !!i.equipped, locked: !!i.locked, loadout: WeaponEval.inLoadout(lo, i.id), build: !!(window.Loadouts && Loadouts.has(i.id)), game: window.Loadouts ? Loadouts.gameHas(i.id) : null, tags: t, protect, pending: openWhy(i.id) });
 }
 // your own tags always win and are never changed here; the suggested junk tag is only for a cleanup candidate
 function tagFor(i){ const s = tagStore(); if (i.id in s){ const v = s[i.id]; return Array.isArray(v) ? v : (v ? [v] : []); } return elOf(i).junk ? ['junk'] : []; }

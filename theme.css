@@ -1965,8 +1965,19 @@ details.ev-why[open]>summary.ev-h::before{transform:rotate(90deg)}
 /* unconfirmed changes (core.js drawHolds): stays until each one is resolved */
 #holdNotice{display:flex; align-items:center; gap:10px; max-width:min(420px, calc(100vw - 32px)); padding:10px 12px; background:var(--panel2); border:1px solid var(--v-review); border-radius:var(--radius); box-shadow:0 10px 30px rgba(0,0,0,.45); color:var(--text); font-size:13px; pointer-events:auto}
 #holdNotice[hidden]{display:none}
-#holdNotice button{flex:none}
+#holdNotice span{min-width:0; overflow-wrap:anywhere} #holdNotice button{flex:none}
+@media (pointer:coarse){ #holdNotice button{min-height:40px} }
+@media (max-width:640px){ body:has(#holdNotice:not([hidden])) #txnFloat{bottom:240px; max-height:calc(100vh - 260px)} }   /* the notice can take five lines here: it must not lie over a card's Dismiss */
 body>#holdNotice{position:fixed; right:20px; bottom:20px; z-index:1000}
 
 /* 05M Phase 1: Bungie accepted a change to this copy and has not shown it yet (inventory.js) */
 .tx-pending{outline:2px dashed var(--v-review); outline-offset:-2px}
+/* A copy that is blocked until Review (core.js markHolds): a solid red line, a no entry sign and the word. Never the dashed
+   line of a change that is only waiting. On a small tile the sign stands in the middle, clear of lock, note, tier and power. */
+.held:not(.cheld){outline:2px solid var(--v-trash); outline-offset:-2px}
+.heldmark{display:inline-flex; align-items:center; gap:5px; color:var(--v-trash); font-size:var(--fs-xs); font-weight:700; line-height:1.3; margin-top:2px}
+.heldmark svg{flex:none}
+.cheld .heldmark{margin:4px 0; align-items:flex-start} .cheld .heldmark b{font-weight:600}
+.cpick .heldmark{margin:0 0 0 6px; vertical-align:-2px}
+.ctile .heldmark{position:absolute; left:50%; top:50%; margin:-10px 0 0 -10px; pointer-events:none; line-height:0} .ctile .heldmark b{display:none} .ctile .heldmark svg{width:20px; height:20px}
+.dpm .ctile .heldmark, .cpm-row .ctile .heldmark{left:9px; top:1px; margin:0} .dpm .ctile .heldmark svg, .cpm-row .ctile .heldmark svg{width:12px; height:12px}

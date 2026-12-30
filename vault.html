@@ -624,7 +624,7 @@ function itemHtml(i){
   const meta = i.kind === 'armor' && r ? [ac, ArmorView.facts(r), i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ') : [ac || i.type, RARITY[i.rar], i.gearTier ? 'Tier ' + i.gearTier : '', i.power ? 'Power ' + i.power : ''].filter(Boolean).join(' · ');
   const where = (i.charId && !i.postmaster ? 'On ' : '') + i.loc + (i.loadout === true ? ' · in a saved loadout' : '');
   const wait = !!i.id && invWait(i.id);
-  return '<div class="vit r' + i.rar + (wait ? ' tx-pending' : '') + '"' + (wait ? ' title="' + INV_WAIT_TIP + '"' : '') + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
+  return '<div class="vit r' + i.rar + (wait ? ' tx-pending' : '') + '"' + (wait ? ' title="' + INV_WAIT_TIP + '"' : '') + (i.id ? ' data-roll="' + esc(i.id) + '" data-rh="' + i.hash + '"' : i.charId ? holdHook(i) : '') + '>' + (i.icon ? tierIcon('<img decoding="async" loading="lazy" onerror="this.remove()" src="' + img(ornamentIcon(i)) + '"' + ornAttrs(i) + ' alt="">', i.gearTier) : '<span class="pmnoimg"></span>') +
     // the note mark stands beside the name, not in it: a long name is cut after two lines and must not take the mark with it
     '<div class="vbody"><div class="vtop"><div class="vname" title="' + esc(i.name) + '">' + esc(i.name) + (i.qty > 1 ? ' <span class="vqty">×' + i.qty + '</span>' : '') + '</div>' + noteMark(i.id) + '</div>' +
     '<div class="vmeta" title="' + esc(meta) + '">' + esc(meta) + '</div>' + verd +
@@ -678,6 +678,7 @@ function drawList(){
     const groups = []; for (const i of page){ const g = groups[groups.length - 1], k = gk(i); if (g && g.k === k) g.items.push(i); else groups.push({ k, items: [i] }); }
     $('vList').innerHTML = groups.map(g => '<div class="vgroup"><h3>' + esc(gl(g.k)) + ' <span class="dim-lbl">' + tot[g.k] + '</span></h3><div class="vgrid">' + g.items.map(itemHtml).join('') + '</div></div>').join('');
   } else $('vList').innerHTML = '<div class="vgrid">' + page.map(itemHtml).join('') + '</div>';
+  drawHolds();
   const more = list.length > shown;
   $('vMoreWrap').classList.toggle('hidden', !more);
   $('vMore').textContent = 'Show ' + Math.min(PAGE_SIZE, list.length - shown) + ' more';
