@@ -50,7 +50,7 @@ console.log('2. a missing required file is caught');
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-console.log('2b. owner review: a missing config.js is caught -- both pages.yml and build-site.mjs always write one, so it is required, not merely allowed');
+console.log('2b. owner review: a missing config.js is caught -- build-site.mjs always writes one, so it is required, not merely allowed');
 {
   const buildId = 'a1b2c3d4';
   const files = cleanBuild(buildId);
@@ -182,9 +182,9 @@ console.log('12. CLI end to end, synthetic credentials only, never printed');
   fs.rmSync(dir2, { recursive: true, force: true });
 }
 
-console.log('13. EXPECTED_ROOT matches what pages.yml would actually build from this real checkout right now');
+console.log('13. EXPECTED_ROOT matches what a static build of this real checkout holds');
 {
-  // replicates pages.yml's own build steps exactly (cp *.html *.css *.js manifest.webmanifest .nojekyll,
+  // replicates a plain static build (cp *.html *.css *.js manifest.webmanifest .nojekyll,
   // cp -r icons assets, rm config.js then write the real one, sed __BUILD__). The point of this check: if
   // a root file is ever added or removed without updating EXPECTED_ROOT in this same file, or a real
   // icon/asset reference is ever added without the file existing, THIS test fails, not a future
@@ -202,7 +202,7 @@ console.log('13. EXPECTED_ROOT matches what pages.yml would actually build from 
     if (fs.statSync(full).isFile() && /\.(html|js)$/.test(f)) fs.writeFileSync(full, fs.readFileSync(full, 'utf8').split('__BUILD__').join(buildId));
   }
   const findings = [...checkInventory(dir), ...checkBuildStamp(dir, buildId), ...checkAssetReferences(dir)];
-  ok(findings.length === 0, 'the real checkout, built the same way pages.yml does, matches EXPECTED_ROOT with no findings', findings);
+  ok(findings.length === 0, 'the real checkout, built as a static site, matches EXPECTED_ROOT with no findings', findings);
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

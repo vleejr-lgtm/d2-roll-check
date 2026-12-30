@@ -105,10 +105,6 @@ jobs:
           # provisioning, so the bungie-api check reports a plain "not checked in PR validation" rather than a
           # false configuration alarm.
           PR_VALIDATION: 'true'
-          # Boolean only, for the "required configuration" health check -- the production secret's value is
-          # never injected into this job.
-          PROD_KEY_PRESENT: ${{ secrets.BUNGIE_API_KEY != '' }}
-          BUNGIE_CLIENT_ID_SET: ${{ secrets.BUNGIE_CLIENT_ID != '' }}
           DISCORD_HEALTH_SET: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL != '' }}
           DISCORD_UPDATES_SET: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL != '' }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -209,12 +205,8 @@ jobs:
 
       - name: Monitor
         env:
-          # Separate from every key the site or the retired Pages build uses: never a fallback to one of them.
+          # Separate from every key the site uses: never a fallback to one of them.
           BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
-          # Boolean only, for the "required configuration" health check -- the production secret's value is
-          # never injected into this job.
-          PROD_KEY_PRESENT: ${{ secrets.BUNGIE_API_KEY != '' }}
-          BUNGIE_CLIENT_ID: ${{ secrets.BUNGIE_CLIENT_ID }}
           DISCORD_HEALTH_WEBHOOK_URL: ${{ secrets.DISCORD_HEALTH_WEBHOOK_URL }}
           DISCORD_UPDATES_WEBHOOK_URL: ${{ secrets.DISCORD_UPDATES_WEBHOOK_URL }}
           GITHUB_TOKEN: ${{ github.token }}

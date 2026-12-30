@@ -19,9 +19,7 @@ intel/sources.json (registry, on main, changed by PR)
         │    └─ publish a checksummed snapshot only when validated data changed
         ▼
 intel-data branch (force pushed single commit: last 20 snapshots + status files)
-        │  publish → gh workflow run pages.yml
-        ▼
-GitHub Pages /intel/ (latest snapshot + status files)
+        │  the app reads it from GitHub; nothing is deployed
         ▼
 index.html: loadIntel() → RollEngine.setIntel / setTrust → Why panel, Settings → Roll Intelligence
 ```
@@ -29,8 +27,8 @@ index.html: loadIntel() → RollEngine.setIntel / setTrust → Why panel, Settin
 ### Existing pieces reused
 
 - **Parser and engine**: `sync.js` loads the wishlist parser out of `index.html` and `rollengine.js` the same way the engine tests do. The published picks and the browser's picks come from the same code.
-- **Pages deploy**: `pages.yml` copies the latest snapshot into the site. A publish starts it with `gh workflow run`.
-- **Secrets**: the manifest uses `BUNGIE_AUTOMATION_API_KEY` (a separate Bungie application from the production browser key `pages.yml` ships -- owner decision Dec 4 2026; new secret, owner-provisioned).
+- **No deploy**: a publish changes only the `intel-data` branch; the app reads it from there.
+- **Secrets**: the manifest uses `BUNGIE_AUTOMATION_API_KEY` (a separate Bungie application from the production site's -- owner decision Dec 4 2026; new secret, owner-provisioned).
 - **Worker** (optional): a keepalive cron (`worker/keepalive-worker.js`).
 - **Browser caches**: unchanged. The app still parses the lists itself; the published data adds estimates, change notes and health. It's cached in IndexedDB under the new key `intel` (30 minutes).
 
