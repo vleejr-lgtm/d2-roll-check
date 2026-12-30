@@ -325,6 +325,24 @@ approve: it changes the live version, and the approval names the version that mu
 |---|---|---|---|
 | `905ef605` | `ec74e2c1-5b4d-4b58-aba9-0de8e9371fd6` | Dec 21 2026 05:12 | no build tag: made by the last of the ten secret entries. The nine versions before it are intermediate steps of that evening; do not go back to them |
 
+### 9.0a Turning in-game changes on (not possible yet with the release tools)
+
+The wrappers and the build script still refuse anything but `WRITES_ENABLED = "false"` for production. A reviewed change to them
+comes first; until then this is the order it will follow. Each numbered step is the owner's own decision.
+
+1. **Migration `0004`** (`worker/app/migrations/0004_action_ops_pending.sql`, an index on unfinished changes): apply it to the
+   production database. Builds from before it run unchanged with it, and the newer build also runs without it.
+2. **Old settings:** count the accounts whose own setting is on from earlier, and turn them all off, so that nobody's old
+   choice starts to count: `UPDATE game_changes SET allow = 0 WHERE owner <> '*';`
+3. **Bungie:** confirm that the production Bungie application may move and equip items. Players may need to sign in again.
+4. **Owner accounts:** confirm that `ADMIN_BNET_IDS` holds the account the owner plays with.
+5. **Release with writes on** (`WRITES_ENABLED = "true"` in its own commit). The write switch is off, so nothing can be sent
+   (`write-control.md`).
+6. Set the switch to **Owner only**, do the owner's checks, look at Write control, the security events and Cloudflare's metrics.
+7. Set it to **Everyone** only after that.
+
+Never go back to a build from before the write switch while writes are on: it does not read the switch.
+
 ### 9.0b The first deployment (history)
 
 Everything below is the owner's own, by-hand sequence -- the guarded scripts (9.2, 9.3, 9.4, 9.6, 9.7) do

@@ -23,12 +23,19 @@ cause, impact, what changes.
 | Stop | How |
 |---|---|
 | The whole API (pages still load) | set `TOKEN_KEY_CURRENT` to `0` and deploy: every request answers 503 `not_configured` |
-| In-game changes | `WRITES_ENABLED` is `"false"` on the live app. On the test environment it is `"true"`: set it to `"false"` and deploy |
+| In-game changes | **First: the write switch**, console, Cloudflare Workers, Write control, **Turn all changes off** (or the database command in `write-control.md`). No deployment; a change already on its way is not cancelled. It exists from the first release that contains it. **Second:** `WRITES_ENABLED = "false"` and a deployment (`"false"` on the live app today, `"true"` on the test environment) |
 | The dashboard | remove `ADMIN_BNET_IDS` or the Access settings |
 | Every session | `DELETE FROM sessions` on the database |
 | Every stored token | run the grant and session lines of `worker/app/ops/post-restore.sql` |
 | The website | go back to an earlier Worker version (`disaster-recovery.md`, "Roll back a release"), or take the address offline in the Cloudflare dashboard. **Reverting `main` does not change the live site**; GitHub Pages is retired |
 | Automation | disable the workflow on GitHub |
+
+## In-game changes: what to do
+
+1. Turn the write switch off.
+2. Look at Write control: unfinished changes and changes without a clear answer. Look at Cloudflare's metrics for requests stopped for CPU.
+3. Ask the players concerned what happened in the game. The app cannot see that.
+4. Only then press **I checked these**, and open the switch again when the cause is understood.
 
 ## Scenarios
 
