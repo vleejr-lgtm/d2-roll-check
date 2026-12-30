@@ -379,10 +379,9 @@
   async function gameChangesToggle(box){
     if (writesBusy || !M.session || !M.session.owner) return;
     const want = box.checked;
-    writesBusy = true; box.disabled = true;
+    writesBusy = want; if (want) box.disabled = true;   // off is never kept waiting
     try {
-      const ok = await root.setGameChanges(M.session.owner, want, 'user');
-      if (!ok) say('Could not confirm that with the server. Try again.', true);
+      await root.askChanges(want);   // core.js: asks before on, never before off, and says what came of it
     } catch { say('The app server could not be reached. Try again.', true); }
     finally { writesBusy = false; render(); }
   }

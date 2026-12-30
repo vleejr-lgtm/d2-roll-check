@@ -36,6 +36,17 @@ I could not fetch the live API documentation in this environment, so this is the
 | Prismatic transcendence | no known endpoint | **unsupported until verified**; display only |
 | Artifact perks | no endpoint (05H finding) | unsupported, plan only |
 | Weapon crafting and enhancing | in game only | unsupported |
+### 7a. Read in Bungie's published material and in DIM's code (Dec 29 2026, nothing sent)
+
+Sources: [Bungie's API specification and readme](https://github.com/Bungie-net/api), [DIM's source](https://github.com/DestinyItemManager/DIM). This replaces the table above where they differ.
+
+- **Subclass aspects and fragments:** supported through `InsertSocketPlugFree` (Bungie staff). DIM also changes abilities and supers that way, sets aspects before fragments and uses only as many fragment sockets as the aspects give.
+- **Artifact perks:** the finding "no endpoint, plan only" is doubtful. DIM equips artifacts and sets their perks through the free call. To verify with a real test before anything is promised.
+- **`InsertSocketPlug` (material costs):** not available to other apps in practice. It needs a separate permission and an approval in Bungie's own app. So no mods with costs, masterworking or old armor energy.
+- **Free call:** a plug without insertion materials that does not replace one with a cost. Weapon mods are excluded. Bungie publishes two block lists in its core settings (plugs and socket types); the check before a change should use them. A shader that cannot be had again can still be overwritten: warn first. Enhanced perks may be refused (error 1663).
+- **Where:** perk, mod, subclass and equip changes work in a social space, in orbit or offline. `EquipItems` answers item by item, so a part can fail. Bungie asks for one write after the other (about 0.1 s apart for moves, 0.5 s for sockets, 1 s for loadout slots).
+- **No operation:** crafting, enhancing, dismantling. Prismatic Transcendence: nothing found.
+
 Anything marked verify needs a read of Bungie's published API docs and a test on a throwaway item before it is promised. Unsupported operations are labelled "Not available through Bungie's API" in the UI, never hidden or faked.
 
 ## 8. Acceptance
@@ -53,6 +64,7 @@ The Settings page no longer has an Equipment Management section or an Allow In-G
 - **New accounts default to read only.** This replaces the Dec 1 default (on) for every new account; existing per account records are not changed silently (a migration plan needs its own review).
 - **An accessible player write authorization off switch** exists on the equipment surfaces and the account menu: keyboard reachable, labelled in plain words, visible state ("In-game changes: Off / On"), one control to turn every write off immediately, per account, surviving sign out. Turning it on needs an explicit confirmation naming what becomes possible.
 - **Gate:** production writes (`WRITES_ENABLED` in the app worker, and the browser side switches) stay off until both items above are built, tested (including keyboard and screen reader checks) and approved. Staging stays write disabled.
+- **Built (Dec 29 2026, waiting for review):** both items, as one switch in the account menu and on the five equipment pages. New accounts are read only, existing records keep their value. Turning on asks and needs the server's confirmation; turning off counts at once in every tab, also when the server cannot be reached. `CLAUDE.md`, "The switch for in-game changes"; `tests/e2e_write_switch.py`.
 - Until then the legacy rating method stays collapsed under Advanced in Weapon Recommendations (owner decision, Dec 3 2026).
 
 ## 8. Added by the 05L mutation audit

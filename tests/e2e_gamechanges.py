@@ -38,12 +38,12 @@ async def main():
         ctx, pg = await fresh('')
         s = await st(pg)
         r = (s['gc'] or {}).get('owners', {}).get(OWNER, {})
-        check(r.get('on') is True and r.get('src') == 'default' and s['p'] == '1' and s['al'] and s['gl'], 'a new account: Allow In-Game Changes on by default, the three switches follow %s' % s)
+        check(r.get('on') is False and r.get('src') == 'new' and s['p'] == '0' and not s['al'] and not s['gl'], 'a new account: read only, the three switches follow %s' % s)
         # Settings: one box; the three old ones are hidden hooks; off turns everything off, on turns everything on
         await pg.goto(BASE + 'index.html#settings-general'); await pg.wait_for_selector('#gameChangesOn', state='attached')
         await pg.wait_for_function("!document.getElementById('gameChangesOn').disabled", timeout=15000)
         vis = await pg.evaluate("['gameChangesOn', 'applyPerksOn', 'applyLoOn', 'gameLoOn'].map(i => { const e = document.getElementById(i); return !!e && e.offsetParent !== null; })")
-        check(vis == [False, False, False, False] and await pg.evaluate("document.getElementById('gameChangesOn').checked"), 'Settings shows no in-game change box (removed from the player page); the hook stays in the page, checked, and follows the account record %s' % vis)
+        check(vis == [False, False, False, False] and not await pg.evaluate("document.getElementById('gameChangesOn').checked"), 'Settings shows no in-game change box (removed from the player page); the hook stays in the page, not checked, and follows the account record %s' % vis)
         await pg.evaluate("(() => { const c = document.getElementById('gameChangesOn'); c.checked = false; c.dispatchEvent(new Event('change')); })()"); await pg.wait_for_timeout(200)
         s = await pg.evaluate(STATE_JS)
         check(s['gc']['owners'][OWNER]['on'] is False and s['gc']['owners'][OWNER]['src'] == 'user' and s['p'] == '0' and not s['al'] and not s['gl'], 'turned off: read only, all three switches off %s' % s)
@@ -51,6 +51,16 @@ async def main():
         s = await pg.evaluate(STATE_JS)
         check(s['gc']['owners'][OWNER]['on'] is True and s['p'] == '1' and s['al'] and s['gl'], 'turned on again: all three on')
         await ctx.close()
+
+        # what an account has already keeps its value: on from the old default, on or off by the player
+        for on, src in ((True, 'default'), (True, 'user'), (False, 'user')):
+            ctx, pg = await fresh("localStorage.setItem('gameChanges', JSON.stringify({v: 1, legacy: {perks: null}, owners: {'%s': {on: %s, src: '%s', at: 1}}}));" % (OWNER, 'true' if on else 'false', src))
+            s = await st(pg); r = s['gc']['owners'][OWNER]
+            check(r['on'] is on and r['src'] == src and await pg.evaluate('changesState()') == ('on' if on else 'off'), 'an account that is there already keeps its value: %s, %s' % (on, src), )
+            await ctx.close()
+        # and another account in the same browser does not inherit it
+        ctx, pg = await fresh("localStorage.setItem('applyPerks','1'); localStorage.setItem('gameChanges', JSON.stringify({v: 1, legacy: {perks: null}, owners: {'B9:9': {on: true, src: 'user', at: 1}}}));")
+        s = await st(pg); r = s['gc']['owners'][OWNER]; check(r['on'] is False and r['src'] == 'new' and s['p'] == '0' and s['gc']['owners']['B9:9']['on'] is True, 'an account that is on in this browser turns no other one on %s' % s); await ctx.close()
 
         ctx, pg = await fresh("localStorage.setItem('applyPerks','0');")
         s = await st(pg); r = s['gc']['owners'][OWNER]
@@ -83,9 +93,10 @@ async def main():
         check(rb and rb['on'] is False and rb['src'] == 'kept-read-only' and await pg.evaluate("localStorage.getItem('applyPerks')") == '0', 'a browser wide read only choice made before the change also holds for a second account %s' % rb)
         W['acct'] = 'A'; await ctx.close()
         ctx, pg = await fresh('')   # account A gets the new default (applyPerks becomes '1' for A)
+        await pg.evaluate("setGameChanges('%s', true, 'user')" % OWNER)   # A turns changes on
         await switch_to(pg, 'B', 'B2')
         rb = await rec(pg, 'B2:77')
-        check(rb and rb['src'] == 'default', 'account A\'s on value is never read as account B\'s earlier choice (B: %s)' % rb)
+        check(rb and rb['src'] == 'new' and rb['on'] is False, 'account A\'s on value is never read as account B\'s earlier choice (B: %s)' % rb)
         await pg.evaluate("setGameChanges('B2:77', false, 'user')")
         await switch_to(pg, 'A', 'B1')
         sa = await pg.evaluate(STATE_JS)

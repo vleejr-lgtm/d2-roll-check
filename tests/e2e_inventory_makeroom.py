@@ -27,7 +27,7 @@ def profile(carried_state, pm_ids):
             "itemComponents": {"instances": {"data": {i: {"primaryStat": {"value": 550}} for i in ['K1', 'E1'] + pm_ids}}}}
 
 async def run(b, capacity, carried_state, pm_ids, steps):
-    ctx = await b.new_context(viewport={'width': 1280, 'height': 900})
+    ctx = await b.new_context(viewport={'width': 1280, 'height': 900}); await ctx.add_init_script(_paths.PLAYER_ON)
     writes, hooks = [], {}
     async def route(rt):
         u = rt.request.url

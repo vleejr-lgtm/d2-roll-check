@@ -41,7 +41,7 @@ state={'prof':prof}
 calls=[]
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1400,'height':1000}); await pg.add_init_script(OPEN_DRAWERS)
+    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1400,'height':1000}); await pg.add_init_script(OPEN_DRAWERS); await pg.add_init_script(_paths.PLAYER_ON)
     async def route(rt):
       u=rt.request.url; m=rt.request.method
       if '/Manifest/DestinyInventoryItemDefinition/' in u: body=ok(full[int(u.rstrip('/').split('/')[-1])])
@@ -236,7 +236,7 @@ async def main():
     await pg.click('#vActive [data-fbclear]'); await pg.wait_for_timeout(250)
     check(await pg.locator('#vActive .fb-pill').count() == 0 and await pg.locator('#vWf [data-wf="lock:locked"].on').count() == 0, 'Clear all removes every active Vault filter')
     # ---- public Weapon Lookup: no owned verdict, filters it cannot offer are labelled ----
-    ctx2 = await b.new_context(); p2 = await ctx2.new_page(); await p2.route('**/*', route)
+    ctx2 = await b.new_context(); await ctx2.add_init_script(_paths.PLAYER_ON); p2 = await ctx2.new_page(); await p2.route('**/*', route)
     await p2.goto(url); await p2.evaluate("localStorage.setItem('wlPresets', JSON.stringify({aegis:false,gigpve:false,gigpvp:false})); localStorage.setItem('apiKey','k')")
     await p2.goto(url + '#lookup'); await p2.reload(); await p2.wait_for_timeout(3000)
     off = await p2.eval_on_selector_all('#lkFilters .chip.off', 'e => e.map(x => x.innerText)')

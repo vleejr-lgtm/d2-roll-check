@@ -32,6 +32,7 @@ async def until(p, expr, timeout=30):   # the site's policy stops wait_for_funct
             if await p.evaluate('!!(' + expr + ')'): return True
         except Exception: pass
         await asyncio.sleep(0.02)
+    print('  page:', await p.evaluate("[document.getElementById('status').textContent, changesState(), JSON.stringify(D2RC_CLOUD.session), localStorage.getItem('gameChanges'), localStorage.getItem('acctOwner'), (localStorage.getItem('stream') || '').slice(0, 900)]"), flush=True)
     raise Exception("timed out waiting for " + expr)
 
 async def work(pw, engine, app, ask):
@@ -209,8 +210,10 @@ async def work(pw, engine, app, ask):
         await until(w, "typeof state === 'object' && !state.scanning && (state.chars || []).length === 2 && state.items.length >= 3 && gameChangesOn('%s') === true" % ME)
         i = await fresh(); j = next(ids); await pg.evaluate(out(i)); await pg.evaluate(out(j))
         RUN = "([a, b, c]) => { state.picked = new Set([a, b]); [a, b].forEach(x => { const k = byId(x); k.charId = c; k.equipped = false; }); window.__p = bulkRun('To vault', async k => { await pullTo(k, null); }); return 0; }"
+        # every message is noted: the refresh that follows the two moves of the other tab can replace the last one at any moment
+        await w.evaluate("(() => { const s = document.getElementById('status'); window.__said = []; new MutationObserver(() => window.__said.push(s.textContent)).observe(s, { childList: true, characterData: true, subtree: true }); })()")
         await w.evaluate(RUN, [i, j, C1]); await until(w, "document.querySelector('#txnFloat [data-txncancel]')"); await w.evaluate("document.querySelector('#txnFloat [data-txncancel]').click()"); await w.evaluate("window.__p.then(() => 0)")
-        st = await w.evaluate("document.getElementById('status').textContent")
+        st = await w.evaluate("window.__said.join(' | ')")
         check('Cancelled' in st and len(sent()) == 2 and len(answers) == 2, E + '7 Cancel ends the run: nothing sent, the second item not tried', (st, sent()))
         await w.evaluate("SETTLE_S.splice(0, SETTLE_S.length, ...%s); 0" % SHORT); await w.evaluate(RUN, [i, j, C1]); await w.evaluate("window.__p.then(() => 0)"); got = await answered(3)
         check(len(sent()) == 2 and got[2:] == [(409, 'item_moved')], E + "7 a run waits in vain once, not for every item: the next goes straight to the server's check", (got, sent())); await w.close()

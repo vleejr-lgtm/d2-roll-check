@@ -124,7 +124,7 @@ async def writes_on_case(pg, app, ask):
         await rt.continue_()
     await pg.route(app + '/api/settings/game-changes', record)
 
-    await pg.check('#clGameChanges')
+    await pg.click('#clGameChanges'); await pg.click('#uicOk')   # it asks first
     await until(pg, "document.getElementById('clGameChanges') && !document.getElementById('clGameChanges').disabled")
     check(await pg.is_checked('#clGameChanges'), 'after turning it on, the box reads checked')
     check(len(posts) == 1 and posts[-1] == {'owner': '100:100001', 'on': True}, 'exactly one POST was sent, with the signed-in owner and on: true', posts)
@@ -147,7 +147,7 @@ async def writes_on_case(pg, app, ask):
         else: await rt.continue_()
     await pg.unroute(app + '/api/settings/game-changes', record)
     await pg.route(app + '/api/settings/game-changes', refuse_write)
-    await pg.check('#clGameChanges')
+    await pg.click('#clGameChanges'); await pg.click('#uicOk')   # it asks first
     await until(pg, "document.getElementById('clGameChanges') && !document.getElementById('clGameChanges').disabled")
     check(await pg.is_visible('#clGameChanges'), 'the toggle is still visible: a failed write did not erase writesEnabled')
     check(not await pg.is_checked('#clGameChanges'), 'a refused POST reverts the box to unchecked, not left reading as on')
