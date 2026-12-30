@@ -447,6 +447,14 @@
         <option value="score">Sort: roll score</option>
         <option value="pve">Sort: best for PvE</option>
         <option value="pvp">Sort: best for PvP</option>
+        <optgroup label="Letter grade on the card">
+          <option value="grade-pve">Sort: PvE grade, S to F</option>
+          <option value="grade-pve-rev">Sort: PvE grade, F to S</option>
+          <option value="grade-pvp">Sort: PvP grade, S to F</option>
+          <option value="grade-pvp-rev">Sort: PvP grade, F to S</option>
+          <option value="grade-aegis">Sort: Weapon tier (Aegis), S to F</option>
+          <option value="grade-aegis-rev">Sort: Weapon tier (Aegis), F to S</option>
+        </optgroup>
       </select>
       <label class="dim-lbl"><input type="checkbox" id="onlyDupes"> only duplicates</label>
       <a class="ghost btnlike" href="#dim" id="wExport" title="DIM export: tags CSV and DIM searches (separate page, read only)">Export to DIM</a>
@@ -1271,6 +1279,12 @@ function perkChips(entry, have, sel){
   }).join('') + '</div>';
 }
 
+// letter grade sorts: the letter the card shows (weaponview.js), then name, then instance id (the same both ways)
+function byGrade(sort){
+  const m = /^grade-(aegis|pve|pvp)(-rev)?$/.exec(sort); if (!m || !window.WeaponView) return null;
+  const g = i => WeaponView.cardGrade(i, m[1]);
+  return (a, b) => WeaponView.compareGrades(g(a), g(b), !!m[2]) || a.name.localeCompare(b.name) || String(a.id).localeCompare(String(b.id), 'en', { numeric: true });
+}
 function modeVal(i, m){ const x = i.split && i.split[m]; return !x ? -1 : x[4] ? 0 : x[0]; }
 function render(){
   recordAll();   // fresh records: tags, favorites and your calls can change between renders
@@ -1281,12 +1295,12 @@ function render(){
   let list = window.WeaponView && state.items.every(i => i.rec)
     ? state.items.filter(i => WeaponView.passes(i.rec, state.wf, q) && (!onlyDupes || i.dupCount > 1))
     : state.items.filter(i => state.filter.has(i.r.verdict) && (!onlyDupes || i.dupCount > 1) && (!q || (i.name + ' ' + i.type).toLowerCase().includes(q)));
-  list.sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name)
+  list.sort(byGrade(sort) || ((a, b) => sort === 'name' ? a.name.localeCompare(b.name)
     : sort === 'type' ? a.type.localeCompare(b.type) || a.name.localeCompare(b.name)
     : sort === 'dupes' ? (b.dupCount > 1) - (a.dupCount > 1) || a.name.localeCompare(b.name) || a.dupRank - b.dupRank
     : sort === 'score' ? (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name)
     : sort === 'pve' || sort === 'pvp' ? modeVal(b, sort) - modeVal(a, sort) || a.name.localeCompare(b.name)
-    : VERDICT_ORDER[a.r.verdict] - VERDICT_ORDER[b.r.verdict] || a.name.localeCompare(b.name));
+    : VERDICT_ORDER[a.r.verdict] - VERDICT_ORDER[b.r.verdict] || a.name.localeCompare(b.name)));
   $('grid').innerHTML = list.map(i => {
     const r = i.r, note = r.entry ? state.wl.notes[r.entry.n] : '';
     const showRoll = r.verdict === 'god' || r.verdict === 'close' || (r.verdict === 'trash' && r.entry && r.reason.startsWith('On'));

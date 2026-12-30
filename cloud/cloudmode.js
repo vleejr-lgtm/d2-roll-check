@@ -378,6 +378,12 @@
   const TELL_MS = 15000, TELL_AGAIN = [5000, 15000, 60000, 300000]; let telling = Promise.resolve(), choice = 0, turning = 0, tellT = 0, askN = 0;
   const asks = new Map(), tab = Math.random().toString(36).slice(2, 10);   // this tab's requests to turn it on that have no answer yet
   const onOut = owner => [...asks.values()].some(x => x.owner === owner && Date.now() - x.at < 300000) || root.gcAsking(owner);
+  // Another tab can write the record back as it was a moment before (WebKit shares storage between tabs with a delay): a note of
+  // this tab's own request that is answered already is taken out again, or an off would be told again for minutes
+  const notes = owner => { try { return JSON.parse(root.localStorage.getItem('gameChanges') || 'null').owners[owner].ask || {}; } catch { return {}; } };
+  function tidy(owner){ for (const id of Object.keys(notes(owner))) if (id.startsWith(tab) && !asks.has(id)) root.gcAsking(owner, id, false); }
+  // the player is turning it on in another tab right now: telling an older off again would cancel that
+  const onElsewhere = owner => Object.entries(notes(owner)).some(([id, at]) => !id.startsWith(tab) && Math.abs(Date.now() - at) < TELL_MS + 5000);
   const offWaits = owner => !!(root.gcUntold(owner) || root.gcHalt(owner));
   const settled = owner => { clearTimeout(tellT); root.gcUntold(owner, 0); root.gcHalt(owner, false); };
   // off, and the server has to hear it (again). One that could not be saved before is saved now if it can be
@@ -393,8 +399,8 @@
   }
   const reread = () => refreshChangesOn().then(emit).catch(() => emit());
   // The server does not know of an off yet: told again after 5, 15 and 60 seconds, then every 5 minutes, and when the connection is back
-  function tellLater(owner, n){ clearTimeout(tellT); tellT = setTimeout(() => { if (M.session && M.session.owner === owner && !turning && offWaits(owner)) tell(owner, false, n + 1).catch(() => {}); }, tms(TELL_AGAIN[Math.min(n, TELL_AGAIN.length - 1)])); }
-  root.addEventListener('online', () => { const o = M.session && M.session.signedIn && M.session.owner; if (o && !turning && (root.gcUntold(o) === 2 || root.gcHalt(o))) tell(o, false).catch(() => {}); });
+  function tellLater(owner, n){ clearTimeout(tellT); tellT = setTimeout(() => { if (!M.session || M.session.owner !== owner || turning || !offWaits(owner)) return; if (onElsewhere(owner)) tellLater(owner, n); else tell(owner, false, n + 1).catch(() => {}); }, tms(TELL_AGAIN[Math.min(n, TELL_AGAIN.length - 1)])); }
+  root.addEventListener('online', () => { const o = M.session && M.session.signedIn && M.session.owner; if (o && !turning && !onElsewhere(o) && (root.gcUntold(o) === 2 || root.gcHalt(o))) tell(o, false).catch(() => {}); });
   function tell(owner, on, n = 0){
     const mine = ++choice, was = record(owner), here = () => M.session && M.session.signedIn && M.session.owner === owner;
     // still the last choice: none was made here since, and none in another tab (its record; the event for it can come later)
@@ -441,6 +447,7 @@
     if (e.key !== 'gameChanges' || !M.session || !M.session.signedIn) return;
     const of = v => { try { return JSON.parse(v || 'null').owners[M.session.owner] || null; } catch { return null; } }, r = of(e.newValue), o = of(e.oldValue);
     if (!r) return;
+    if (r.ask) tidy(M.session.owner);
     const owed = r.on === false && r.untold && !(o && o.untold);
     if (!owed && o && o.on === r.on && o.at === r.at){ shown(); return; }   // only a mark on the same choice was changed
     if (!owed && r.src !== 'user') return;
