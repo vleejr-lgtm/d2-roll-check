@@ -157,6 +157,20 @@
       for (const n of [...sb.childNodes]) if (n.nodeType === 3 && /Activity/.test(n.textContent)) n.remove();
       sb.insertAdjacentHTML('afterbegin', icon('activity', 'hb-ic') + '<span class="hb-lbl">Activity</span>');
     }
+    // the switch for in-game changes: in the account menu on every page, and as one line on top of the pages with gear
+    const gm = document.createElement('button'); gm.type = 'button'; gm.id = 'gcMenu'; gm.className = 'ghost gc-menu hidden'; gm.setAttribute('role', 'menuitemcheckbox');
+    gm.innerHTML = '<span>In-game changes</span><b></b>'; gm.onclick = () => { document.getElementById('acctBtn').focus(); window.askChanges(gm.getAttribute('aria-checked') !== 'true'); };   // the focus comes back to the menu's button
+    menu.insertBefore(gm, menu.querySelector('.acct-who').nextSibling);
+    const page = typeof PAGE === 'string' ? PAGE : '', place = page === 'weapons' ? document.getElementById('view-scan') : ['vault', 'armor', 'character', 'loadouts'].includes(page) ? document.querySelector('main') : null;
+    if (place){
+      const bar = document.createElement('div'); bar.id = 'gcBar'; bar.className = 'gcbar hidden'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'In-game changes');
+      bar.innerHTML = '<button type="button" id="gcSwitch" class="gcswitch" role="switch" aria-checked="false" aria-label="In-game changes" aria-describedby="gcText"><i aria-hidden="true"></i></button><span class="gc-t"><b id="gcState"></b> <span id="gcText"></span></span>';
+      bar.querySelector('#gcSwitch').onclick = e => window.askChanges(e.currentTarget.getAttribute('aria-checked') !== 'true');
+      place.insertBefore(bar, place.firstChild);
+    }
+    if (window.D2RC_CLOUD && D2RC_CLOUD.onChange) D2RC_CLOUD.onChange(drawChanges);
+    for (const n of ['d2rc:gcstate', 'd2rc:gamechanges', 'd2rc:account']) addEventListener(n, () => setTimeout(drawChanges, 0));
+    addEventListener('storage', e => { if (!e.key || ['gameChanges', 'auth', 'acctOwner'].includes(e.key)) setTimeout(drawChanges, 0); });
     wire(aside, scrim, burger, acct);
     sync();
 
@@ -175,7 +189,7 @@
   }
 
   function sync(){
-    const header = document.querySelector('body > header'), aside = document.getElementById('sidenav'); if (!aside) return;
+    const header = document.querySelector('body > header'), aside = document.getElementById('sidenav'); if (!aside) return; drawChanges();
     let cur = null;
     aside.querySelectorAll('a.sn-a').forEach(a => {
       const it = NAV.flatMap(g => g.items).find(x => x.k === a.dataset.snk), on = !!(it && isActive(it));
@@ -249,8 +263,8 @@
       }
     });
     const btn = acct.querySelector('#acctBtn'), menu = acct.querySelector('#acctMenu');
-    const closeMenu = () => { menu.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); };
-    btn.addEventListener('click', () => { const open = menu.classList.contains('hidden'); menu.classList.toggle('hidden', !open); btn.setAttribute('aria-expanded', String(open)); if (open){ sync(); const f = menu.querySelector('button:not(.hidden), a'); if (f) f.focus(); } });
+    const closeMenu = () => { menu.classList.add('hidden'); btn.setAttribute('aria-expanded', 'false'); root.classList.remove('acct-open'); };
+    btn.addEventListener('click', () => { const open = menu.classList.contains('hidden'); menu.classList.toggle('hidden', !open); btn.setAttribute('aria-expanded', String(open)); root.classList.toggle('acct-open', open); if (open){ sync(); const f = menu.querySelector('button:not(.hidden), a'); if (f) f.focus(); } });
     menu.addEventListener('click', e => { if (e.target.closest('button, a')) setTimeout(closeMenu, 0); });
     document.addEventListener('pointerdown', e => { if (!acct.contains(e.target)) closeMenu(); });
     addEventListener('hashchange', sync);
@@ -262,6 +276,21 @@
     const hdr = document.querySelector('body > header'); if (hdr) mo.observe(hdr, { childList: true });
   }
 
+
+  // What the switch says (core.js changesState). The words carry the state, not the colour alone.
+  const GC_SAYS = { on: ['On', 'This app can move, equip and lock your gear in Destiny when you ask it to.'], off: ['Off', 'Read only: nothing here changes your gear in Destiny.'],
+    untold: ['Off in this browser', 'Nothing is sent from here. The server could not be told yet, so another device can still be on. The app keeps trying.'],
+    checking: ['Checking', 'Until your setting is known, nothing is sent.'], unavailable: ['Not available', 'This version of the app cannot change your gear in Destiny. Planning, tags and builds work as usual.'] };
+  function drawChanges(){
+    let st = typeof window.changesState === 'function' ? changesState() : ''; if (st === 'off' && gcUntold(acctOwnerNow()) === 2) st = 'untold';
+    const say = GC_SAYS[st], m = document.getElementById('gcMenu'), bar = document.getElementById('gcBar'), sw = document.getElementById('gcSwitch');
+    if (m){ m.classList.toggle('hidden', !say); if (say){ m.lastChild.textContent = say[0]; m.setAttribute('aria-checked', String(st === 'on')); m.disabled = st === 'unavailable'; m.dataset.gc = st; } }
+    if (!bar) return; bar.classList.toggle('hidden', !say); if (!say) return;
+    if (bar.dataset.gc === st) return; bar.dataset.gc = st;
+    sw.classList.toggle('hidden', st === 'unavailable'); sw.setAttribute('aria-checked', String(st === 'on'));
+    document.getElementById('gcState').textContent = 'In-game changes: ' + say[0] + '.'; document.getElementById('gcText').textContent = say[1];
+  }
+  window.drawChanges = drawChanges;
 
   // loading flag for skeletons: pages set state.scanning while they read from Bungie
   setInterval(() => { const s = window.state; root.classList.toggle('is-loading', !!(s && s.scanning)); }, 300);

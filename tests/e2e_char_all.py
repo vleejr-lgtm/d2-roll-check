@@ -21,7 +21,7 @@ prof={"profile":{"data":{"userInfo":{"bungieGlobalDisplayName":"ElGreeko","bungi
 ok=lambda r:{"ErrorCode":1,"Response":r}
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1440,'height':1100})
+    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1440,'height':1100}); await pg.add_init_script(_paths.PLAYER_ON)
     calls=[]; errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
     async def route(rt):
       u=rt.request.url

@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
+import _paths
 STATE = {'reqs': [], 'comps': [], 'profiles': 0}
 OWNER = 'B1:42'
 ARM, ARMH = '3100000000', 42000   # the equipped Warlock helmet: a stat mod in socket 3 (plug set 777)
@@ -35,7 +36,7 @@ async def main():
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])
         async def fresh(page, ready, pre=''):
-            ctx = await b.new_context(viewport={'width': 1400, 'height': 1000})
+            ctx = await b.new_context(viewport={'width': 1400, 'height': 1000}); await ctx.add_init_script(_paths.PLAYER_ON)
             await ctx.route('**/*', make_route(STATE))
             pg = await ctx.new_page(); pg.on('dialog', lambda d: asyncio.ensure_future(d.accept()))
             await pg.goto(BASE + 'loadouts.html')
@@ -68,7 +69,7 @@ async def main():
 
         # ================= Loadouts, Studio, Armor Optimizer: read only cards =================
         ctx, pg = await fresh('loadouts.html#loadouts', '#loEquipped [data-roll="%s"]' % ARM)
-        check(await pg.evaluate("[document.documentElement.dataset.cards, cardsReadOnly(), gameChanges('%s')]" % OWNER) == ['readonly', True, True], 'Loadouts declares read only inventory cards; Allow In-Game Changes on (new account default)')
+        check(await pg.evaluate("[document.documentElement.dataset.cards, cardsReadOnly(), gameChanges('%s')]" % OWNER) == ['readonly', True, True], 'Loadouts declares read only inventory cards; Allow In-Game Changes on (the player turned it on)')
         for label, js in (('on', ON_JS), ('off', OFF_JS)):
             await pg.evaluate(js); await pg.wait_for_timeout(200)
             await open_card(pg, '#loEquipped [data-roll="%s"]' % ARM)

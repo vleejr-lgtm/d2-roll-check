@@ -68,7 +68,7 @@ async def route(rt):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
-        pg = await b.new_page(viewport={'width': 1440, 'height': 1000})
+        pg = await b.new_page(viewport={'width': 1440, 'height': 1000}); await pg.add_init_script(_paths.PLAYER_ON)
         await pg.route('**/*bungie.net/**', route)
         await pg.add_init_script("localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','c'); localStorage.setItem('auth', JSON.stringify({token:'t',exp:Date.now()+3600e3,bnetId:'1'})); localStorage.setItem('acctOwner','1:1');")
         errors = []
@@ -209,7 +209,7 @@ async def main():
         await pg.close()
 
         # ---- engrams near Postmaster: Characters page, All + Vault view (owner's new, explicit requirement) ----
-        pg2 = await b.new_page(viewport={'width': 1440, 'height': 1000})
+        pg2 = await b.new_page(viewport={'width': 1440, 'height': 1000}); await pg2.add_init_script(_paths.PLAYER_ON)
         await pg2.route('**/*bungie.net/**', route)
         await pg2.add_init_script("localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','c'); localStorage.setItem('auth', JSON.stringify({token:'t',exp:Date.now()+3600e3,bnetId:'1'})); localStorage.setItem('acctOwner','1:1'); localStorage.setItem('charMode','all');")
         errors2 = []

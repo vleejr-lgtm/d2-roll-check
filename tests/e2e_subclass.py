@@ -7,6 +7,7 @@ import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from playwright.async_api import async_playwright
+import _paths
 
 K, H, SUB, VAULT = 1498876634, 3448274439, 3284755031, 138197802
 CHARS = {'w1': 2, 't1': 0, 'h1': 1}
@@ -38,7 +39,7 @@ async def main():
     writes, perr = [], []
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])
-        ctx = await b.new_context(viewport={'width': 1440, 'height': 1100})
+        ctx = await b.new_context(viewport={'width': 1440, 'height': 1100}); await ctx.add_init_script(_paths.PLAYER_ON)
         async def route(rt):
             u = rt.request.url
             if '127.0.0.1' in u: return await rt.continue_()

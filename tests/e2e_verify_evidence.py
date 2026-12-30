@@ -4,6 +4,7 @@
 # The items are the ones of the owner's staging run (Autumn Wind and Better Devils, equipped in turn).
 import asyncio, json, base64
 from playwright.async_api import async_playwright
+import _paths
 import localserver
 errs = []
 def check(c, m, x=None):
@@ -65,7 +66,7 @@ SRV, BASE = localserver.start()
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
-        ctx = await b.new_context(viewport={'width': 1280, 'height': 900})
+        ctx = await b.new_context(viewport={'width': 1280, 'height': 900}); await ctx.add_init_script(_paths.PLAYER_ON)
         await ctx.route('**/*bungie.net/**', route)
         await ctx.add_init_script("if (location.protocol === 'http:' && !localStorage.getItem('auth')){ localStorage.setItem('apiKey','k'); localStorage.setItem('clientId','c'); localStorage.setItem('auth', JSON.stringify({token:'t',exp:Date.now()+3600e3,bnetId:'1'})); localStorage.setItem('acctOwner','1:1'); }")
         pageerrors = []

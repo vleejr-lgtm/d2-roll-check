@@ -53,7 +53,7 @@ async def main():
         b = await pw.chromium.launch(args=['--disable-web-security'])
         perr = []
         async def page_for(vw, vh=900, dpr=1, touch=False, collapsed=False):
-            ctx = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=dpr, has_touch=touch)
+            ctx = await b.new_context(viewport={'width': vw, 'height': vh}, device_scale_factor=dpr, has_touch=touch); await ctx.add_init_script(_paths.PLAYER_ON)
             await ctx.route('**/*', make_route(STATE))
             async def statdef(rt):   # Bungie's stat definitions with their icons (fixture paths), counted
                 h = int(rt.request.url.rstrip('/').split('/')[-1]); STATE['statreq'] = STATE.get('statreq', 0) + 1
@@ -129,16 +129,17 @@ async def main():
         check(o1.split(',').index('Weapons') == o0.split(',').index('Weapons') + 2 and await runs(pg) == n2 + 1, 'handle drag: Weapons dropped two rows down, one reorder on release, one search (%s)' % o1)
         await idle(pg)
         # 05H: the compact stat rows fit a 560 px window, so the window is shorter to keep the last row out of view
-        await pg.set_viewport_size({'width': 1440, 'height': 400}); await pg.wait_for_timeout(300)
+        # (460, not 400: the line with the in-game changes switch stands above it)
+        await pg.set_viewport_size({'width': 1440, 'height': 460}); await pg.wait_for_timeout(300)
         await pg.evaluate("(() => { const c = document.getElementById('opCtl'); c.scrollTop = 0; window.scrollTo(0, 0); })()")
         await pg.locator('[data-opgrip="Weapons"]').scroll_into_view_if_needed(); await pg.wait_for_timeout(100)
         lastk = o1.split(',')[-1]
         hidden = await pg.evaluate("k => { const r = document.querySelector('[data-opstat=\"' + k + '\"]').getBoundingClientRect(), c = document.getElementById('opCtl').getBoundingClientRect(); return r.top > Math.min(c.bottom, innerHeight); }", lastk)
         g2 = await pg.locator('[data-opgrip="Weapons"]').bounding_box(); n3 = await runs(pg)
         await pg.mouse.move(g2['x'] + g2['width'] / 2, g2['y'] + g2['height'] / 2); await pg.mouse.down()
-        await pg.mouse.move(g2['x'] + g2['width'] / 2, 385, steps=6)
+        await pg.mouse.move(g2['x'] + g2['width'] / 2, 445, steps=6)
         for i in range(80):   # hold near the bottom edge, small moves (the scroll follows the pointer's moves)
-            await pg.mouse.move(g2['x'] + g2['width'] / 2 + (i % 2), 385); await pg.wait_for_timeout(15)
+            await pg.mouse.move(g2['x'] + g2['width'] / 2 + (i % 2), 445); await pg.wait_for_timeout(15)
             if await pg.evaluate("k => !!document.querySelector('[data-opstat=\"' + k + '\"].op-drop')", lastk): break
         await pg.mouse.up(); await idle(pg)
         o1b = await order(pg)

@@ -149,7 +149,7 @@ function uiConfirm(o){
     w.addEventListener('wheel', hold, { passive: false }); w.addEventListener('touchmove', hold, { passive: false });
     document.addEventListener('keydown', key, true);
     document.body.appendChild(w); document.documentElement.classList.add('uic-open'); pageLock(true);
-    (o.danger ? w.querySelector('#uicNo') : ok).focus();
+    (o.danger || o.careful ? w.querySelector('#uicNo') : ok).focus();   // careful: the keyboard starts on the harmless answer
   });
 }
 // 05J: an error with technical lines ('Request:' / 'URL:' ...) shows its first line; the rest is kept in data-more and opens under Details
@@ -1812,7 +1812,7 @@ function gameChanges(owner){ owner = owner || acctOwnerNow(); if (!owner) return
    handler (gcAssert at the start and before every step of a multi-step run) and at the one dispatch point (bungie(),
    every /Destiny2/Actions/ path), so an old control or a new path cannot send a change. Mods have no switch of their own
    (modChangesOn is the same check). */
-const GC_OFF = 'In-game changes are off for this account. Nothing was sent.';
+const GC_OFF = 'In-game changes are off for this account. Nothing was sent. You can turn them on in the account menu.';
 /* Mutation identity (fail closed): the token must carry a nonempty Bungie id and it must be acctOwner's Bungie id.
    auth.valid() checks only the token and its expiry, and historyVisible() / ticketLive() tolerate a missing id for reads;
    a write never does. Right after another account signs in (another tab) and before this tab resolves it, acctOwner
@@ -1831,7 +1831,7 @@ function modChangesOn(owner){ return gameChangesOn(owner); }
 function gcAssert(owner){ if (!gameChangesOn(owner)){ const e = new Error(typeof auth === 'object' && auth.valid() && !mutIdentity() ? 'Sign in again to make changes: this sign-in does not name a Bungie account matching the loaded one. Nothing was sent.' : GC_OFF); e.readonly = true; throw e; } }
 // html.gc-ro while signed in with the setting off: write controls are dimmed (theme.css); a click still reaches its
 // handler, which refuses with GC_OFF
-function syncGcClass(){ try { document.documentElement.classList.toggle('gc-ro', !!(typeof auth === 'object' && auth.valid()) && !gameChangesOn()); } catch {} }
+function syncGcClass(){ try { document.documentElement.classList.toggle('gc-ro', !!(typeof auth === 'object' && auth.valid()) && !gameChangesOn()); dispatchEvent(new Event('d2rc:gcstate')); } catch {} }
 /* A page whose inventory cards are for reading only says so in its markup: <html data-cards="readonly"> (Loadouts,
    Studio, Armor Optimizer). The shared roll card then shows perks, mods, tuning and stats with no live editor, whatever
    the page's state holds. */
@@ -1848,7 +1848,8 @@ function setGameChanges(owner, on, src){
    value it had before the first migration is kept once (v.legacy.perks) and that is the only browser wide evidence used.
    An account with any earlier state keeps exactly the switches it had (src legacy: applyPerks from the snapshot, its own
    applyLoadouts / gameLoadouts untouched): nothing it had off is turned on. Only an account with no earlier state at all
-   gets the new default (all on). An explicit choice in Settings (src user) sets all three. */
+   gets the default, read only (all off, src new; milestone 06, before it was on, src default: those records keep their
+   value). An explicit choice of the player (src user) sets all three. */
 function gcApply(owner, r){
   if (r.src === 'legacy' || r.src === 'kept-read-only') { try { localStorage.setItem('applyPerks', r.perks ? '1' : '0'); } catch {} }
   else applyGameChanges(owner, !!r.on);
@@ -1861,10 +1862,9 @@ function syncGameChanges(switched){
   if (!v.legacy){ v.legacy = { perks: Object.keys(v.owners).length ? null : localStorage.getItem('applyPerks') }; }   // once, before any account migrates
   if (!r){
     const lp = v.legacy.perks, al = ownerFlag('applyLoadouts', owner), gl = ownerFlag('gameLoadouts', owner);
-    if (lp == null && !al && !gl) r = { on: true, src: 'default' };
+    if (lp == null && !al && !gl) r = { on: false, src: 'new' };
     else { const on = lp === '1' || al || gl; r = { on, src: on ? 'legacy' : 'kept-read-only', perks: lp === '1' }; }
     r.at = Date.now(); v.owners[owner] = r; localStorage.setItem(GC_KEY, JSON.stringify(v));
-    if (r.src === 'default' && typeof toast === 'function') toast('In-game changes are allowed for this account: every change is still reviewed and confirmed first. Turn it off in Settings, General.');
     gcApply(owner, r);
   } else {
     if (!v.legacy.set){ v.legacy.set = 1; localStorage.setItem(GC_KEY, JSON.stringify(v)); }
@@ -1877,6 +1877,42 @@ function syncGameChanges(switched){
 addEventListener('storage', e => { if (e.key === GC_KEY){ const o = acctOwnerNow(), r = o ? gcRead().owners[o] : null; if (r && typeof auth === 'object' && auth.valid()) gcApply(o, r); } if (e.key === GC_KEY || e.key === 'auth' || e.key === 'acctOwner') syncGcClass(); });
 addEventListener('d2rc:account', syncGcClass);
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncGcClass); else syncGcClass();
+/* The player's switch (milestone 06): account menu and equipment pages (shell.js), Settings on cloud builds (cloudui.js).
+   All of them ask here, so every way to turn changes on has the same question and every way to turn them off has none.
+   '' = signed out or no account yet, checking = not known (never on, never off), unavailable = this deployment sends no
+   changes for anybody, on, off. */
+function changesState(){
+  try {
+    if (!(typeof auth === 'object' && auth.valid()) || !acctOwnerNow()) return '';
+    const cloud = window.D2RC_CLOUD; if (cloud && !cloud.session || changesUnknown()) return 'checking';
+    if (cloud && !gameWritesEnabled()) return 'unavailable';
+    return gameChangesOn() ? 'on' : 'off';
+  } catch { return ''; }
+}
+let askingChanges = false;
+async function askChanges(on){
+  const owner = acctOwnerNow(), was = changesState(); if (askingChanges && on || !owner || !(on ? ['on', 'off'] : ['on', 'off', 'checking']).includes(was)) return false;
+  if (on){
+    askingChanges = true;
+    try {
+      const all = window.D2RC_CLOUD ? 'move items, equip them, lock and unlock them, and pull them from the Postmaster' : 'move items, equip them, lock and unlock them, pull them from the Postmaster, change free perks and mods, and apply loadouts';
+      if (!await uiConfirm({ title: 'Turn on in-game changes?', ok: 'Turn on', cancel: 'Keep off', careful: true,
+        body: 'The app can then change your real gear in Destiny: ' + all + '. It does so only when you ask it to, with a button or by dropping an item.\n\nThis is for this Destiny account only and stays on until you turn it off. Turning it off works at once, in every open tab.' })) return false;
+    } finally { askingChanges = false; }
+    if (acctOwnerNow() !== owner || changesState() !== 'off'){ setStatus('Not turned on: the account or the setting changed meanwhile.', true); return false; }
+  }
+  const told = await setGameChanges(owner, on, 'user');   // cloud builds: what the server confirmed
+  if (acctOwnerNow() !== owner) return false;
+  if (on && !(told === undefined ? gameChangesOn() : told)){ setStatus('Not turned on: the server did not confirm it. In-game changes stay off. Try again in a moment.', true); return false; }
+  if (!on && told === false){ setStatus('Off in this browser: nothing is sent from here. The server could not be told yet, so another device can still be on. The app tells it as soon as it can.', true); return true; }
+  toast(on ? 'In-game changes are on for this account' : 'In-game changes are off. Nothing more is sent.'); return true;
+}
+// Turned off here, and the server has not confirmed it (1: on its way, 2: it could not be told): off all the same, whatever an
+// answer of the server says (cloudmode.js)
+function gcUntold(owner, yes){
+  const v = gcRead(), r = v.owners[owner]; if (yes === undefined) return (r && r.on === false && r.untold) || 0;
+  if (r && (r.untold || 0) !== +yes){ if (yes) r.untold = +yes; else delete r.untold; try { localStorage.setItem(GC_KEY, JSON.stringify(v)); } catch {} }
+}
 async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
   const was = ls.get('acctOwner') || '';

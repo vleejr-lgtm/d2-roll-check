@@ -12,6 +12,7 @@ import json, asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver   # a real http origin: tabs share storage events like the hosted site
 from playwright.async_api import async_playwright
+import _paths
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
 errs = []
@@ -45,7 +46,7 @@ async def main():
             elif '/Profile/' in u and '/Item/' not in u: profile_reads.append(1); body = ok(prof())
             else: return await local_only(rt)
             await rt.fulfill(body=json.dumps(body), headers={"access-control-allow-origin": "*", "content-type": "application/json"})
-        ctx = await b.new_context(viewport={'width': 1280, 'height': 900})
+        ctx = await b.new_context(viewport={'width': 1280, 'height': 900}); await ctx.add_init_script(_paths.PLAYER_ON)
         await ctx.route('**/*', route)
         await ctx.add_init_script("localStorage.setItem('apiKey','k'); localStorage.setItem('auth', JSON.stringify({token:'t', exp: Date.now()+3600e3, bnetId:'1'}));")
         A = BASE + 'vault.html'

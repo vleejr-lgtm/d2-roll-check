@@ -100,3 +100,10 @@ def validate_override():
 
 
 validate_override()
+
+# A new account starts read only (docs/prompt-06-equipment-management-requirements.md, 9a). For a test about something else that
+# needs a player who has turned in-game changes on: as an init script of the page or context. It makes the player's own choice as
+# soon as the page has noted the new account, and never touches a record that is there already. Direct builds only: on a cloud
+# build the server has to be told (setGameChanges after the page is ready).
+PLAYER_ON = """addEventListener('d2rc:gcstate', () => { try { const o = localStorage.getItem('acctOwner'), r = JSON.parse(localStorage.getItem('gameChanges') || 'null').owners[o];
+  if (r && r.src === 'new') setGameChanges(o, true, 'user'); } catch {} });"""

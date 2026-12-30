@@ -679,7 +679,7 @@ async def main():
         check(await dr(pg, "lo.artifact.unlocked") == [801, 802, 811] and 'Needs changes' not in await pg.inner_text('#ls-art'), 'three perks, prerequisites met')
 
         gc = await pg.evaluate("JSON.parse(localStorage.getItem('gameChanges') || 'null')")
-        check(gc and gc['owners'].get(OWNER, {}).get('on') is True and gc['owners'][OWNER].get('src') == 'default' and not writes, 'Allow In-Game Changes is on by default for a new account (05H hotfix), and the Studio session sent nothing %s' % gc)
+        check(gc and gc['owners'].get(OWNER, {}).get('on') is False and gc['owners'][OWNER].get('src') == 'new' and not writes, 'a new account is read only, and the Studio session sent nothing %s' % gc)
 
         # ---- save, reopen ----
         await pg.fill('#leName', 'Studio saved'); await pg.click('#leSaveNew'); await pg.wait_for_function("!state.draft", timeout=15000)

@@ -11,6 +11,7 @@ import json, asyncio, os, sys, base64, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from playwright.async_api import async_playwright
+import _paths
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools', 'ops'))
 from netguard import local_only
 
@@ -176,7 +177,7 @@ async def main():
     srv, BASE = localserver.start()
     async with async_playwright() as pw:
         b = await pw.chromium.launch(args=['--disable-web-security'])
-        ctx = await b.new_context(viewport={'width': 1440, 'height': 1000})
+        ctx = await b.new_context(viewport={'width': 1440, 'height': 1000}); await ctx.add_init_script(_paths.PLAYER_ON)
         await ctx.route('**/*', route)
         perr = []
         pg = await ctx.new_page(); pg.on('pageerror', lambda e: perr.append(perr_note(e)))
@@ -459,7 +460,7 @@ async def main():
             # isolation holds during a throttle wait, and the refusal without Web Locks is checked
             # directly by forcing navigator.locks away.
             wk = await getattr(pw, ENGINE).launch()
-            wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+            wctx = await wk.new_context(viewport={'width': 1440, 'height': 1000}); await wctx.add_init_script(_paths.PLAYER_ON)
             await wctx.route('**/*', route); await mon(wctx)
             wpg = await wctx.new_page()
             wpg.on('dialog', lambda dg: asyncio.ensure_future(dg.accept()))
@@ -600,7 +601,7 @@ async def main():
             # Only the FIRST page in this context bootstraps localStorage (open_page's localStorage.clear());
             # every later page in it must only navigate and wait, or it would wipe out the other tab's state
             # that this whole section exists to observe.
-            wctx2 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+            wctx2 = await wk.new_context(viewport={'width': 1440, 'height': 1000}); await wctx2.add_init_script(_paths.PLAYER_ON)
             await wctx2.route('**/*', route); await mon(wctx2)
             async def attach(page, name='shaders.html'):
                 await page.goto(BASE + name)
@@ -702,7 +703,7 @@ async def main():
             # path (myAccount / resolveAccount / switchOwner), the same path a real account switch uses.
             # Mocked valid-account testing is not the same thing as two real Bungie accounts signed in sequentially
             # in a real browser, and nothing below claims otherwise (see the scope note printed at the end).
-            wctx3 = await wk.new_context(viewport={'width': 1440, 'height': 1000})
+            wctx3 = await wk.new_context(viewport={'width': 1440, 'height': 1000}); await wctx3.add_init_script(_paths.PLAYER_ON)
             await wctx3.route('**/*', route); await mon(wctx3)
             tabA = await wctx3.new_page()
             await open_page(name='shaders.html', page=tabA)   # X: token T, resolves to B1:42 (route()'s default)

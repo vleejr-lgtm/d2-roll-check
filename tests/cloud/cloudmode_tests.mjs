@@ -45,7 +45,7 @@ function sandbox(page){   // page: what core.js had put on the page before
     CloudApi: { createApi: () => api },
     holdKey,
     location: { pathname: '/vault.html', hash: '', reload(){}, search: '' },
-    net: undefined
+    net: undefined, gcUntold: () => 0
   };
   context.window = context; context.globalThis = context; context.self = context;
   Object.assign(context, page);
