@@ -499,7 +499,8 @@ function client(){
   const MODE_SAYS = { off: ['Off', 'good', 'Nothing can be changed in the game through this app.'], owner: ['Owner only', 'warn', 'Only the owner accounts can change gear. Everyone else reads.'],
     everyone: ['Everyone', 'warn', 'Every account that turned changes on for itself can change its gear.'] };
   function writesHtml(w){
-    if (!w) return '<h2 class="gh">Write control</h2><p>' + NA + '</p>';
+    // the state could not be read: off is still one press
+    if (!w) return '<h2 class="gh">Write control</h2><p>' + NA + '</p><div class="writes"><button type="button" data-writes="off" class="primary">Turn all changes off</button></div>';
     const m = MODE_SAYS[w.mode] || MODE_SAYS.off, btn = (mode, label, cls) => '<button type="button" data-writes="' + mode + '"' + (cls ? ' class="' + cls + '"' : '') + (w.mode === mode && mode !== 'off' ? ' disabled' : '') + '>' + label + '</button>';
     return '<h2 class="gh" id="writesH">Write control</h2><p>Changes in the game: ' + tag(m[0], m[1]) + ' <span class="dim">' + (w.changedAt ? 'set ' + when(w.changedAt) : 'never set') + '</span></p><p class="dim">' + m[2] + '</p>' +
       (w.deployment === 'on' ? '' : '<p class="warnline">This deployment does not send changes, whatever is set here.</p>') +
@@ -664,7 +665,9 @@ function client(){
     csrf = s.csrf;
     const st = await api('/api/admin/wa/status');
     if (!st.stepUp) return stepUpScreen(st);
-    const [overview, events, rv, cl, writes] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review'), api('/api/admin/wa/credentials'), api('/api/admin/writes')]);
+    const [overview, events, rv, cl, writes] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review'), api('/api/admin/wa/credentials'),
+      // on its own: a failure here must not hide the rest of the console. A lost sign-in is still a lost sign-in
+      api('/api/admin/writes').catch(x => { if (LOST.includes(x.message) || x.message === 'webauthn_required') throw x; return null; })]);
     if (turn !== ended) return;
     creds = cl.credentials;
     reviews = Object.create(null); for (const x of rv.reviews) reviews[String(x.item_id)] = String(x.state);
