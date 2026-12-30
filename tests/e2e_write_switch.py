@@ -51,13 +51,17 @@ async def work(pw, engine, app, ask, writes, width):
         await rt.fulfill(status=404, body='', headers=hdr)
     await ctx.route('**/*', outside)
     # the player's choice on its way to the server: as it is, held until let go, or lost
-    P = {'how': 'ok', 'sent': [], 'gate': None, 'stored': 0}; G = {'how': 'ok', 'gate': None}
+    P = {'how': 'ok', 'sent': [], 'gate': None, 'stored': 0, 'arrived': 0}; G = {'how': 'ok', 'gate': None}
     async def setting(rt):
         if rt.request.method == 'POST':
             P['sent'].append(json.loads(rt.request.post_data)['on'])
             how = P['how']   # decided when the request arrives: the test changes it while others are held
             if how == 'lost': return await rt.abort()
             if how == 'held': await P['gate'].wait()
+            if how == 'hung':   # waits, then reaches the server for certain (the test's own fetch), whatever the page did with it meanwhile
+                await P['gate'].wait(); got = await rt.fetch(); P['arrived'] += 1
+                try: return await rt.fulfill(response=got)
+                except Exception: return
             if how in ('late', 'swallowed'):   # the server has it; its answer comes later, or never
                 got = await rt.fetch(); P['stored'] += 1
                 if how == 'swallowed': return await rt.abort()
@@ -200,18 +204,18 @@ async def work(pw, engine, app, ask, writes, width):
 
     # the other way round in time: an "off" is on its way when an "on" that hung reaches the server after it, and the answer to the
     # "on" is back first. The "off" must not count as settled by its own, older answer
-    await settle(False); P['how'], P['gate'] = 'held', asyncio.Event(); hung = P['gate']; await a.evaluate("window.D2RC_TIMEOUT_SCALE = .3; setGameChanges('%s', true, 'user'); 0" % ME)
+    await settle(False); P['how'], P['gate'], P['arrived'] = 'hung', asyncio.Event(), 0; hung = P['gate']; await a.evaluate("window.D2RC_TIMEOUT_SCALE = .3; setGameChanges('%s', true, 'user'); 0" % ME)
     while not P['sent'][-1]: await asyncio.sleep(0.02)
     await asyncio.sleep(0.2); P['how'], P['gate'], P['stored'] = 'late', asyncio.Event(), 0; told_off = P['gate']
     for _ in range(600):   # the "on" gives up waiting, and the app tells the server "off" by itself
         if P['stored']: break
         await asyncio.sleep(0.02)
     was = server(); await a.evaluate(SAMPLE); hung.set()
-    for _ in range(100):
-        if server() == 1: break
+    for _ in range(500):   # the hung "on" reaches the server
+        if P['arrived']: break
         await asyncio.sleep(0.02)
-    await until(a, "!gcAsking('%s')" % ME, 5); late = server(); P['how'] = 'ok'; told_off.set()
-    await until(a, "!gcUntold('%s')" % ME, 40); await asyncio.sleep(0.3); await a.evaluate('D2RC_CLOUD.refreshChangesOn().then(() => 0)'); await asyncio.sleep(0.3)
+    await until(a, "!gcAsking('%s')" % ME, 20); late = server(); P['how'] = 'ok'; await a.evaluate('window.D2RC_TIMEOUT_SCALE = .1; 0'); told_off.set()   # the retries back off up to 5 minutes: shortened from here on
+    await until(a, "!gcUntold('%s')" % ME, 90); await asyncio.sleep(0.3); await a.evaluate('D2RC_CLOUD.refreshChangesOn().then(() => 0)'); await asyncio.sleep(0.3)
     check([was, late] == [0, 1] and server() == 0 and await saw(a) == 0 and await a.evaluate('changesState()') == 'off', E + 'an "off" answered after a late "on" got in: told again, never settled on the older answer', (was, late, server(), await a.evaluate('changesState()')))
     await a.evaluate('window.D2RC_TIMEOUT_SCALE = 0; 0')
     # five change cards at once: the switch, the account button and the question stay in reach
