@@ -69,7 +69,7 @@ async def work(pg, app, ask):
             'server.setLockState.worker', 'server.setLockState.d1', 'server.setLockState.d1n', 'server.setLockState.read', 'server.setLockState.write', 'server.read.worker', 'mintage.complete']
     check(o == 'ok' and all(k in s and s[k]['n'] >= 1 for k in want), 'each step of a lock is recorded on its own', (o, [k for k in want if k not in s]))
     check(c.get('op.lock.ok') == 1 and c.get('write.lock.ok') == 1 and c.get('accepted.lock') == 1 and c.get('verified.lock') == 1, 'and counted: asked, accepted, verified', c)
-    check(5 <= s['server.setLockState.d1n']['p50'] <= 6, 'the server reports its database round trips', s['server.setLockState.d1n'])
+    check(3 <= s['server.setLockState.d1n']['p50'] <= 4, 'the server reports its database round trips', s['server.setLockState.d1n'])
     check(c.get('mint.complete.newer', 0) >= 1, 'a newer mint time of a complete inventory answer is counted', c)
     ask('profile ' + json.dumps(profile(10))); await pg.evaluate(reload)
     c = (await rep())['counts']

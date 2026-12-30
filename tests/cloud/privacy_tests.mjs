@@ -112,13 +112,18 @@ console.log('6. a request under way when the account is deleted leaves nothing b
   {
     await W.reset(); W.B.writes.length = 0;
     const a = await W.signIn('100'); await a.post('/api/settings/game-changes', { owner: a.owner, on: true });
-    const g = gate(); W.hooks.claim = [g.wait];
+    const g = gate(); W.hooks.open = [g.wait];   // right before the one batch that reads the session and claims
     const body = { owner: a.owner, opId: 'synthetic-op-000001', characterId: '100501', itemId: '1009001' };
     const pending = a.post('/api/actions/equipItem', body); await g.reached;
     await (await W.signIn('100')).post('/api/account/delete', { confirm: 'DELETE' }); g.open();
     const r = await pending;
     ok(r.status === 401 && r.json.error === 'signin_required' && r.json.sent === false && W.B.writes.length === 0, 'claim: the late change is refused and nothing was sent', [r.status, r.json]);
     ok((await W.count('action_ops')) === 0, 'claim: no record of it stays');
+    // the same while its token is renewed first: then the claim comes later, by itself
+    { await W.reset(); W.B.writes.length = 0; const a2 = await W.signIn('100'); await a2.post('/api/settings/game-changes', { owner: a2.owner, on: true }); await W.db.prepare('UPDATE grants SET access_exp = ' + (W.now() + 120e3)).run();
+      const g2 = gate(); W.hooks.claim = [g2.wait]; const late = a2.post('/api/actions/equipItem', Object.assign({}, body, { owner: a2.owner, opId: 'synthetic-op-000002' })); await g2.reached;
+      await (await W.signIn('100')).post('/api/account/delete', { confirm: 'DELETE' }); g2.open(); const r2 = await late;
+      ok(r2.status === 401 && r2.json.error === 'signin_required' && (await W.count('action_ops')) === 0 && W.B.writes.length === 0, 'claim after a renewal: the late change is refused, nothing was sent and no record of it stays', [r2.status, r2.json, await W.count('action_ops')]); }
     // a repeated id is a duplicate also when the session ended meanwhile: the first one may have been sent
     const c = await W.signIn('100'); await c.post('/api/settings/game-changes', { owner: c.owner, on: true });
     const first = await c.post('/api/actions/equipItem', body), h = gate(); W.hooks.claim = [h.wait];

@@ -1,6 +1,6 @@
 # Privacy notice
 
-*Describes the live app from build `62a8b523` on. The browser compatibility measurements start with the first later release that contains them.*
+*Describes the live app from build `68e780a9` on.*
 
 D2 Command Center is a free, non-commercial fan app for Destiny 2, run by one person. It is independent and is not affiliated with, endorsed by or sponsored by Bungie.
 
@@ -10,7 +10,7 @@ D2 Command Center is a free, non-commercial fan app for Destiny 2, run by one pe
 - Our server keeps your Bungie sign-in in encrypted form, so it can read your account for you.
 - Your inventory passes through our server to your browser. The app does not save it in its database, except for what you sync in builds, tags and notes.
 - Tags, notes and builds stay in your browser unless you turn on cloud sync.
-- **To limit abuse, our server counts requests under a code made from your IP address.** It no longer saves the address itself. Entries from before this change can remain for a while, see [Older request counters](#older-request-counters).
+- **To limit abuse, our server counts requests under a code made from your IP address.** It does not save the address itself in its database. Entries from before build `62a8b523` could contain it, see [Older request counters](#older-request-counters).
 - There is no advertising and no analytics script.
 - The live app cannot change anything in your game.
 
@@ -22,12 +22,12 @@ If you open another player's profile, our server asks Bungie for it. Bungie retu
 
 ### Older request counters
 
-Before build `62a8b523`, the app counted requests for public game data under the plain IP address, and some requests of signed-in players under a plain session id, Bungie.net id or Destiny account id. Changing the app does not erase those entries at once:
+Before build `62a8b523`, the app counted requests for public game data under the plain IP address, and some requests of signed-in players under a plain session id, Bungie.net id or Destiny account id. What became of those entries:
 
-- In the database, they are set to be removed by the first daily cleanup after they expire, normally within about a day of the change.
-- After that, they can still be in the history of the whole database for up to 7 more days on our present plan. See "Database history" below.
+- In the database, they are gone: after the daily cleanup of December 29, 2026 (UTC) none was left.
+- Until January 5, 2027 (UTC), they can still be in the history of the whole database, which goes back 7 days on our present plan. See "Database history" below.
 
-If a serious problem makes us go back to an earlier build, that build saves plain IP addresses, session ids and account ids in the request counters again while it runs. The two points above would then start over, and changing this page would be part of going back.
+If a serious problem makes us go back to a build from before `62a8b523`, that build saves plain IP addresses, session ids and account ids in the request counters again while it runs. Changing this page would be part of going back.
 
 ## If you sign in
 
@@ -39,12 +39,12 @@ If a serious problem makes us go back to an earlier build, that build saves plai
 | A started sign-in: hashes, your trusted-device choice, the page to return to, expiry | to finish the sign-in safely | usable for 10 minutes; set to be removed by the next daily cleanup |
 | Security log: time, kind of event, result, and a code made from your Bungie.net id | to see when and how often something went wrong | set to 90 days |
 | Request counters, under a code made from your IP address, your sign-in or your account. The code changes every day | to limit abuse | set to be removed by the next daily cleanup |
-| Browser compatibility measurements (not active yet): daily totals for all players together, see below | to see whether old versions of the app are still in use | in the request counters until the daily cleanup after that day, then in the security log, set to 90 days |
+| Browser compatibility measurements: daily totals for all players together, see below | to see whether old versions of the app are still in use | in the request counters until the daily cleanup after that day, then in the security log, set to 90 days |
 | Your setting for in-game changes | to respect your choice | until you delete your cloud data |
 
 The security log holds no IP address and no Bungie name. Its code is the same each time for the same account, so entries of one account can be matched with each other.
 
-"Set to" means that a cleanup is scheduled once a day to remove these entries after that time. We have seen that it is started. We have not yet confirmed that every run happened and removed everything it should. If a run is missed or fails, entries stay longer.
+"Set to" means that a cleanup is scheduled once a day to remove these entries after that time. The app records the result of each run, and we have seen a successful one. We have not checked every run. If a run is missed or fails, entries stay longer.
 
 ## If you turn on cloud sync
 
@@ -60,8 +60,6 @@ It can store builds, item tags, item notes, weapon preferences and optimizer set
 Opening the sync preview creates an empty entry for your account, even if you cancel. Inactive accounts are not deleted automatically.
 
 ## Browser compatibility measurements
-
-**Not active yet.** Build `62a8b523` does not contain these measurements. This section applies from the first later release that does.
 
 **What we store:** how many sync requests came from older and from current versions of the app. These are normally two numbers a day (UTC), for all players together.
 
@@ -79,7 +77,7 @@ The measurements contain no account ids, IP addresses, device ids or browser fin
 
 ## What stays in your browser
 
-Your browser keeps tags, notes, builds, settings, saved results, drop history, public game data and some request timings. The timings are not sent to us.
+Your browser keeps tags, notes, builds, settings, saved results, drop history, public game data and some request timings. The timings are not sent to us. If you use cloud sync, it also keeps the state of the sync and copies of builds that sync removed. If in-game changes are on, it keeps a record of a change whose result is unknown until you review it.
 
 Signing out does **not** erase this data. On a shared computer, clear the site's data in the browser settings as well. That also deletes tags, notes and builds you have not synced or exported. "Clear my cached account data" in Settings removes saved results, drop history, timings, character choices, and your favourites, protection marks and own calls on weapons. It does not remove tags, notes or builds.
 
@@ -101,7 +99,7 @@ We have switched off our own request logging at Cloudflare. Cloudflare keeps its
 
 ## Who can see your data
 
-The operator can technically read what is in the database, including synced builds and notes. The administration page, which only the operator can open, shows totals and the security log and, once they start, the browser compatibility measurements of the last 7 days. Whoever controls the server and its keys could technically use the stored Bungie tokens.
+The operator can technically read what is in the database, including synced builds and notes. The administration page, which only the operator can open, shows totals, the browser compatibility measurements of the last 7 days and the security log. Whoever controls the server and its keys could technically use the stored Bungie tokens.
 
 ## Your choices
 
