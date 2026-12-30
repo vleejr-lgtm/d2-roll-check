@@ -1842,10 +1842,12 @@ function syncGcClass(){ try { document.documentElement.classList.toggle('gc-ro',
    the page's state holds. */
 function cardsReadOnly(){ try { return document.documentElement.getAttribute('data-cards') === 'readonly'; } catch { return false; } }
 const CARDS_RO_NOTE = 'Read only here. Change perks and mods in game, or from My Weapons, Vault, Characters or Armor Triage. Your build plan and the reviewed Apply stay on this page.';
-function setGameChanges(owner, on, src){
+function setGameChanges(owner, on, src, untold){
   if (!owner) throw new Error('Sign in first');
   if (!on) gcHalt(owner, true);   // first in this page's own memory: saving can fail
-  const v = gcRead(); v.owners[owner] = { on: !!on, src: src || 'user', at: Date.now() };
+  const v = gcRead(), was = v.owners[owner], r = v.owners[owner] = { on: !!on, src: src || 'user', at: Date.now() };
+  if (!on && untold) r.untold = untold;   // in the one write: never an off without its mark
+  if (was && was.ask) r.ask = was.ask;
   try { localStorage.setItem(GC_KEY, JSON.stringify(v)); gcHalt(owner, false); } finally { applyGameChanges(owner, !!on); syncGcClass(); }
   try { dispatchEvent(new CustomEvent('d2rc:gamechanges', { detail: { owner, on: !!on } })); } catch {}
 }
@@ -1924,6 +1926,17 @@ async function askChanges(on){
 function gcUntold(owner, yes){
   const v = gcRead(), r = v.owners[owner]; if (yes === undefined) return (r && r.on === false && r.untold) || 0;
   if (r && (r.untold || 0) !== +yes){ if (yes) r.untold = +yes; else delete r.untold; try { localStorage.setItem(GC_KEY, JSON.stringify(v)); } catch {} }
+}
+// A request to turn it on is out, in whichever tab (id: this one, yes: out or answered). It can reach the server after an off that
+// was confirmed, so an off is not settled before it is. Forgotten after 5 minutes: a tab can close without an answer
+const GC_ASK = 300000;
+function gcAsking(owner, id, yes){
+  const v = gcRead(), r = v.owners[owner], now = Date.now(), live = {};
+  if (r && r.ask && typeof r.ask === 'object') for (const k of Object.keys(r.ask)) if (now - r.ask[k] < GC_ASK && r.ask[k] <= now) live[k] = r.ask[k];
+  if (id === undefined || !r) return Object.keys(live).length > 0;
+  if (yes) live[id] = now; else delete live[id];
+  if (Object.keys(live).length) r.ask = live; else delete r.ask;
+  try { localStorage.setItem(GC_KEY, JSON.stringify(v)); } catch {}
 }
 async function switchOwner(owner){
   owner = String(owner || ''); if (!owner) return false;
