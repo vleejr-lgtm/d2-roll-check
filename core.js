@@ -1908,6 +1908,7 @@ async function askChanges(on){
     } finally { askingChanges = 0; }
     if (acctOwnerNow() !== owner || changesState() !== 'off'){ setStatus('Not turned on: the account or the setting changed meanwhile.', true); return false; }
   }
+  const clear = () => { if (/^Not (turned on|confirmed)/.test(($('status') || {}).textContent || '')) setStatus(''); }; if (on) clear();   // an earlier try that failed
   let told, saved = true;   // told: cloud builds, what the server confirmed
   if (!on){ try { told = await setGameChanges(owner, false, 'user'); } catch { saved = false; } saved = saved && !gcHalt(owner); }
   else { askingChanges = 2; syncGcClass(); try { told = await setGameChanges(owner, true, 'user'); } catch { told = false; } finally { askingChanges = 0; syncGcClass(); } }
@@ -1916,8 +1917,7 @@ async function askChanges(on){
   if (on && now !== 'on'){ setStatus(now === 'off' ? 'Not turned on: the server did not confirm it. In-game changes stay off. Try again in a moment.' : 'Not confirmed by the server yet. Until your setting is known, nothing is sent.', true); return false; }
   if (!on && !saved && told !== true){ setStatus('Off in this tab only: this browser could not save it. Close the other tabs of this app, or turn changes off there too.', true); return true; }
   if (!on && told === false){ setStatus('Off in this browser: nothing new is sent from here. The server could not be told yet, so another device can still be on. The app keeps telling it while it is open.', true); return true; }
-  if (/^Not (turned on|confirmed)/.test(($('status') || {}).textContent || '')) setStatus('');   // an earlier try that failed
-  toast(on ? 'In-game changes are on for this account' : 'In-game changes are off. Only a change already on its way can still finish.'); return true;
+  clear(); toast(on ? 'In-game changes are on for this account' : 'In-game changes are off. Only a change already on its way can still finish.'); return true;
 }
 // Turned off here, and the server has not confirmed it (1: on its way, 2: it could not be told): off all the same, whatever an
 // answer of the server says (cloudmode.js)
