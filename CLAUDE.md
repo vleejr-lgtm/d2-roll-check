@@ -517,7 +517,7 @@ Each address has its own Bungie application. Fingerprint = first 12 hex of the S
 
 - A change is sent only with `WRITES_ENABLED = "true"`, the global switch open for the account, the account's own setting on and no unfinished change. The switch is the reserved `game_changes` row owner `'*'`: 3 everyone, 2 `ADMIN_BNET_IDS` only, anything else or nothing = off. Not 1, which is a player's own value. Statements on player rows must say `owner <> '*'` (in tests too).
 - It is read by every check (opening batch and `stillAllowed`), never cached. Off never claims to cancel a change already past its last check.
-- A `pending` row older than 2 minutes pauses that account until the switch is set again. No new "on" is stored while closed to the account.
+- A `pending` row older than 2 minutes pauses that account until the owner says it is checked (`/api/admin/writes/checked`, row `'*checked'`). Setting the switch never does that. Opening is a compare and set on mode and time; off always takes. Index in migration `0004`. No new "on" is stored while closed to the account.
 - Set it only through `/api/admin/writes` (console, audited). `ALERT_WEBHOOK_URL` is prepared and unset. Tests: `tests/cloud/write_control_tests.mjs`, `tests/e2e_write_control.py`; the cloud test harness opens the switch by default (`world({ closed: true })` for off).
 
 ## App worker and cloud sync (05I, live, docs/05i-checkpoint-2.md)

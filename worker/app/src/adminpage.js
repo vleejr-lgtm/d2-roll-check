@@ -333,7 +333,8 @@ function client(){
 
   /* the owner's attention list: only items the data actually shows */
   function attention(d){
-    const out = [], S = d.ops, st = d.state, n = waitingCount(d);
+    const out = [], S = d.ops, st = d.state, n = waitingCount(d), w = d.writes;
+    if (w && w.unresolved) out.push(['bad', esc(w.unresolved) + ' change' + (w.unresolved === 1 ? '' : 's') + ' in the game never finished: those accounts are paused', 'workers']);
     if (n) out.push(['warn', n + ' patch note or sandbox change' + (n === 1 ? '' : 's') + ' waiting for review', 'attention']);
     for (const m of (S && S.maintenance) || []) out.push(['bad', esc(m.affected) + ': ' + esc(m.problem), 'incidents']);
     for (const x of ((S && S.incidents) || []).filter(x => !((S.maintenance) || []).some(m => m.id === x.id))) out.push([sev(x.status), esc(x.component) + ': ' + esc(x.summary), 'incidents']);
@@ -499,11 +500,11 @@ function client(){
     everyone: ['Everyone', 'warn', 'Every account that turned changes on for itself can change its gear.'] };
   function writesHtml(w){
     if (!w) return '<h2 class="gh">Write control</h2><p>' + NA + '</p>';
-    const m = MODE_SAYS[w.mode] || MODE_SAYS.off, btn = (mode, label, cls) => '<button type="button" data-writes="' + mode + '"' + (cls ? ' class="' + cls + '"' : '') + (w.mode === mode && !w.unresolved ? ' disabled' : '') + '>' + label + '</button>';
+    const m = MODE_SAYS[w.mode] || MODE_SAYS.off, btn = (mode, label, cls) => '<button type="button" data-writes="' + mode + '"' + (cls ? ' class="' + cls + '"' : '') + (w.mode === mode && mode !== 'off' ? ' disabled' : '') + '>' + label + '</button>';
     return '<h2 class="gh" id="writesH">Write control</h2><p>Changes in the game: ' + tag(m[0], m[1]) + ' <span class="dim">' + (w.changedAt ? 'set ' + when(w.changedAt) : 'never set') + '</span></p><p class="dim">' + m[2] + '</p>' +
       (w.deployment === 'on' ? '' : '<p class="warnline">This deployment does not send changes, whatever is set here.</p>') +
       (w.owners ? '' : '<p class="warnline">No owner account is configured, so Owner only lets nobody through.</p>') +
-      (w.unresolved ? '<p class="warnline">' + esc(w.unresolved) + ' change' + (w.unresolved === 1 ? ' was' : 's were') + ' never finished by this server, last ' + when(w.lastUnresolvedAt) + '. Those accounts are paused. Check in Destiny 2 what happened, then set the switch again.</p>' : '') +
+      (w.unresolved ? '<p class="warnline">' + esc(w.unresolved) + ' change' + (w.unresolved === 1 ? ' was' : 's were') + ' never finished by this server, last ' + when(w.lastUnresolvedAt) + '. Those accounts are paused until you say they are checked. Turning changes off or on does not do that.</p><div class="writes"><button type="button" data-checked="' + esc(w.lastUnresolvedAt) + '">I checked these: let them continue</button></div>' : '') +
       '<div class="writes">' + btn('off', 'Turn all changes off', 'primary') + btn('owner', 'Owner only') + btn('everyone', 'Everyone') + '</div>' +
       '<div class="tiles">' + tile('Unfinished changes', esc(w.unresolved)) + tile('No clear answer, 24 h', esc(w.ambiguousDay)) + tile('Private alert', esc(w.alerts === 'on' ? 'Set up' : 'Not set up')) + '</div>' +
       '<p class="dim">Off stops every change whose last check comes after it. A change already on its way to Bungie is not cancelled. CPU limit failures are counted by Cloudflare only: Workers, this app, Metrics, Errors.</p>';
@@ -717,11 +718,18 @@ function client(){
     if (b.id === 'waEnd' || b.id === 'endSession'){ if (!window.confirm('End every passkey session, this one too?')) return;
       try { await api('/api/admin/wa/revoke-stepups', {}); await load(); } catch (x){ soft(x); } return; }
     if (b.dataset.copy){ const [what, i] = b.dataset.copy.split(':'); const key = what === 'prompt' ? 'prompt' : what === 'report' ? 'report' : ''; if (!key) return; const m = ((data.ops || {}).maintenance || [])[+i] || {}; try { await navigator.clipboard.writeText(key === 'prompt' ? (m.prompt || '') : (m.report || '')); say('Copied'); } catch { say('Copy was blocked by the browser.', true); } return; }
+    if (b.dataset.checked){
+      if (!window.confirm('Those accounts can change gear again, where the switch allows it. Did you look into what happened?')) return;
+      b.disabled = true;
+      try { data.writes = await api('/api/admin/writes/checked', { seen: +b.dataset.checked }); draw(); say('Marked as checked'); }
+      catch (x){ b.disabled = false; soft(x); }
+      return;
+    }
     if (b.dataset.writes){
-      const mode = b.dataset.writes === 'owner' ? 'owner' : b.dataset.writes === 'everyone' ? 'everyone' : 'off', from = (data.writes || {}).mode;
+      const mode = b.dataset.writes === 'owner' ? 'owner' : b.dataset.writes === 'everyone' ? 'everyone' : 'off', seen = data.writes || {};
       if (mode !== 'off' && !window.confirm(mode === 'owner' ? 'Let the owner accounts change gear in the game?' : 'Let every account that turned changes on change its gear in the game?')) return;
       b.disabled = true;
-      try { data.writes = await api('/api/admin/writes', mode === 'off' ? { mode } : { mode, from }); draw(); say(mode === 'off' ? 'All changes are off' : 'Write control: ' + MODE_SAYS[mode][0]); }
+      try { data.writes = await api('/api/admin/writes', mode === 'off' ? { mode } : { mode, from: seen.mode, changedAt: seen.changedAt }); draw(); say(mode === 'off' ? 'All changes are off' : 'Write control: ' + MODE_SAYS[mode][0]); }
       catch (x){ b.disabled = false; if (x.message === 'changed_meanwhile'){ say('Someone else changed it. Reload, then look again.', true); } else soft(x); }
       return;
     }

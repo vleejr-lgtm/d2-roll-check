@@ -3,7 +3,7 @@
 # (Chromium's virtual authenticator as a USB security key: enrolled with the one-time code, then the step-up), published data shown and
 # escaped, unavailable data labelled, one action kept in D1, strict content security policy, desktop and mobile.
 # Sanitized fixtures; every host but localhost and the Bungie stand in is unresolvable or mocked.
-import json, re, asyncio, subprocess, os, datetime
+import json, re, asyncio, subprocess, os, datetime, time
 from playwright.async_api import async_playwright
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -210,6 +210,14 @@ async def main():
             check(mode() == [{'allow': 3}] and len(saw) == 3, 'everyone, asked again', (mode(), saw))
             text = await pg.evaluate(card)
             check('Unfinished changes' in text and 'not cancelled' in text and 'Metrics' in text, 'it says what off does not stop and where CPU failures are counted', text[:600])
+            ask("sql INSERT INTO action_ops (owner, op_id, op, outcome, at) VALUES ('100:100001', 'stopped-change-000001', 'equipItem', 'pending', %d)" % (int(time.time() * 1000) - 600000))
+            await pg.reload(); await until(pg, "!!document.querySelector('[data-checked]')")
+            await pg.click('[data-writes="off"]'); await until(pg, "/Changes in the game: Off/.test(%s)" % card)
+            check(await pg.evaluate("!!document.querySelector('[data-checked]')"), 'turning changes off keeps the warning about the unfinished change')
+            await view(pg, 'attention'); check('never finished' in await pg.evaluate("document.getElementById('v-attention').innerText"), 'it is listed under Needs Attention too')
+            await view(pg, 'workers'); await pg.click('[data-checked]'); await until(pg, "!document.querySelector('[data-checked]')")
+            check(ask("sql SELECT COUNT(*) AS n FROM events WHERE type = 'write_checked'") == [{'n': 1}] and len(saw) == 4 and mode() == [{'allow': 0}], '"I checked these" asks first, is recorded and leaves the switch', (saw, mode()))
+            await pg.click('[data-writes="everyone"]'); await until(pg, "/Everyone/.test(document.querySelector('#v-workers .tag').textContent)")
             if os.environ.get('SHOTS'): await pg.screenshot(path=os.path.join(str(OUT), 'admin_writes.png'))
             await pg.set_viewport_size({'width': 390, 'height': 800}); await view(pg, 'workers'); await asyncio.sleep(1)
             check(await pg.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth && [...document.querySelectorAll('.writes button')].every(b => b.getBoundingClientRect().right <= innerWidth)"), 'the three buttons fit a phone')

@@ -153,7 +153,10 @@ export const canSend = (env, name) => env.WRITES_ENABLED === 'true' && PHASE1_OP
 // s: the session, for a change this deployment cannot send (it is refused here). For one it can, null and `key` (sessionKey): the
 // session is read here, with the rest, and nothing the request says counts before it is
 export async function act(deps, env, ctx, s, req, name, key){
-  try { return await actOnce(deps, env, ctx, s, req, name, key); }
+  const running = actOnce(deps, env, ctx, s, req, name, key);
+  // a player who closes the page or loses the network must not stop the change half way and leave it unfinished
+  try { ctx.waitUntil(running.then(() => {}, () => {})); } catch { /* it is awaited below */ }
+  try { return await running; }
   catch (e){
     if (e instanceof HttpError && e.code !== 'duplicate_operation') e.extra = Object.assign({ sent: false }, e.extra);
     throw e;

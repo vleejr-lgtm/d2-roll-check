@@ -82,7 +82,7 @@ async def work(pw, engine, app, ask):
     ask("sql INSERT INTO action_ops (owner, op_id, op, outcome, at) VALUES ('100:100001', 'stopped-change-000001', 'transferItem', 'pending', %d)" % (int(time.time() * 1000) - 600000))
     w = n(); i = next(ids); b = await out(i)
     check('never finished by the app server' in b and 'Nothing was sent' in b and n() == w and await held(i) == 0, E + 'an unfinished change: the account takes no new one, and it says why', b)
-    ask("sql UPDATE game_changes SET updated_at = %d WHERE owner = '*'" % int(time.time() * 1000)); b = await out(next(ids)); check(b == 'sent' and n() == w + 1, E + 'after the owner set the switch again it works', b)
+    ask("sql INSERT OR REPLACE INTO game_changes (owner, bnet_id, allow, updated_at) VALUES ('*checked', '*checked', 0, %d)" % (int(time.time() * 1000) - 300000)); b = await out(next(ids)); check(b == 'sent' and n() == w + 1, E + 'after the owner said it is checked it works', b)
     # the server is stopped: the answer is an error page. First it never got the change, then Bungie has it
     for how, sent in (('before', 0), ('after', 1)):
         A['how'] = how; i = next(ids); w = n(); asked = A['asked']; b = await out(i); A['how'] = 'ok'

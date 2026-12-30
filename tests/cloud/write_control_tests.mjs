@@ -21,6 +21,7 @@ const opId = () => 'write-control-op-' + String(++n).padStart(8, '0');
 const run = (sql, ...v) => W.db.prepare(sql).bind(...v).run();
 const mode = v => run("INSERT OR REPLACE INTO game_changes (owner, bnet_id, allow, updated_at) VALUES ('*', '*', ?1, ?2)", v, W.now());
 const noRow = () => run("DELETE FROM game_changes WHERE owner = '*'");
+const checked = () => run("INSERT OR REPLACE INTO game_changes (owner, bnet_id, allow, updated_at) VALUES ('*checked', '*checked', 0, ?1)", W.now() - STALE_MS - 1);
 const consent = own => run('INSERT OR REPLACE INTO game_changes (owner, bnet_id, allow, updated_at) VALUES (?1, ?2, 1, ?3)', own, own.split(':')[0], W.now());
 async function player(bnet, on = true){
   const p = await W.signIn(bnet);
@@ -126,8 +127,10 @@ const stop = async () => { throw new Error('stopped'); };
     r = await lock(u);
     ok(r.status === 403 && r.json.error === 'change_unresolved' && r.json.sent === false && B.writes.length === writes, 'once it is old enough to be certain, the account takes no further change', r.json);
     const other = await player('200'); ok((await lock(other)).json.outcome === 'ok', 'other accounts are not affected');
-    W.advance(1000); await mode(3);
-    ok((await lock(u)).json.outcome === 'ok', 'setting the switch again is the owner\'s review: the account can change things again');
+    await mode(0); await mode(3);
+    ok((await lock(u)).json.error === 'change_unresolved', 'turning changes off and on again does not lift the pause: nobody has looked yet');
+    await checked();
+    ok((await lock(u)).json.outcome === 'ok', 'the owner saying "checked" does');
   }
   await fresh(); await mode(3); const v = await player('100');
   B.queue('write', 'timeout');
@@ -135,10 +138,21 @@ const stop = async () => { throw new Error('stopped'); };
   ok(r.json.outcome === 'ambiguous' && (await lock(v, null, id)).json.error === 'duplicate_operation', 'no answer from Bungie: ambiguous, and never sent again under its id', r.json);
   W.advance(STALE_MS + 1000);
   ok((await lock(v)).json.outcome === 'ok', 'an ambiguous outcome is a finished record (the page holds that item): it does not pause the account');
-  // switching just after a change went unfinished does not hide it: it was not stale yet, so nobody can have reviewed it
+  // a check covers only what was already certain: a change stopped just before it still counts later
   await fresh(); await mode(3); const x = await player('100'); W.hooks.dispatch = [stop]; await lock(x);
-  W.advance(30e3); await mode(3); W.advance(STALE_MS);
-  ok((await lock(x)).json.error === 'change_unresolved', 'a change younger than that when the switch was set still counts');
+  W.advance(30e3); await checked(); W.advance(STALE_MS);
+  ok((await lock(x)).json.error === 'change_unresolved', 'a change too young to have been seen still counts');
+  // the player closes the page: the change goes on to its record
+  await fresh(); await mode(3); const y = await player('100'); W.waits.length = 0; const g = gate(); W.hooks.dispatch = [g.wait];
+  const going = lock(y); await g.reached;
+  const held = await Promise.race([Promise.all(W.waits).then(() => 'over'), new Promise(r => setTimeout(r, 200, 'running'))]);
+  ok(held === 'running', 'the whole change is registered to run to its end also when the request is gone', [held, W.waits.length]);
+  g.open(); await going; await Promise.all(W.waits.splice(0));
+  ok(await outcomes() === 'ok:1', 'and it is recorded');
+  // a retention period never ends a pause on its own
+  await fresh(); await mode(3); const z = await player('100'); W.hooks.dispatch = [stop]; await lock(z); await lock(await player('200'));
+  W.advance(3 * 864e5); W.env.OPS_DAYS = '1'; await W.app.scheduled({}, W.env); delete W.env.OPS_DAYS;
+  ok(await outcomes() === 'pending:1', 'old records are deleted, the unchecked unfinished one is kept', await outcomes());
 }
 
 console.log('5. the history cannot be trusted or is gone');
@@ -173,11 +187,12 @@ async function stepped(bnet){
   r = await q.post('/api/admin/writes', body, { headers: { 'Cf-Access-Jwt-Assertion': await T.token(W.now()) } });
   ok(r.status === 403 && r.json.error === 'not_admin' && await W.count('game_changes', "owner = '*'") === 0, 'another account cannot', r.json);
   const me = await stepped('100'); me.owner = p.owner;
-  const set = async (m, from) => me.post('/api/admin/writes', from === undefined ? { mode: m } : { mode: m, from }, await me.h());
   const get = async () => (await me.get('/api/admin/writes', await me.h())).json;
+  // as the console sends it: opening carries the state and the time the page saw
+  const set = async (m, from, at) => me.post('/api/admin/writes', from === undefined ? { mode: m } : { mode: m, from, changedAt: at === undefined ? (await get()).changedAt : at }, await me.h());
   let s = await get();
   ok(s.mode === 'off' && s.changedAt === null && s.deployment === 'on' && s.owners === 1 && s.unresolved === 0 && s.alerts === 'off', 'it shows off before it was ever set', s);
-  r = await me.post('/api/admin/writes', body, Object.assign(await me.h(), {})); 
+  r = await set('everyone', 'off', null);
   ok(r.status === 200 && r.json.mode === 'everyone', 'the owner opens it for everyone', r.json);
   ok((await set('owner', 'off')).json.error === 'changed_meanwhile', 'a page that saw another state cannot change it');
   ok((await set('everyone', 'nonsense')).status === 409 && (await set('1', 'everyone')).status === 400 && (await set('toString', 'everyone')).status === 400, 'unknown values are refused');
@@ -191,6 +206,28 @@ async function stepped(bnet){
   const ev = (await W.db.prepare("SELECT outcome, actor FROM events WHERE type = 'write_mode' ORDER BY n").all()).results;
   ok(ev.map(e => e.outcome).join() === 'everyone,owner,everyone,off' && ev.every(e => e.actor && e.actor !== '100'), 'every change of the switch is one event with a keyed account', ev.map(e => e.outcome));
   ok((await set('off')).status === 200, 'off again is fine');
+  // a page that saw "off" before the switch was opened and closed again must not open it
+  const old = (await get()).changedAt; await set('everyone', 'off'); await set('off');
+  r = await set('everyone', 'off', old);
+  ok(r.status === 409 && (await get()).mode === 'off', 'an old page cannot reopen it after an emergency off', r.json);
+  r = await set('everyone', 'off', null);
+  ok(r.status === 409 && (await get()).mode === 'off', 'nor one that saw it never set', r.json);
+  const times = (await W.db.prepare("SELECT outcome FROM events WHERE type = 'write_mode' ORDER BY n").all()).results.map(e => e.outcome);
+  ok(times.join() === 'everyone,owner,everyone,off,off,everyone,off', 'a refused setting leaves no event', times);
+  // "checked": only what the page had seen, and only from the console
+  W.hooks.dispatch = [stop]; await set('everyone', 'off'); await lock(p); W.advance(STALE_MS + 1000);
+  s = await get(); const seen = s.lastUnresolvedAt;
+  ok(s.unresolved === 1 && seen > 0, 'the console shows the unfinished change', s);
+  await set('off'); ok((await get()).unresolved === 1, 'emergency off keeps the count and its time');
+  const mark = async v => me.post('/api/admin/writes/checked', { seen: v }, await me.h());
+  ok((await mark(W.now())).status === 400 && (await mark(0)).status === 400 && (await mark('x')).status === 400, 'nothing that could not have been seen is accepted');
+  ok((await q.post('/api/admin/writes/checked', { seen }, { headers: { 'Cf-Access-Jwt-Assertion': await T.token(W.now()) } })).json.error === 'not_admin', 'another account cannot say it');
+  r = await mark(seen);
+  ok(r.status === 200 && r.json.unresolved === 0 && r.json.mode === 'off', '"checked" clears the count and leaves the switch', r.json);
+  await set('everyone', 'off'); ok((await lock(p)).json.outcome === 'ok', 'and the account works again');
+  W.hooks.dispatch = [stop]; await lock(p); W.advance(STALE_MS + 1000); await mark(seen);
+  ok((await lock(p)).json.error === 'change_unresolved' && (await get()).unresolved === 1, 'an older check does not cover a newer unfinished change');
+  await set('off');
   const noCsrf = await me.post('/api/admin/writes', { mode: 'everyone', from: 'off' }, { headers: { 'Cf-Access-Jwt-Assertion': await T.token(W.now()), 'X-D2RC-CSRF': 'x' } });
   ok(noCsrf.status === 403 && (await get()).mode === 'off', 'without the page token nothing changes', noCsrf.json);
 }
@@ -208,8 +245,8 @@ console.log('7. the alert: prepared, silent without the secret, a count only');
   await lock(p); await Promise.all(W.waits.splice(0)); await lock(p); await Promise.all(W.waits.splice(0)); await W.app.scheduled({}, W.env);
   const text = posts.length ? posts[0].body.content : '';
   ok(posts.length === 1 && /1 change/.test(text) && !/100|synthetic|SetLock|9001|write-control-op/.test(text) && posts[0].body.allowed_mentions.parse.length === 0, 'one message an hour, with a count and nothing about the account', posts);
-  W.advance(3600e3 + 1000); await mode(3); await W.app.scheduled({}, W.env);
-  ok(posts.length === 1, 'after the review there is nothing to tell');
+  W.advance(3600e3 + 1000); await checked(); await W.app.scheduled({}, W.env);
+  ok(posts.length === 1, 'after "checked" there is nothing to tell');
 }
 
 console.log('8. one way out to Bungie');

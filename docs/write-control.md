@@ -20,11 +20,11 @@ It is one row in the database. No row, any other value, or a database that canno
 deployment and no rollback.
 
 **To set it:** the admin console, Cloudflare Workers, Write control. It needs the owner's Bungie sign-in of the last 15
-minutes, Cloudflare Access and the passkey. Off is one press. Opening it asks first, and is refused if the switch was
-changed since the page was read. Every change is written to the security events.
+minutes, Cloudflare Access and the passkey. Off is one press. Opening it asks first, and is written only while the switch is
+still as the page saw it, so an old page cannot reopen it after an emergency off. Every change is written to the security events.
 
 **If the console cannot be used** (for example the passkey check fails), turn it off in the Cloudflare dashboard, D1, the
-database's console:
+database's console. This way is not written to the security events:
 
 ```sql
 UPDATE game_changes SET allow = 0, updated_at = unixepoch() * 1000 WHERE owner = '*';
@@ -47,9 +47,11 @@ The server records a change before it sends it and completes the record afterwar
 minutes means the server was stopped in the middle (for example by the CPU limit) or could not store the result. What
 happened in the game is then not known to the server.
 
-- That account gets no further change until the owner sets the switch again. Setting it is the owner's review.
+- That account gets no further change until the owner presses **I checked these** in Write control.
+- Turning changes off or on does not do that, so an emergency off never hides what caused it.
+- "Checked" covers only what the page showed. A later one pauses the account again.
+- The server stores no item, so only the player can say what happened in the game. Ask them, then press it.
 - The player's page holds the item concerned as unknown, and nothing is ever resent. That hold is per browser.
-- Check in Destiny 2 what happened before setting the switch again.
 
 ## Noticing a problem
 
@@ -68,5 +70,14 @@ change nobody can explain.
 - Workers Free gives 10 ms of CPU for each request. Some changes have taken more. Cloudflare may stop such a request. The
   protection above makes a stopped change safe to live with; it does not make stops impossible.
 - Stops were tested by simulation (the request fails at each step), never by a real CPU stop.
-- Deleting cloud data removes the account's records, unfinished ones included. The account is then read only until it turns
-  changes on again. A browser keeps its own holds.
+- For the first two minutes after a stopped change the server does not refuse the account. Only the hold in that browser does.
+- A change with no clear answer from Bungie does not pause the account on the server. The hold in that browser does.
+- A wrong item, a duplicate or a wrong "Verified" is not detected by the server. The player sees it in the game.
+- Deleting cloud data removes the account's records, unfinished ones included, so it also ends its pause. The account is then
+  read only until it turns changes on again. Deletion is not held back for this.
+- A version of the app from before the switch does not read it. Never go back to such a version with `WRITES_ENABLED` on.
+- Migration `0004` adds an index so that the check before a change stays cheap. Nothing else depends on it.
+
+## When it is deployed
+
+Changes are off until the switch is set, also where they were on before.
