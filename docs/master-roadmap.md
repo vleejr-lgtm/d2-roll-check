@@ -108,7 +108,7 @@ Phase 0 (reconcile) → **Phase 1 (M01–M08)** implementation complete, product
 
 ### Sort My Weapons by letter grade (Milestone 06 candidate)
 
-**Proposed, planning only.** Add grade sorting to the existing Sort menu for the main card grade, PvE grade or PvP grade. Use the displayed grade for the chosen column, independently of verdict and numeric roll score. Default to S → A → B → C → D → F and allow the reverse order. Keep unrated or missing grades last in both directions.
+**Implemented, waiting for review** (`docs/weapon-labels-filters.md`, "Sorting by letter grade"; the main card grade is the Aegis tier in the card header). Add grade sorting to the existing Sort menu for the main card grade, PvE grade or PvP grade. Use the displayed grade for the chosen column, independently of verdict and numeric roll score. Default to S → A → B → C → D → F and allow the reverse order. Keep unrated or missing grades last in both directions.
 
 - Preserve active search and filters, existing sort options and identical ordering in Detailed, Compact and Grid views. Break ties by weapon name and then item instance ID. Sort locally without additional API requests or changes to ratings.
 - Test a fixture with Felwinter’s Lie (A overall, C PvE), Convened Recurve (B overall, F PvE) and Better Devils (C overall, C PvE). Highest overall should give that order. Highest PvE should put Better Devils and Felwinter’s Lie before Convened Recurve. Cover S and D grades, reverse sorting, duplicate copies and missing PvP data.

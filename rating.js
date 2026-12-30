@@ -72,6 +72,8 @@
   }
 
   const grade = o => o >= 88 ? 'S' : o >= 75 ? 'A' : o >= 60 ? 'B' : o >= 45 ? 'C' : o >= 30 ? 'D' : 'F';
+  // the letter one mode's bar shows (a curator trash list is F whatever the score), '' without data
+  const barGrade = s => !s ? '' : s[4] ? 'F' : grade(s[0]);
   // per mode strength words; never the verdict words (God roll, Keep, Close roll, Review, Trash, Not rated), which
   // belong to the weapon's one verdict (weaponeval.js)
   const call = s => !s ? ['none', 'No data'] : s[4] ? ['trash', 'Curator trash list'] : s[0] >= 70 ? ['keep', 'Strong'] : s[0] >= 45 ? ['maybe', 'Fair'] : ['trash', 'Weak'];
@@ -101,7 +103,7 @@
   const h = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function row(label, s, compact){
     const [cls, word] = call(s);
-    const g = s ? (s[4] ? 'F' : grade(s[0])) : '–';
+    const g = barGrade(s) || '–';
     const pct = s ? s[0] : 0;
     const tip = !s ? 'No ' + label + ' rolls on your lists' : s[4] ? 'On a community trash list for ' + label
       : label + ' score ' + s[0] + '/100 · trait pair ' + s[1] + '% · closest roll ' + s[2] + '% · fully matches ' + s[3] + ' recommended roll' + (s[3] === 1 ? '' : 's');
@@ -122,7 +124,7 @@
   // short text for tiles and the Activity stream: "PvE A · PvP D"
   function modeShort(sp){
     if (!sp) return '';
-    const p = (l, s) => s ? l + ' ' + (s[4] ? 'F' : grade(s[0])) : '';
+    const p = (l, s) => s ? l + ' ' + barGrade(s) : '';
     return [p('PvE', sp.pve), p('PvP', sp.pvp)].filter(Boolean).join(' · ');
   }
   // saved splits from the Weapons page scan (every page can read these by item instance id)
@@ -171,7 +173,7 @@
     return { tag: L[0], cls: L[1], label: L[2], short: '', split: null };
   }
   window.addEventListener('d2rc:account', () => { cache = null; acache = null; });
-  Object.assign(window, { verdictOwner: ownerNow, verdictMap: mapFor, savedLabel, modeSplit, weaponModes, modeGraph, modeShort, modeDecide: decide, modeGrade: grade, savedSplit });
+  Object.assign(window, { verdictOwner: ownerNow, verdictMap: mapFor, savedLabel, modeSplit, weaponModes, modeGraph, modeShort, modeDecide: decide, modeGrade: grade, barGrade, savedSplit });
 })();
 
 /* Gear tier diamonds down the left edge of an item icon, like DIM. tierIcon wraps an <img> so the pips sit on it. */

@@ -61,6 +61,15 @@ as an active chip must also hold (AND). Searching trash or dismantle only finds 
 `cleanup` is its own filter: protected, low confidence or loadout-unknown Trash is never a cleanup candidate.
 `dungeon` is not a keyword (no data) and is matched as a word.
 
+## Sorting by letter grade
+
+The Sort menu on My Weapons has a group "Letter grade on the card": PvE grade, PvP grade and Aegis tier, each S to F or
+F to S (Aegis also uses E). It orders by the letter the card shows, never by the score or the verdict
+(`WeaponView.cardGrade`, `compareGrades`). PvE and PvP use the grade chip, which every layout shows; a copy without a
+chip uses the letter on its PvE / PvP bar. The Aegis tier is the letter in the card header: it rates the weapon, not the
+roll, so all copies of a weapon share it. Copies without a letter come last both ways. Ties go by weapon name, then
+item instance id. Test: `tests/e2e_grade_sort.py`.
+
 ## Badges and summary
 
 Every owned weapon row and card shows, without hovering: the verdict badge with the activity behind it, `Selected` or

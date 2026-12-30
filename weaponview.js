@@ -266,5 +266,22 @@
     return out;
   }
 
-  window.WeaponView = { VERSION, alignSplit, ELEMENTS, CATS, SELECTS, ALIAS, fromItem, fromSaved, parse, searchState, passes, apply, counts, barHtml, wire, loadState, saveState, badges, tag, summaryHtml, labelOf, actsOf };
+  /* The letter a card shows in one column, for the letter grade sorts: 'aegis' = the weapon's Aegis tier in the card
+     header, 'pve' / 'pvp' = the grade chip (drawn in every card layout), else the PvE / PvP bar of a copy without a
+     chip. '' = no letter shown. No scoring here. */
+  function cardGrade(it, col){
+    if (col === 'aegis') return it.aegis || '';
+    const r = it.rec, k = col === 'pve' ? 'pe' : 'pp';
+    if (r && (r.pe || r.pp)) return gradeOf(r[k]);
+    return it.split && window.barGrade ? window.barGrade(it.split[col]) : '';
+  }
+  // Compares two letters, S first (F first when reversed). No letter is last both ways; 0 = the caller's tie break.
+  const LETTERS = 'SABCDEF';
+  function compareGrades(a, b, reverse){
+    const x = a ? LETTERS.indexOf(a) : -1, y = b ? LETTERS.indexOf(b) : -1;
+    if (x < 0 || y < 0) return (x < 0) - (y < 0);
+    return reverse ? y - x : x - y;
+  }
+
+  window.WeaponView = { VERSION, cardGrade, compareGrades, alignSplit, ELEMENTS, CATS, SELECTS, ALIAS, fromItem, fromSaved, parse, searchState, passes, apply, counts, barHtml, wire, loadState, saveState, badges, tag, summaryHtml, labelOf, actsOf };
 })();
