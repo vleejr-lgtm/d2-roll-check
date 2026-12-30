@@ -9,6 +9,7 @@ import * as account from './account.js';
 import * as sync from './sync.js';
 import { read } from './bff.js';
 import { publicRead } from './public.js';
+import { alertUnresolved } from './writemode.js';
 import { act, canSend } from './actions.js';
 import { protocolCounter, logProtocol, NOT_MINE } from './protocol.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
@@ -161,6 +162,7 @@ export function createApp(overrides){
       if (a) await step(() => db.prepare('DELETE FROM events WHERE at < ?1').bind(now - a * 864e5).run());
       if (o) await step(() => db.batch([db.prepare('DELETE FROM sync_ops WHERE at < ?1').bind(now - o * 864e5), db.prepare('DELETE FROM action_ops WHERE at < ?1').bind(now - o * 864e5)]));
       if (t) await step(async () => { left = (await sync.purgeDeletions(deps, env, t)).left; });   // the largest step last
+      await alertUnresolved(deps, env);   // says nothing unless a webhook is set; never fails the run
       // written directly, not through audit(): a run that cannot record itself must not look like a good one
       await db.prepare("INSERT INTO events (at, type, actor, outcome) VALUES (?1, 'cleanup', '-', ?2)").bind(now, failed || left ? 'partial' : 'ok').run();
       if (failed) throw new Error('cleanup incomplete');

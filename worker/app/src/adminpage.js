@@ -262,7 +262,7 @@ function client(){
   const ALL_VIEWS = [
     ['Overview', [['home', 'Command Operations Home', 'Health, what needs you, upcoming expirations, recent events'], ['health', 'System Health', 'Components, versions and where each number comes from'], ['attention', 'Needs Attention', 'Everything waiting for the owner']]],
     ['Security', [['access', 'Authentication and Access', 'How this session was verified and how long it lasts'], ['passkeys', 'Passkey Management', 'Registered passkeys, adding, removing and ending sessions'], ['events', 'Security Events', 'Seven day summary of recorded security events'], ['credentials', 'Credential Lifecycle', 'Expirations and renewals of keys and tokens']]],
-    ['Infrastructure', [['workers', 'Cloudflare Workers', 'This app server: sign-ins, grants and live change setting'], ['d1', 'D1 Database', 'Retention and what the database holds'], ['sync', 'Cloud Sync', 'Synced records and in-game change attempts'], ['quotas', 'Performance and Quotas', 'CPU, requests, storage and quota: what is and is not connected']]],
+    ['Infrastructure', [['workers', 'Cloudflare Workers', 'This app server: write control, sign-ins and grants'], ['d1', 'D1 Database', 'Retention and what the database holds'], ['sync', 'Cloud Sync', 'Synced records and in-game change attempts'], ['quotas', 'Performance and Quotas', 'CPU, requests, storage and quota: what is and is not connected']]],
     ['Game Data', [['manifest', 'Manifest Health', 'Bungie manifest version and related checks'], ['hashes', 'Definition Lookup and Hash Diagnostics', 'Raw hashes and definitions for troubleshooting'], ['roll', 'Roll Intelligence', 'Engine versions, new weapons, updated picks, Destiny 2 changes'], ['sources', 'Source Health', 'Every roll data source and recent syncs']]],
     ['Operations', [['discord', 'Discord Integrations', 'Notification channels and recent alerts'], ['workflows', 'Scheduled Workflows', 'Schedules and recent GitHub Actions runs'], ['incidents', 'Incidents', 'Open and resolved incidents and automated recovery'], ['audit', 'Audit Logs', 'Recent recorded events, newest first'], ['browser', 'Browser Diagnostics', 'Request timings measured by this browser']]]
   ];
@@ -494,9 +494,23 @@ function client(){
       '<p class="dim">This page needs three things every time: Cloudflare Access vouching for the request, a Bungie sign-in recent enough for this account, and a passkey this app verified itself. Ending passkey sessions (header or Passkey Management) makes every browser verify again.</p>' +
       '<h2 class="gh">Bungie grants</h2>' + (o.grants.length ? table(['Status', 'Count'], o.grants.map(g => [esc(g.status), esc(g.n)])) : '<p class="dim">None.</p>');
   }
+  /* the global switch for changes in the game (writemode.js). Off is one press; opening it asks first. Counts only */
+  const MODE_SAYS = { off: ['Off', 'good', 'Nothing can be changed in the game through this app.'], owner: ['Owner only', 'warn', 'Only the owner accounts can change gear. Everyone else reads.'],
+    everyone: ['Everyone', 'warn', 'Every account that turned changes on for itself can change its gear.'] };
+  function writesHtml(w){
+    if (!w) return '<h2 class="gh">Write control</h2><p>' + NA + '</p>';
+    const m = MODE_SAYS[w.mode] || MODE_SAYS.off, btn = (mode, label, cls) => '<button type="button" data-writes="' + mode + '"' + (cls ? ' class="' + cls + '"' : '') + (w.mode === mode && !w.unresolved ? ' disabled' : '') + '>' + label + '</button>';
+    return '<h2 class="gh" id="writesH">Write control</h2><p>Changes in the game: ' + tag(m[0], m[1]) + ' <span class="dim">' + (w.changedAt ? 'set ' + when(w.changedAt) : 'never set') + '</span></p><p class="dim">' + m[2] + '</p>' +
+      (w.deployment === 'on' ? '' : '<p class="warnline">This deployment does not send changes, whatever is set here.</p>') +
+      (w.owners ? '' : '<p class="warnline">No owner account is configured, so Owner only lets nobody through.</p>') +
+      (w.unresolved ? '<p class="warnline">' + esc(w.unresolved) + ' change' + (w.unresolved === 1 ? ' was' : 's were') + ' never finished by this server, last ' + when(w.lastUnresolvedAt) + '. Those accounts are paused. Check in Destiny 2 what happened, then set the switch again.</p>' : '') +
+      '<div class="writes">' + btn('off', 'Turn all changes off', 'primary') + btn('owner', 'Owner only') + btn('everyone', 'Everyone') + '</div>' +
+      '<div class="tiles">' + tile('Unfinished changes', esc(w.unresolved)) + tile('No clear answer, 24 h', esc(w.ambiguousDay)) + tile('Private alert', esc(w.alerts === 'on' ? 'Set up' : 'Not set up')) + '</div>' +
+      '<p class="dim">Off stops every change whose last check comes after it. A change already on its way to Bungie is not cancelled. CPU limit failures are counted by Cloudflare only: Workers, this app, Metrics, Errors.</p>';
+  }
   function workersViewHtml(d){
     const o = d.overview, S = d.ops, V = (S && S.versions) || {}; if (!o) return '<p>' + NA + '</p>';
-    return '<div class="tiles">' + tile('Active sign-ins', esc(o.sessions.n)) + tile('Accounts signed in', esc(o.sessions.accounts)) + tile('Live in-game changes', esc(o.config.writes)) + tile('This server\'s build', o.config.build ? '<code>' + esc(o.config.build) + '</code>' : '<span class="dim">not recorded</span>') + tile('Live site build (monitor)', S ? '<code>' + esc(V.app || '?') + '</code>' : NA) + '</div>' +
+    return writesHtml(d.writes) + '<div class="tiles">' + tile('Active sign-ins', esc(o.sessions.n)) + tile('Accounts signed in', esc(o.sessions.accounts)) + tile('Live in-game changes', esc(o.config.writes)) + tile('This server\'s build', o.config.build ? '<code>' + esc(o.config.build) + '</code>' : '<span class="dim">not recorded</span>') + tile('Live site build (monitor)', S ? '<code>' + esc(V.app || '?') + '</code>' : NA) + '</div>' +
       '<h2 class="gh">Not connected</h2>' + list(o.unavailable.map(x => esc(x) + ': ' + NA)) + '<p class="dim">The live site build is the production site as the monitor reports it. This server\'s build is set when it is deployed.</p><p><a href="https://dash.cloudflare.com/" target="_blank" rel="noopener">Cloudflare dashboard</a></p>';
   }
   function d1ViewHtml(d){
@@ -649,17 +663,17 @@ function client(){
     csrf = s.csrf;
     const st = await api('/api/admin/wa/status');
     if (!st.stepUp) return stepUpScreen(st);
-    const [overview, events, rv, cl] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review'), api('/api/admin/wa/credentials')]);
+    const [overview, events, rv, cl, writes] = await Promise.all([api('/api/admin/overview'), api('/api/admin/events'), api('/api/admin/review'), api('/api/admin/wa/credentials'), api('/api/admin/writes')]);
     if (turn !== ended) return;
     creds = cl.credentials;
     reviews = Object.create(null); for (const x of rv.reviews) reviews[String(x.item_id)] = String(x.state);
     const until = overview.secondFactor && overview.secondFactor.until;
     $('who').textContent = 'Signed in as the owner. Checked by Cloudflare Access and a passkey verified by this app' + (until ? ' (until ' + new Date(until).toLocaleTimeString() + ')' : '') + '. Data read ' + new Date().toLocaleTimeString() + '.';
-    data = { overview, events, wa: st }; draw();
+    data = { overview, events, writes, wa: st }; draw();
     const [state, history, changes, review, latest, ops] = await Promise.all([pub('intel-data/intel/state.json'), pub('intel-data/intel/history.json'), pub('intel-data/intel/changes.json'), pub('intel-data/intel/review.json'), pub('intel-data/intel/latest.json'), pub('ops-data/ops/status.json')]);
     const doc = latest && /^v\/[0-9]{8}-[0-9]{4}-[0-9a-f]{6}\/intel\.json$/.test(latest.file || '') ? await pub('intel-data/intel/' + latest.file) : null;
     if (turn !== ended) return;
-    data = { overview, events, state, history, changes, review, latest, doc, ops, wa: st }; draw(); say('');
+    data = { overview, events, writes, state, history, changes, review, latest, doc, ops, wa: st }; draw(); say('');
   }
   const WHY = { signin_required: 'Your sign in ended. Reload this page to sign in again.', not_admin: 'This account is not the owner.', fresh_signin_required: 'Your sign in is older than 15 minutes. Reload this page to sign in again.',
     access_unavailable: 'Cloudflare Access is not configured for this dashboard.', access_required: 'Cloudflare Access did not vouch for this request. Open the page again through Access.',
@@ -668,6 +682,7 @@ function client(){
     credential_changed: 'That passkey changed while it was being checked. Try again.', stale_authorization: 'Something changed while this was being checked (passkey sessions ended, a recovery, or the sign-in expired). Nothing was changed. Try again.', counter_not_increased: 'That passkey looks copied (its use counter went back). Not accepted.',
     attestation_not_none: 'This browser sent an attestation this app does not accept.', cross_origin: 'A passkey request from inside another page is not accepted.', bad_client_data: 'The passkey answer was not for this site.',
     last_credential: 'Keep at least one passkey.', confirmation_required: 'Type the confirmation exactly.', too_many_credentials: 'Too many passkeys. Remove one first.', rate_limited: 'Too many tries. Wait a minute.',
+    changed_meanwhile: 'The write switch was changed meanwhile. Reload this page.',
     access_lost: 'The console could not reach its server. Cloudflare Access may need you to sign in again.',
     NotAllowedError: 'The passkey prompt was closed or timed out.', InvalidStateError: 'That passkey is already set up here.' };
   // no data stays on screen, nothing is retried and nothing navigates by itself: one fixed link back to /admin
@@ -702,6 +717,14 @@ function client(){
     if (b.id === 'waEnd' || b.id === 'endSession'){ if (!window.confirm('End every passkey session, this one too?')) return;
       try { await api('/api/admin/wa/revoke-stepups', {}); await load(); } catch (x){ soft(x); } return; }
     if (b.dataset.copy){ const [what, i] = b.dataset.copy.split(':'); const key = what === 'prompt' ? 'prompt' : what === 'report' ? 'report' : ''; if (!key) return; const m = ((data.ops || {}).maintenance || [])[+i] || {}; try { await navigator.clipboard.writeText(key === 'prompt' ? (m.prompt || '') : (m.report || '')); say('Copied'); } catch { say('Copy was blocked by the browser.', true); } return; }
+    if (b.dataset.writes){
+      const mode = b.dataset.writes === 'owner' ? 'owner' : b.dataset.writes === 'everyone' ? 'everyone' : 'off', from = (data.writes || {}).mode;
+      if (mode !== 'off' && !window.confirm(mode === 'owner' ? 'Let the owner accounts change gear in the game?' : 'Let every account that turned changes on change its gear in the game?')) return;
+      b.disabled = true;
+      try { data.writes = await api('/api/admin/writes', mode === 'off' ? { mode } : { mode, from }); draw(); say(mode === 'off' ? 'All changes are off' : 'Write control: ' + MODE_SAYS[mode][0]); }
+      catch (x){ b.disabled = false; if (x.message === 'changed_meanwhile'){ say('Someone else changed it. Reload, then look again.', true); } else soft(x); }
+      return;
+    }
     if (b.dataset.ack){
       const id = b.closest('[data-id]').dataset.id, state = b.dataset.ack === 'acknowledged' ? 'acknowledged' : b.dataset.ack === 'open' ? 'open' : ''; if (!state || !/^[A-Za-z0-9:_.\/\-]{1,160}$/.test(id) || /^(__proto__|constructor|prototype)$/.test(id)) return; b.disabled = true;
       try { await api('/api/admin/review', { id, state }); reviews[id] = state; draw(); say(state === 'acknowledged' ? 'Marked as handled' : 'Reopened'); }
@@ -815,6 +838,7 @@ ul{margin:0;padding:0;list-style:none} li{padding:6px 0;border-bottom:1px solid 
 .item>div{min-width:0;flex:1 1 auto} .item>button{flex:none;white-space:nowrap;overflow-wrap:normal;word-break:normal}
 .tiles.long{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))} .tiles.long code{font-size:12px}
 .warnline{border-left:3px solid #E0A23A;padding:4px 10px;background:var(--panel)}
+.writes{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 12px}
 .gate{max-width:640px;padding:12px 0} .gate h2{display:block;margin:8px 0} details{border-bottom:1px solid var(--line);padding:10px 0} summary{cursor:pointer;min-height:32px;display:flex;align-items:center} .body{padding-top:8px;min-width:0}
 .field{display:block;margin:10px 0} .field span{display:block;color:var(--dim);font-size:12px;margin-bottom:4px}
 #noticeWrap{position:fixed;right:12px;bottom:12px;max-width:min(440px,calc(100vw - 24px));display:flex;align-items:flex-start;gap:4px;background:var(--panel2);border:1px solid var(--line3);border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.45);z-index:40}

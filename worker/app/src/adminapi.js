@@ -4,10 +4,11 @@
 import { HttpError, json, readJson, onlyKeys, headers, same } from './util.js';
 import { csrfFor } from './sessions.js';
 import { limit } from './limits.js';
-import { audit, actorOf } from './audit.js';
+import { audit, actorOf, auditRow, eventStatement } from './audit.js';
 import { retentionDays } from './config.js';
 import { page, script, style } from './adminpage.js';
 import * as wa from './webauthn.js';
+import { MODE_ROW, MODES, modeName, modeValue, ownerCount, unresolvedCount } from './writemode.js';
 import { FRESH_MS } from './sessions.js';
 
 const HTML_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -47,6 +48,28 @@ async function events(env, url){
   return { events: r.results };
 }
 
+// the global switch for changes in the game (writemode.js), and what says whether something went wrong. Counts only
+async function writeControl(deps, env){
+  const row = await env.DB.prepare('SELECT allow, updated_at FROM game_changes WHERE owner = ?1').bind(MODE_ROW).first();
+  const u = await unresolvedCount(deps, env);
+  const a = await env.DB.prepare("SELECT COUNT(*) AS n FROM action_ops WHERE outcome = 'ambiguous' AND at >= ?1").bind(deps.now() - 864e5).first();
+  return { mode: modeName(row && row.allow), changedAt: row ? row.updated_at : null, deployment: env.WRITES_ENABLED === 'true' ? 'on' : 'off',
+    owners: ownerCount(env), unresolved: u.n, lastUnresolvedAt: u.last, ambiguousDay: a.n, alerts: env.ALERT_WEBHOOK_URL ? 'on' : 'off' };
+}
+/* Setting the switch. Off is always taken. Opening it names the state the owner saw, so an old page cannot open it again after
+   someone else closed it. The change and its event are one transaction. Setting it also marks unfinished changes as reviewed. */
+async function setWriteControl(deps, env, s, req){
+  const b = await readJson(req, 500); onlyKeys(b, ['mode', 'from']);
+  if (!Object.prototype.hasOwnProperty.call(MODES, b.mode)) throw new HttpError(400, 'bad_request');
+  if (b.mode !== 'off' && b.from !== modeName(await modeValue(env.DB))) throw new HttpError(409, 'changed_meanwhile');
+  const event = await auditRow(deps, env, 'write_mode', s.bnet_id, b.mode);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO game_changes (owner, bnet_id, allow, updated_at) VALUES (?1, ?1, ?2, ?3) ON CONFLICT (owner) DO UPDATE SET allow = excluded.allow, updated_at = excluded.updated_at')
+      .bind(MODE_ROW, MODES[b.mode], deps.now()),
+    eventStatement(env.DB, event)]);
+  return writeControl(deps, env);
+}
+
 export async function adminRoute(deps, env, req, url, path, s){
   const get = req.method === 'GET';
   if (get && path === '/admin') return file(page, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_POLICY });
@@ -72,6 +95,8 @@ export async function adminRoute(deps, env, req, url, path, s){
   if (get && path === '/api/admin/wa/credentials') return wa.credentials(deps, env, s);
   if (!get && path === '/api/admin/wa/revoke-stepups') return wa.revokeStepUps(deps, env, s);
   if (get && path === '/api/admin/overview') return json(await overview(deps, env, s));
+  if (get && path === '/api/admin/writes') return json(await writeControl(deps, env));
+  if (!get && path === '/api/admin/writes') return json(await setWriteControl(deps, env, s, req));
   if (get && path === '/api/admin/events') return json(await events(env, url));
   if (get && path === '/api/admin/review'){
     const r = await env.DB.prepare('SELECT item_id, state, updated_at, actor FROM admin_reviews ORDER BY updated_at DESC LIMIT 500').all();

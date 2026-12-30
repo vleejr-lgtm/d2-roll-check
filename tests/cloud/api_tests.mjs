@@ -177,7 +177,7 @@ console.log('6. single dispatch');
 
 console.log('7. changes made while the preflight runs');
 for (const [what, patch, err] of [
-  ['the setting is turned off', a => W.db.prepare('UPDATE game_changes SET allow = 0').run(), 'changes_off'],
+  ['the setting is turned off', a => W.db.prepare('UPDATE game_changes SET allow = 0 WHERE owner <> \'*\'').run(), 'changes_off'],
   ['the session is revoked', a => W.db.prepare('DELETE FROM sessions').run(), 'signin_required'],
   ['the account selection changes', a => W.db.prepare("UPDATE sessions SET membership_id = '100002'").run(), 'signin_required'],
   ['the Bungie grant ends', a => W.db.prepare("UPDATE grants SET status = 'reauth_required'").run(), 'reauth_required']]){
@@ -231,7 +231,7 @@ console.log('8. admin: closed');
 
 console.log('9. disconnect, delete, export');
 {
-  const a = await fresh();
+  const a = await fresh({ WRITES_ENABLED: 'true' });
   await a.post('/api/settings/game-changes', { owner: a.owner, on: true });
   const st = (await a.get('/api/sync/state')).json;
   await a.post('/api/sync/push', { owner: a.owner, epoch: st.epoch, cursor: 0, ops: [{ opId: opId(), kind: 'note', id: '7', baseRev: 0, deleted: false, body: { note: 'mine' } }] });

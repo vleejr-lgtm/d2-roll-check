@@ -95,6 +95,8 @@ async function startAll(extra, opts, undo, stop){
   undo.push(() => mf.dispose());
   front.forward(portOf(await mf.ready));
   await applySchema(await mf.getD1Database('DB'));
+  // the global write switch (writemode.js), open for everyone as on a deployment that sends changes; off by itself
+  await (await mf.getD1Database('DB')).prepare("INSERT INTO game_changes (owner, bnet_id, allow, updated_at) VALUES ('*', '*', 3, 0)").run();
   // stands in for www.bungie.net/en/OAuth/Authorize: approves at once and sends the browser back with a code
   const site = new Miniflare(convertV4MiniflareOptions({ cf: false, modules: true, port: 0, host: '127.0.0.1', https: true, compatibilityDate: '2026-11-01',
     script: `export default { fetch(req){ const u = new URL(req.url);

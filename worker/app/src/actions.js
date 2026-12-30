@@ -1,7 +1,9 @@
 /* The live change boundary. Every in-game change from the cloud origin passes through here, and the browser's own
    guards are not trusted: each check below is made by the server.
 
-     1. WRITES_ENABLED must be "true" (off by default; not enabled anywhere).
+     1. WRITES_ENABLED must be "true" (off by default; not enabled anywhere), and the global switch in the database must be
+        open for this account (writemode.js: off, owner only, everyone; off by default). An account with a change the server
+        never finished gets no further one until the switch is set again.
      2. A live session, same origin, CSRF token (app.js; the session itself is read here, in one batch with 4 and 5).
      3. The request names the account it was started for, and it is the session's account. The server fills the
         membership; unknown fields are refused.
@@ -18,6 +20,7 @@ import { readSession, acceptSession, sessionStatement, sessionLive } from './ses
 import { requireOwner } from './account.js';
 import { limitStatement, judgeLimit } from './limits.js';
 import { audit, auditRow, eventStatement } from './audit.js';
+import { modeAllows, openSql, unresolvedSql, ownerList, alertUnresolved, STALE_MS } from './writemode.js';
 
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const F = {
@@ -123,9 +126,11 @@ async function preflight(deps, env, s, op, b, token){
 // A missing row is NULL and counts as no. The order of the answers is part of the contract.
 async function stillAllowed(deps, env, s){
   const r = await env.DB.prepare('SELECT (SELECT 1 FROM sessions WHERE id_hash = ?1 AND expires_at > ?2 AND membership_id = ?3) AS live, ' +
-    '(SELECT allow FROM game_changes WHERE owner = ?4) AS allow, (SELECT status FROM grants WHERE bnet_id = ?5) AS grant_status')
+    '(SELECT allow FROM game_changes WHERE owner = ?4) AS allow, (SELECT status FROM grants WHERE bnet_id = ?5) AS grant_status, ' +
+    "(SELECT allow FROM game_changes WHERE owner = '*') AS mode")
     .bind(s.id_hash, deps.now(), s.membership_id, s.owner, s.bnet_id).first();
   if (!r.live) return 'signin_required';
+  if (!modeAllows(env, r.mode, s.bnet_id)) return 'writes_disabled';
   if (!r.allow) return 'changes_off';
   if (r.grant_status !== 'active') return 'reauth_required';
   return null;
@@ -166,23 +171,27 @@ async function actOnce(deps, env, ctx, s, req, name, key){
   try { if (typeof b.owner !== 'string' || !/^\d{1,20}:\d{1,20}$/.test(b.owner)) throw new HttpError(409, 'account_mismatch'); validate(op, b); }
   catch (e){ await signedIn(); requireOwner(s, b.owner); throw e; }
   // the setting, the counter and the grant in one trip, judged in this order; no token is renewed before the first two passed.
-  // While the setting is off nothing is counted.
+  // While the setting is off, the global switch is closed for the account or an earlier change is unfinished, nothing is counted or claimed.
   // With them the session and the claim of the operation id. Whoever's account the request names, the
   // setting and the grant are those of the session, and nothing is counted or claimed unless the session is live and is that
   // account's. The claim is stored only when all the others hold too: setting on, within the limit (the same rule as the counter's
   // own, asked before it counts), a grant whose token needs no renewal. In every other case it is made further down, as ever.
   await deps.hook('open', { op: name });
   const now = deps.now(), hash = key.id_hash, on = 'EXISTS (SELECT 1 FROM game_changes WHERE owner = ';
-  const L = await limitStatement(env, 'act|' + b.owner, 120, 60, now, 1, { sql: on + '?6 AND allow <> 0) AND ' + sessionLive(7, 6, 8), values: [b.owner, hash, now] });
+  const list = ownerList(env), stale = now - STALE_MS;
+  const L = await limitStatement(env, 'act|' + b.owner, 120, 60, now, 1, { sql: on + '?6 AND allow <> 0) AND ' + sessionLive(7, 6, 8) +
+    ' AND ' + openSql(7, 9) + ' AND NOT ' + unresolvedSql('?6', 10), values: [b.owner, hash, now, list, stale] });
   const early = env.DB.prepare("INSERT INTO action_ops (owner, op_id, op, outcome, at) SELECT ?1, ?2, ?3, 'pending', ?4 WHERE " + sessionLive(5, 1, 4) + ' AND ' + on + '?1 AND allow <> 0) ' +
     'AND NOT EXISTS (SELECT 1 FROM limits WHERE key = ?6 AND expires_at >= ?7 AND count + 1 > ?8) ' +
-    "AND EXISTS (SELECT 1 FROM grants WHERE bnet_id = (SELECT bnet_id FROM sessions WHERE id_hash = ?5) AND status = 'active' AND access_enc IS NOT NULL AND access_exp > ?9) ON CONFLICT DO NOTHING")
-    .bind(b.owner, b.opId, name, now, hash, L.key, L.expires, L.max, now + MARGIN);
+    "AND EXISTS (SELECT 1 FROM grants WHERE bnet_id = (SELECT bnet_id FROM sessions WHERE id_hash = ?5) AND status = 'active' AND access_enc IS NOT NULL AND access_exp > ?9) " +
+    'AND ' + openSql(5, 10) + ' AND NOT ' + unresolvedSql('?1', 11) + ' ON CONFLICT DO NOTHING')
+    .bind(b.owner, b.opId, name, now, hash, L.key, L.expires, L.max, now + MARGIN, list, stale);
   let row, claimed, setting, counted, grant;
   // nothing was claimed or sent yet: a database that fails here is a plain refusal, never an unknown outcome
   try {
     [row, claimed, setting, counted, grant] = await env.DB.batch([sessionStatement(env.DB, hash), early,
-      env.DB.prepare("SELECT allow FROM game_changes WHERE owner = (SELECT bnet_id || ':' || membership_id FROM sessions WHERE id_hash = ?1)").bind(hash), L.stmt,
+      env.DB.prepare("SELECT (SELECT allow FROM game_changes WHERE owner = z.owner) AS allow, (SELECT allow FROM game_changes WHERE owner = '*') AS mode, " +
+        unresolvedSql('z.owner', 2) + " AS unresolved FROM (SELECT bnet_id || ':' || membership_id AS owner FROM sessions WHERE id_hash = ?1) z").bind(hash, stale), L.stmt,
       env.DB.prepare('SELECT * FROM grants WHERE bnet_id = (SELECT bnet_id FROM sessions WHERE id_hash = ?1)').bind(hash)]);
   }
   catch (e){ console.error('request failed:', e && e.name); throw new HttpError(503, 'storage_unavailable'); }
@@ -190,7 +199,13 @@ async function actOnce(deps, env, ctx, s, req, name, key){
   if (!s) throw new HttpError(401, 'signin_required');
   requireOwner(s, b.owner);
   const gc = setting.results[0];
-  if (!gc || !gc.allow){ await audit(deps, env, 'action', s.bnet_id, 'changes_off'); throw new HttpError(403, 'changes_off'); }
+  const refuse = async word => { await audit(deps, env, 'action', s.bnet_id, word); throw new HttpError(403, word); };
+  if (!gc || !modeAllows(env, gc.mode, s.bnet_id)) await refuse('writes_disabled');
+  if (!gc.allow) await refuse('changes_off');
+  if (gc.unresolved){
+    try { ctx.waitUntil(alertUnresolved(deps, env)); } catch { /* the refusal stands */ }
+    await refuse('change_unresolved');
+  }
   judgeLimit(L, counted);
   const access = () => tokenFor(deps, env, ctx, s.bnet_id, grant.results[0] || null);
   let token = claimed.meta.changes ? null : await access();
@@ -236,6 +251,7 @@ async function actOnce(deps, env, ctx, s, req, name, key){
     const r = await platformPost(deps, env, '/Destiny2/Actions/' + op.path + '/', token, body);
     status = r.status; answer = await r.json();
   } catch { /* ambiguous below */ }
+  await deps.hook('answered', { op: name });   // test seam: Bungie has the change, nothing is recorded yet
   if (status === 401 || !answer || typeof answer.ErrorCode !== 'number'){
     await record('ambiguous');
     return json({ outcome: 'ambiguous', sent: true, upstreamStatus: status || null, error: 'ambiguous' }, 502);

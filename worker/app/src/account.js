@@ -6,6 +6,7 @@ import { grantRow, grantUsable } from './grants.js';
 import { limit } from './limits.js';
 import { audit } from './audit.js';
 import { exportPage } from './sync.js';
+import { modeAllows, modeValue } from './writemode.js';
 
 export const membershipsOf = me => ((me && me.destinyMemberships) || [])
   .filter(m => isDigits(String(m.membershipId || '')) && Number.isInteger(m.membershipType))
@@ -64,13 +65,14 @@ export async function logoutAll(deps, env, s){
   return json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie() });
 }
 
+// what this deployment and the global switch (writemode.js) allow this account: the same two facts act() checks first
+const open = (env, mode, s) => env.WRITES_ENABLED === 'true' && modeAllows(env, mode, s.bnet_id);
 export async function gameChangesRead(env, s){
   if (!s.owner) throw new HttpError(409, 'account_not_selected');
-  const r = await env.DB.prepare('SELECT allow FROM game_changes WHERE owner = ?1').bind(s.owner).first();
-  // writesEnabled is the same global switch act() itself checks first, before anything account specific --
+  const r = await env.DB.prepare("SELECT (SELECT allow FROM game_changes WHERE owner = ?1) AS allow, (SELECT allow FROM game_changes WHERE owner = '*') AS mode").bind(s.owner).first();
   // exposed here (an existing, already step-up-free route) rather than a new endpoint, so the client can
   // gate its own write controls on both real facts together, never only the account's own consent.
-  return json({ owner: s.owner, on: !!(r && r.allow), writesEnabled: env.WRITES_ENABLED === 'true' });
+  return json({ owner: s.owner, on: !!r.allow, writesEnabled: open(env, r.mode, s) });
 }
 export async function gameChangesWrite(deps, env, s, req){
   const b = await readJson(req, 500); onlyKeys(b, ['owner', 'on']);
@@ -78,6 +80,10 @@ export async function gameChangesWrite(deps, env, s, req){
   if (typeof b.on !== 'boolean') throw new HttpError(400, 'bad_request');
   await limit(deps, env, 'gc|' + s.owner, 30, 60);
   await deps.hook('consent-write', { owner: s.owner });
+  const mode = await modeValue(env.DB);
+  // While changes are not open to this account, no new "on" is stored: it would start to count the moment the switch opens,
+  // long after the player said it
+  if (b.on && !open(env, mode, s)) throw new HttpError(403, 'writes_disabled');
   // on: only while this session still exists, so that a request already under way when the account was deleted leaves no
   // consent behind for the next sign-in. Off always counts (no row = off), also when the session has just ended.
   const r = !b.on ? await env.DB.prepare('UPDATE game_changes SET allow = 0, updated_at = ?1 WHERE owner = ?2').bind(deps.now(), s.owner).run()
@@ -85,7 +91,7 @@ export async function gameChangesWrite(deps, env, s, req){
       .bind(s.owner, s.bnet_id, deps.now(), s.id_hash).run();
   if (b.on && !r.meta.changes) throw new HttpError(401, 'signin_required');
   await audit(deps, env, 'game_changes', s.bnet_id, b.on ? 'on' : 'off');
-  return json({ owner: s.owner, on: b.on, writesEnabled: env.WRITES_ENABLED === 'true' });
+  return json({ owner: s.owner, on: b.on, writesEnabled: open(env, mode, s) });
 }
 
 export async function exportData(deps, env, s, url){
