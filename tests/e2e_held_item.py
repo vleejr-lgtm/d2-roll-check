@@ -4,6 +4,7 @@
 # list being drawn again. Without a hold there is no mark and no notice. Fixtures only.
 import asyncio, json, os, struct, zlib
 from playwright.async_api import async_playwright
+import _paths
 import localserver
 errs = []
 def check(c, m, x=None):
@@ -67,7 +68,7 @@ async def main():
         b = await p.chromium.launch(args=['--disable-web-security'])
         for name, size, phone in (('computer', (1440, 1000), False), ('phone', (390, 844), True)):
             reset(); print(name)
-            ctx = await b.new_context(viewport={'width': size[0], 'height': size[1]}, has_touch=phone, is_mobile=phone)
+            ctx = await b.new_context(viewport={'width': size[0], 'height': size[1]}, has_touch=phone, is_mobile=phone); await ctx.add_init_script(_paths.PLAYER_ON)
             for pat in ('**/*bungie.net/**', 'https://raw.githubusercontent.com/**'): await ctx.route(pat, route)
             await ctx.add_init_script(INIT); perr = []; ctx.on('weberror', lambda e: perr.append(str(e.error)))
             pg = await ctx.new_page()

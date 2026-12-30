@@ -151,8 +151,11 @@ async def work(pw, engine, app, ask):
     await quiet(); i = await waiting(); two = await tab(); r = await two.evaluate("setGameChanges('%s', false, 'user')" % ME); await pg.evaluate(BACK); ask('lag 0'); b = await end(pg); await asyncio.sleep(0.5)
     check(b.startswith('not sent') and len(sent()) == 1 and ('are off' in b or 'turned off' in b), E + '3 switched off in another tab, then back to this one: nothing sent, and it says off', (b, sent()))
     await two.evaluate("setGameChanges('%s', true, 'user')" % ME); await pg.evaluate(BACK); await until(pg, KNOWN)
-    i = await waiting(); await two.evaluate("setGameChanges('%s', false, 'user')" % ME); ask('lag 0'); b = await end(pg); got = await answered(2)
-    check(b.startswith('not sent') and len(sent()) == 1 and got[-1] == (403, 'changes_off'), E + '3 switched off in another tab and this one has not read it: the app server refuses, nothing reaches Bungie', (b, got))
+    i = await waiting(); await two.evaluate("setGameChanges('%s', false, 'user'); 0" % ME); await until(pg, "gameChangesOn() === false", 3); ask('lag 0'); b = await end(pg)
+    check(b.startswith('not sent') and len(sent()) == 1 and 'are off' in b, E + '3 switched off in another tab: this one knows it at once, without reading, and asks for nothing', (b, answers))
+    await two.evaluate("setGameChanges('%s', true, 'user')" % ME); await pg.evaluate(BACK); await until(pg, KNOWN); await until(pg, "gameChangesOn('%s') === true" % ME)
+    i = await waiting(); ask("sql UPDATE game_changes SET allow = 0 WHERE owner = '%s'" % ME); ask('lag 0'); b = await end(pg); got = await answered(2)   # on another device
+    check(b.startswith('not sent') and len(sent()) == 1 and got[-1] == (403, 'changes_off'), E + '3 switched off on another device and this page has not read it: the app server refuses, nothing reaches Bungie', (b, got))
     await two.evaluate("setGameChanges('%s', true, 'user')" % ME); await pg.evaluate(BACK); await until(pg, KNOWN)
     i = await waiting(); await pg.evaluate("setGameChanges('%s', false, 'user')" % ME); b = await end(pg); ask('lag 0'); await asyncio.sleep(1)
     check('are off' in b and len(sent()) == 1, E + '3 switched off in this tab: it stops', (b, sent()))

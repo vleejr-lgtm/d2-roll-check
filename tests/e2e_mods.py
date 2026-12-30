@@ -37,7 +37,7 @@ ok=lambda r:{"ErrorCode":1,"Response":r}
 calls=[]
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1400,'height':1100})
+    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1400,'height':1100}); await pg.add_init_script(_paths.PLAYER_ON)
     async def route(rt):
       u=rt.request.url
       if '/Manifest/DestinyStatDefinition/' in u: body=ok({"displayProperties":{"name":statn[int(u.rstrip('/').split('/')[-1])]}})

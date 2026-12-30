@@ -43,7 +43,7 @@ ok = lambda r: {"ErrorCode": 1, "Response": r}
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
-        pg = await b.new_page(viewport={'width': 1440, 'height': 1100})
+        pg = await b.new_page(viewport={'width': 1440, 'height': 1100}); await pg.add_init_script(_paths.PLAYER_ON)
         errs = []; reqs = []; mode = {'prof': 'ok'}
         pg.on('pageerror', lambda e: errs.append('pageerror ' + str(e)))
         def check(cond, what):

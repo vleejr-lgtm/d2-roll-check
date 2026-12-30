@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
 from applylo_world import *
 from playwright.async_api import async_playwright
+import _paths
 
 OWNER = 'B1:42'
 ARM, ARMH = '3100000000', 42000   # the equipped Warlock helmet: a stat mod in socket 3
@@ -64,7 +65,7 @@ async def main():
 
         async def fresh(picks, **world):
             reset(**world)
-            ctx = await b.new_context(viewport={'width': 1400, 'height': 1000})
+            ctx = await b.new_context(viewport={'width': 1400, 'height': 1000}); await ctx.add_init_script(_paths.PLAYER_ON)
             await ctx.route('**/*', make(make_route(STATE)))
             pg = await ctx.new_page()
             await pg.goto(BASE + 'loadouts.html')

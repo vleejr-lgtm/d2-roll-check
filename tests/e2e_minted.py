@@ -33,7 +33,7 @@ ok=lambda r:{"ErrorCode":1,"Response":r}
 calls=[]
 async def main():
   async with async_playwright() as p:
-    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1400,'height':1000})
+    b=await p.chromium.launch(args=['--disable-web-security']); pg=await b.new_page(viewport={'width':1400,'height':1000}); await pg.add_init_script(_paths.PLAYER_ON)
     async def route(rt):
       u=rt.request.url; m=rt.request.method
       if '/Manifest/DestinyInventoryItemDefinition/' in u: body=ok(full[int(u.rstrip('/').split('/')[-1])])

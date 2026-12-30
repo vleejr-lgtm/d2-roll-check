@@ -4,6 +4,7 @@
 #  Both: an item picked up before a refresh is still the right item when it is dropped after it.
 import asyncio, json
 from playwright.async_api import async_playwright
+import _paths
 import localserver
 errs = []
 def check(c, m, x=None):
@@ -43,7 +44,7 @@ SRV, BASE = localserver.start()
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(args=['--disable-web-security'])
-        ctx = await b.new_context(viewport={'width': 1440, 'height': 1300}); await ctx.route('**/*bungie.net/**', route); await ctx.add_init_script(INIT)
+        ctx = await b.new_context(viewport={'width': 1440, 'height': 1300}); await ctx.add_init_script(_paths.PLAYER_ON); await ctx.route('**/*bungie.net/**', route); await ctx.add_init_script(INIT)
         pg = await ctx.new_page(); perr = []; pg.on('pageerror', lambda e: perr.append(str(e)))
         async def fresh(mode):
             await pg.goto(BASE + 'character.html'); await pg.evaluate("m => { ['invLedger','invMint','stream'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('charMode', m); }", mode)
