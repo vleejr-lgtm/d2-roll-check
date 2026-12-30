@@ -310,11 +310,15 @@ function history(text){
 // it? A version keeps the secrets it was made with, so an early one can lack secrets the site needs now. `accepted` holds names the
 // owner knowingly does without (a release that added a secret the older build never used).
 // Staging (env 'staging') has writes on by decision, so there the setting is only reported.
-function productionVersion(text, id, liveText, liveId, accepted, env = 'production'){
+// writes: what the LIVE reading of production expects, 'off' unless a release with writes on was authorized ('on'). A version that
+// is looked at as a way back (liveId given) must always have them off: a rollback never turns in-game writes on.
+function productionVersion(text, id, liveText, liveId, accepted, env = 'production', writes = 'off'){
   const s = settingsOf(text, id);
   if (!s) return { ok: false, reason: 'the settings of version ' + String(id).slice(0, 40) + ' could not be read' };
   if (s.text('ENVIRONMENT') !== env) return { ok: false, reason: 'version ' + id + ' is not a ' + env + ' version (ENVIRONMENT)' };
-  if (env === 'production' && s.text('WRITES_ENABLED') !== 'false') return { ok: false, reason: 'version ' + id + ' does not have in-game writes off (WRITES_ENABLED is not "false")' };
+  if (writes !== 'off' && writes !== 'on') return { ok: false, reason: 'the expected writes setting is neither "on" nor "off"' };
+  const want = liveId === undefined ? writes : 'off';
+  if (env === 'production' && s.text('WRITES_ENABLED') !== (want === 'on' ? 'true' : 'false')) return { ok: false, reason: 'version ' + id + ' does not have in-game writes ' + want + ' (WRITES_ENABLED is not "' + (want === 'on' ? 'true' : 'false') + '")' };
   if (liveId === undefined) return { ok: true, tag: s.tag };
   const l = settingsOf(liveText, liveId);
   if (!l) return { ok: false, reason: 'the settings of the live version could not be read, so the two cannot be compared' };
@@ -362,7 +366,7 @@ function main(){
     } else if (cmd === 'production-version' || cmd === 'staging-version'){
       if (!val('file') || !val('id') || (cmd === 'staging-version' && !val('live-file'))) { console.error('usage: ' + cmd + ' --file <json> --id <version id> [--live-file <json> --live-id <version id> [--accept-missing <NAME,NAME>]]'); process.exit(2); }
       const live = val('live-file') || val('live-id') ? [fs.readFileSync(val('live-file') || '', 'utf8'), val('live-id') || ''] : [];
-      const r = productionVersion(fs.readFileSync(val('file'), 'utf8'), val('id'), live[0], live[1], live.length && val('accept-missing') ? val('accept-missing').split(',') : [], cmd.split('-')[0]);
+      const r = productionVersion(fs.readFileSync(val('file'), 'utf8'), val('id'), live[0], live[1], live.length && val('accept-missing') ? val('accept-missing').split(',') : [], cmd.split('-')[0], args.includes('--writes') ? String(val('writes')) : 'off');
       if (!r.ok) { console.error(r.reason); process.exit(1); }
       say(r);
     } else { console.error('usage: deploy-guard.js plan|id|pin|env|main|key|digest|bundle|stage|artifact|wrangler-manifest|deployment|version|history|production-version|staging-version'); process.exit(2); }

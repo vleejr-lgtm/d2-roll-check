@@ -74,6 +74,17 @@ try {
     const two = (target, live, ...more) => { put(f1, V1, target); put(f2, V2, live); return run(['production-version', '--file', f1, '--id', V1, '--live-file', f2, '--live-id', V2, ...more], f.root); };
     ok(one(base).code === 0, 'production with writes off passes, also without a build tag');
     const w = one([T('ENVIRONMENT', 'production'), T('WRITES_ENABLED', 'true'), DB('db1')]); ok(w.code === 1 && /writes off/.test(w.err), 'writes on is refused', w);
+    // the live reading of an authorized release: writes on is expected, and then off is the mismatch
+    const read = (bindings, ...more) => { put(f1, V1, bindings); return run(['production-version', '--file', f1, '--id', V1, ...more], f.root); };
+    const on = [T('ENVIRONMENT', 'production'), T('WRITES_ENABLED', 'true'), DB('db1')];
+    ok(read(on, '--writes', 'on').code === 0 && read(base, '--writes', 'off').code === 0, 'the live version with what is expected passes');
+    const off1 = read(base, '--writes', 'on'); ok(off1.code === 1 && /writes on/.test(off1.err), 'expected on, live off: refused', off1);
+    ok(['On', 'true', '', 'maybe'].every(v => read(on, '--writes', v).code === 1) && read(on, '--writes').code === 1, 'an expectation that is neither on nor off is refused');
+    ok(['True', 'TRUE', ''].every(v => read([T('ENVIRONMENT', 'production'), T('WRITES_ENABLED', v), DB('db1')], '--writes', 'on').code === 1), 'a mistyped live value is never "on"');
+    // a way back: always writes off, whatever is expected and whatever is live
+    const liveOn = base.map(x => x.name === 'WRITES_ENABLED' ? T('WRITES_ENABLED', 'true') : x); const r1 = two(liveOn, base, '--writes', 'on'); const r2 = two(liveOn, liveOn, '--writes', 'on'); const r3 = two(base, liveOn);
+    ok(r1.code === 1 && r2.code === 1 && /writes off/.test(r2.err), 'a rollback target with writes on is refused, also with --writes on', [r1, r2]);
+    ok(r3.code === 0, 'and from a live version with writes on, a target with them off is a way back', r3);
     ok(one([T('ENVIRONMENT', 'production'), DB('db1')]).code === 1 && one([T('ENVIRONMENT', 'production'), S('WRITES_ENABLED')]).code === 1 && one([...base, T('WRITES_ENABLED', 'true')]).code === 1, 'writes setting missing, hidden as a secret, or given twice is refused');
     ok(one([T('ENVIRONMENT', 'staging'), T('WRITES_ENABLED', 'false')]).code === 1, 'a staging version is refused');
     ok(one(base, V2).code === 1 && one([]).code === 1 && (fs.writeFileSync(f1, 'nope'), run(['production-version', '--file', f1, '--id', V1], f.root).code === 1), 'another version, no settings, and an unreadable answer are refused');

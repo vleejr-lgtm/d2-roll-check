@@ -27,7 +27,7 @@ function box(){
 const at = s => new Date(Date.now() + s * 1000).toISOString(), C = 'ab12cd34' + 'e'.repeat(32), B = 'ab12cd34', V0 = '00000000-0000-4000-8000-000000000000', V1 = '11111111-1111-4111-8111-111111111111', V2 = '22222222-2222-4222-8222-222222222222';
 const dep = (id, v, t, pct = 100) => ({ id, versions: [{ version_id: v, percentage: pct }], created_on: at(t) });
 const list = (b, ...ds) => { const f = path.join(b.d, 'list' + Math.random() + '.json'); fs.writeFileSync(f, typeof ds[0] === 'string' ? ds[0] : JSON.stringify(ds)); return f; };
-const OLD = dep('dep-0', V0, -3600), bind = (id, o = {}) => ['--env', o.env || 'production', '--id', id, '--build', o.build || B, '--commit', o.commit || C];
+const OLD = dep('dep-0', V0, -3600), bind = (id, o = {}) => ['--env', o.env || 'production', '--id', id, '--build', o.build || B, '--commit', o.commit || C, ...(o.env && o.env !== 'production' ? [] : ['--writes', o.writes || 'off'])];
 const F = 'f'.repeat(32), begin = (b, id, o = {}) => ['begin', ...bind(id, o), '--file', o.file || list(b, OLD), '--tag', o.tag === undefined ? 'aaaaaaaa' : o.tag, '--folder', F, '--limit', '600'];
 const report = (b, id, ...v) => fs.writeFileSync(path.join(b.home, 'attempts', 'production-' + id + '.wrangler'), v.map(x => typeof x === 'string' ? JSON.stringify({ type: 'deploy', version: 1, version_id: x }) : JSON.stringify(x)).join('\n') + '\n');
 (async () => { try {
@@ -49,6 +49,20 @@ const report = (b, id, ...v) => fs.writeFileSync(path.join(b.home, 'attempts', '
   }
   { const b = box(); ok(/no authorization/.test(b.run(['check', ...bind('auth-1')]).err), 'refused: a missing one'); fs.writeFileSync(b.file('authorizations', 'auth-1'), '{'); ok(/not readable/.test(b.run(['check', ...bind('auth-1')]).err), 'refused: an unreadable one');
     ok(b.run(['check', ...bind('../x-1')]).code === 1 && b.run(['check', '--env', 'prod', '--id', 'auth-1', '--build', B, '--commit', C]).code === 1, 'refused: an id or environment that is no name'); b.auth('auth-2', { runner: 'owner-terminal' }); ok(b.run(['check', ...bind('auth-2')], '').code === 0 && b.run(['check', ...bind('auth-2')]).code === 1, 'one for the owner\'s own terminal works there, and in no session'); }
+
+  console.log('2b. in-game writes are part of the authorization');
+  for (const [what, auth, writes, re] of [
+    ['writes on without the authorization saying so', {}, 'on', /does not allow in-game writes/], ['an authorization with writes on for a configuration with them off', { writes: 'on' }, 'off', /do not match/],
+    ['mistyped: On', { writes: 'On' }, 'on', /not understood/], ['mistyped: true', { writes: true }, 'on', /not understood/], ['mistyped: yes', { writes: 'yes' }, 'on', /not understood/],
+    ['mistyped: off', { writes: 'off' }, 'off', /not understood/], ['empty', { writes: '' }, 'off', /not understood/], ['the caller says neither on nor off', { writes: 'on' }, 'ON', /neither|not said/], ['the caller says maybe', {}, 'maybe', /not said/]]){
+    const b = box(); b.auth('auth-1', auth); const c = b.run(['check', ...bind('auth-1', { writes })]), g = b.run(['begin', ...bind('auth-1', { writes }), '--file', list(b, OLD), '--tag', 'aaaaaaaa', '--folder', F, '--limit', '600']);
+    ok(c.code === 1 && re.test(c.err) && g.code === 1 && re.test(g.err) && !fs.readdirSync(path.join(b.home, 'attempts')).length, 'refused, at the start and before the upload: ' + what, [c, g]);
+  }
+  { const b = box(); b.auth('auth-1'); const r = b.run(['check', '--env', 'production', '--id', 'auth-1', '--build', B, '--commit', C]); ok(r.code === 1 && /not said/.test(r.err), 'refused: nothing said about writes at all', r); }
+  { const b = box(); b.auth('auth-1', { writes: 'on' }); const g = b.run(['begin', ...bind('auth-1', { writes: 'on' }), '--file', list(b, OLD), '--tag', 'aaaaaaaa', '--folder', F, '--limit', '600']);
+    ok(g.code === 0 && b.get('auth-1').writes === 'on', 'both say on: accepted, and the attempt records it', g); }
+  { const b = box(); b.auth('auth-1'); b.run(begin(b, 'auth-1')); ok(b.get('auth-1').writes === 'off', 'an ordinary attempt records writes off'); }
+  { const b = box(); b.auth('auth-3', { environment: 'staging', fileEnv: 'staging', writes: 'on' }); const r = b.run(['check', ...bind('auth-3', { env: 'staging' })]); ok(r.code === 1 && /only a production authorization/.test(r.err), 'a staging authorization may not say anything about writes', r); }
 
   console.log('3. one authorization, one attempt');
   { const b = box(); b.auth('auth-1'); b.auth('auth-2'); const f = begin(b, 'auth-1'), rs = await Promise.all(Array.from({ length: 12 }, () => b.go(f)));

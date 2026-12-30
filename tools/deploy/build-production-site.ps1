@@ -9,7 +9,9 @@ pass a key through.
 Fails closed, mirroring build-staging-site.ps1's own discipline:
   - refuses from inside a synchronized directory (OneDrive or similar), checkout and output both
   - refuses if [env.production.vars].WRITES_ENABLED in wrangler.toml is anything but the literal string
-    "false" (a preflight on top of tests/ci_guard_tests.js's own check -- cheap, and this script is the
+    "false", unless it is "true" and -AuthorizeWrites names this very build (in-game writes on; the
+    deployment then also needs an authorization that allows writes). Missing, repeated or mistyped is
+    refused (a preflight on top of tests/ci_guard_tests.js's own check -- cheap, and this script is the
     last thing to run before any production asset exists)
   - runs site-inventory.js's checkNoBrowserKey against the built output -- a hard gate: config.js must have
     no apiKey field and must say gatewayReads: true, and no 32-character hexadecimal value may appear
@@ -29,7 +31,7 @@ do for a build that never carries a key).
 -WranglerToml overrides the config file checked for WRITES_ENABLED (tests only; mirrors -Table elsewhere).
 Works in Windows PowerShell 5.1 and PowerShell 7.
 #>
-param([string]$Build = '', [switch]$LocalDefsOff, [string]$WranglerToml = '', [switch]$ApiKey)
+param([string]$Build = '', [switch]$LocalDefsOff, [string]$WranglerToml = '', [switch]$ApiKey, [string]$AuthorizeWrites = '')
 $ErrorActionPreference = 'Stop'
 
 # A second, independent refusal on top of build-site.mjs's own --gateway-reads/--api-key conflict check:
@@ -50,8 +52,12 @@ $toml = Get-Content -Raw -LiteralPath $WranglerToml
 # section, never at this same environment's own [env.production.vars]/[env.production.triggers] sub-sections.
 $m = [regex]::Match($toml, '\[env\.production\]([\s\S]*?)(?=\n\[env\.(?!production\.)[a-zA-Z0-9_-]+|\z)')
 if (-not $m.Success) { Write-Host 'STOP: no [env.production] section found in wrangler.toml.'; exit 1 }
-$wm = [regex]::Match($m.Groups[1].Value, 'WRITES_ENABLED\s*=\s*"([^"]*)"')
-if (-not $wm.Success -or $wm.Groups[1].Value -ne 'false') { Write-Host ('STOP: [env.production.vars].WRITES_ENABLED is not the literal string "false" (found: ' + $(if ($wm.Success) { '"' + $wm.Groups[1].Value + '"' } else { 'missing' }) + '). Refusing to build a production asset while this is not confirmed.'); exit 1 }
+$all = [regex]::Matches($m.Groups[1].Value, '(?m)^[ \t]*WRITES_ENABLED[ \t]*=[ \t]*"([^"\r\n]*)"')
+$value = if ($all.Count -eq 1) { $all[0].Groups[1].Value } else { $null }
+if ($value -ceq 'true') {
+  # building deploys nothing; the deployment itself also needs an authorization file that allows writes (deploy-production.ps1)
+  if ($AuthorizeWrites -cne $Build) { Write-Host 'STOP: [env.production.vars].WRITES_ENABLED is "true". A build for a release with in-game writes on needs -AuthorizeWrites with the same build id as -Build.'; exit 1 }
+} elseif ($value -cne 'false') { Write-Host ('STOP: [env.production.vars].WRITES_ENABLED is not the literal string "false" (found: ' + $(if ($null -ne $value) { '"' + $value + '"' } else { 'missing, or there more than once' }) + '). Refusing to build a production asset while this is not confirmed.'); exit 1 } elseif ($AuthorizeWrites) { Write-Host 'STOP: -AuthorizeWrites was given, but [env.production.vars].WRITES_ENABLED is "false". There is nothing to authorize: leave it out.'; exit 1 }
 
 Push-Location $app
 $buildSucceeded = $false

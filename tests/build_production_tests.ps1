@@ -71,7 +71,15 @@ Check ($r.Code -eq 2 -and $r.Out -match 'Give -Build') '3. a missing -Build is r
 # ---------- 4. WRITES_ENABLED preflight ----------
 $badToml = Write-Toml 'true'
 $r = Run @('-Build', 'abc12345', '-WranglerToml', $badToml)
-Check ($r.Code -eq 1 -and $r.Out -match 'WRITES_ENABLED is not the literal string "false"') '4. WRITES_ENABLED = "true" is refused before any build is attempted' $r.Out
+Check ($r.Code -eq 1 -and $r.Out -match 'needs -AuthorizeWrites') '4. WRITES_ENABLED = "true" without -AuthorizeWrites is refused before any build is attempted' $r.Out
+$r = Run @('-Build', 'abc12345', '-WranglerToml', $badToml, '-AuthorizeWrites', 'abc12346')
+Check ($r.Code -eq 1 -and $r.Out -match 'needs -AuthorizeWrites') '4. -AuthorizeWrites for another build is refused' $r.Out
+foreach ($v in @('True', 'TRUE', 'False', 'yes', '1', '')) {
+  $r = Run @('-Build', 'abc12345', '-WranglerToml', (Write-Toml $v), '-AuthorizeWrites', 'abc12345')
+  Check ($r.Code -eq 1 -and $r.Out -match 'not the literal string') ('4. a mistyped value is refused, even with -AuthorizeWrites: "' + $v + '"') $r.Out
+}
+$r = Run @('-Build', 'abc12345', '-WranglerToml', (Write-Toml 'false'), '-AuthorizeWrites', 'abc12345')
+Check ($r.Code -eq 1 -and $r.Out -match 'nothing to authorize') '4. -AuthorizeWrites with writes off is refused' $r.Out
 Push-Location (Join-Path $repo 'worker/app')
 try { Check (-not (Test-Path '.site')) '4. no .site directory was even created for the refused build' } finally { Pop-Location }
 
@@ -81,6 +89,9 @@ try {
   Remove-Item -Recurse -Force '.site' -ErrorAction SilentlyContinue
   $r = Run @('-Build', 'abc12345', '-WranglerToml', $okToml)
   Check ($r.Code -eq 0) '4. WRITES_ENABLED = "false" (the real value) allows the build to proceed' $r.Out
+  Remove-Item -Recurse -Force '.site' -ErrorAction SilentlyContinue
+  $r = Run @('-Build', 'abc12345', '-WranglerToml', (Write-Toml 'true'), '-AuthorizeWrites', 'abc12345')
+  Check ($r.Code -eq 0) '4. WRITES_ENABLED = "true" with -AuthorizeWrites for this build builds (building deploys nothing)' $r.Out
   Remove-Item -Recurse -Force '.site' -ErrorAction SilentlyContinue
 } finally { Pop-Location }
 
@@ -98,7 +109,7 @@ WRITES_ENABLED = "false"
 WRITES_ENABLED = "true"
 "@ | Set-Content -LiteralPath $mixedToml
 $r = Run @('-Build', 'abc12345', '-WranglerToml', $mixedToml)
-Check ($r.Code -eq 1 -and $r.Out -match 'WRITES_ENABLED is not the literal string "false"') '5. negative control: a true production value is caught even with a false staging value elsewhere in the same file' $r.Out
+Check ($r.Code -eq 1 -and $r.Out -match 'needs -AuthorizeWrites') '5. negative control: a true production value is caught even with a false staging value elsewhere in the same file' $r.Out
 
 foreach ($p in $made) { Remove-Item -Recurse -Force -LiteralPath $p -ErrorAction SilentlyContinue }
 Write-Host "`n$(@($errors).Count) failed"

@@ -13,9 +13,13 @@ Production-specific, beyond what staging checks:
   - no DPAPI staging-key lookup (secret-store.psm1's key retrieval has nothing to do here: a gatewayReads
     build carries no browser key at all) -- checkNoBrowserKey (tools/deploy/site-inventory.js, PR #160)
     replaces the key fingerprint check staging runs.
-  - WRITES_ENABLED preflight: refuses unless [env.production.vars].WRITES_ENABLED in wrangler.toml is the
-    literal "false", re-checked here even though build-production-site.ps1 already checked it at build
-    time -- the two can be minutes apart, and a second check costs nothing.
+  - in-game writes: with "true" in wrangler.toml the run needs -AuthorizeWrites <this build> AND, for a real
+    deployment, a one-time authorization whose `writes` field is "on"; the two must match what would be
+    deployed, or nothing is sent. The read-back must show the same, else exit 22. A rollback target always
+    has writes off, so a rollback never turns them on.
+  - WRITES_ENABLED preflight: [env.production.vars].WRITES_ENABLED in wrangler.toml must be the literal
+    "false" (or "true" with the authorization above), re-checked here even though build-production-site.ps1
+    already checked it at build time -- the two can be minutes apart, and a second check costs nothing.
   - exposure, post-deploy: verify-production-access.js, plain signed out requests. The player site is PUBLIC
     (owner decision, Dec 21 2026) and must really open and serve this build; /admin and /api/admin must be
     stopped by Cloudflare Access itself. Admin protection not confirmed is its own, more severe outcome (exit
@@ -83,6 +87,7 @@ param(
   [switch]$Deploy,
   [string]$AuthorizeDeploy = '',
   [string]$Authorization = '',
+  [string]$AuthorizeWrites = '',
   [switch]$Reconcile,
   [switch]$ReadBackOnly,
   [string]$ServedBuild = '',
@@ -206,13 +211,23 @@ function Test-KeyFree {
   if ($r.ExitCode -ne 0) { return 'checkNoBrowserKey found: ' + (($r.Out + ' ' + $r.Err).Trim()) }
   return ''
 }
-# ---- production-only: WRITES_ENABLED preflight, re-checked here even though the build step already did ----
-function Test-WritesDisabled {
+# ---- production-only: in-game writes. What wrangler.toml would deploy ('off' or 'on'; anything else is refused), and
+# whether this run may go on with it. Re-checked before the upload. The authorization file has to say the same (deploy-state.js) ----
+function Get-ConfiguredWrites {
   $toml = Get-Content -Raw -LiteralPath (Join-Path $app 'wrangler.toml')
   $m = [regex]::Match($toml, '\[env\.production\]([\s\S]*?)(?=\n\[env\.(?!production\.)[a-zA-Z0-9_-]+|\z)')
-  if (-not $m.Success) { return 'no [env.production] section found in wrangler.toml.' }
-  $wm = [regex]::Match($m.Groups[1].Value, 'WRITES_ENABLED\s*=\s*"([^"]*)"')
-  if (-not $wm.Success -or $wm.Groups[1].Value -ne 'false') { return '[env.production.vars].WRITES_ENABLED is not the literal string "false".' }
+  if (-not $m.Success) { return [pscustomobject]@{ Writes = ''; Error = 'no [env.production] section found in wrangler.toml.' } }
+  $all = [regex]::Matches($m.Groups[1].Value, '(?m)^[ \t]*WRITES_ENABLED[ \t]*=[ \t]*"([^"\r\n]*)"')
+  $v = if ($all.Count -eq 1) { $all[0].Groups[1].Value } else { $null }
+  if ($v -ceq 'false') { return [pscustomobject]@{ Writes = 'off'; Error = '' } }
+  if ($v -ceq 'true') { return [pscustomobject]@{ Writes = 'on'; Error = '' } }
+  return [pscustomobject]@{ Writes = ''; Error = '[env.production.vars].WRITES_ENABLED is not the literal string "false" or "true", exactly once.' }
+}
+function Test-Writes {
+  $c = Get-ConfiguredWrites
+  if ($c.Error) { return $c.Error }
+  if ($c.Writes -eq 'off') { if ($AuthorizeWrites) { return '-AuthorizeWrites was given, but [env.production.vars].WRITES_ENABLED is "false". There is nothing to authorize: leave it out.' }; return '' }
+  if ($AuthorizeWrites -cne $Build) { return '[env.production.vars].WRITES_ENABLED is "true". A release with in-game writes on needs -AuthorizeWrites with the same build id as -Build, and an authorization that allows writes.' }
   return ''
 }
 # ---- read-only: does ANY deployment already exist for production? Used BEFORE a deploy to decide whether
@@ -316,10 +331,13 @@ function Test-Exposure([string]$ForBuild, [switch]$AdminOnly, [switch]$NoWait) {
   $code = if ($r.TimedOut) { -1 } else { $r.ExitCode }
   return [pscustomobject]@{ Admin = ($code -eq 0 -or $code -eq 4 -or $code -eq 5); Site = ($code -eq 0); Maintenance = ($code -eq 5); Detail = ($r.Out + ' ' + $r.Err).Trim() }
 }
-function Confirm-Production([string]$VersionFile, [string]$VersionId, [string]$ForBuild, [switch]$AdminOnly, [string]$Happened, [string]$Back) {
-  $pv = Invoke-Guard @('production-version', '--file', $VersionFile, '--id', $VersionId)
-  if (-not $pv.Ok) { Stop-With 22 ("IN-GAME WRITES OFF NOT CONFIRMED FOR THE LIVE VERSION. " + $Happened + "ACT NOW: " + $pv.Message + "." + $Back) }
-  Say 'the live version itself has in-game writes off (read back from Cloudflare)'
+function Confirm-Production([string]$VersionFile, [string]$VersionId, [string]$ForBuild, [switch]$AdminOnly, [string]$Happened, [string]$Back, [string]$Writes = 'off') {
+  $pv = Invoke-Guard @('production-version', '--file', $VersionFile, '--id', $VersionId, '--writes', $Writes)
+  if (-not $pv.Ok) {
+    $head = if ($Writes -eq 'on') { 'IN-GAME WRITES NOT AS AUTHORIZED FOR THE LIVE VERSION. ' } else { 'IN-GAME WRITES OFF NOT CONFIRMED FOR THE LIVE VERSION. ' }
+    Stop-With 22 ($head + $Happened + "ACT NOW: " + $pv.Message + "." + $Back)
+  }
+  Say ('the live version itself has in-game writes ' + $Writes + ' (read back from Cloudflare)' + $(if ($Writes -eq 'on') { ': what can be sent is decided by the global write switch (docs/write-control.md)' } else { '' }))
   $ex = Test-Exposure $ForBuild -AdminOnly:$AdminOnly
   foreach ($l in ($ex.Detail -split "`r?`n")) { if ($l.Trim()) { Say ('  | ' + $l.Trim()) } }
   if (-not $ex.Admin) { Stop-With 22 ("ADMIN PROTECTION NOT CONFIRMED. " + $Happened + "`nACT NOW: check the Cloudflare Access application for /admin and /api/admin, and if it does not stop the request, DISABLE EXPOSURE NOW -- take the Worker's address offline in the Cloudflare dashboard before doing anything else. WRITES_ENABLED being `"false`" does not make an unprotected admin console safe: it stops in-game writes only.") }
@@ -376,6 +394,8 @@ try {
   if (-not $node) { Stop-Pre 'node is not on PATH.' }
   if (@($Rollback, $LiveCheck, $Reconcile, ($Deploy -or $ReadBackOnly -or $Build)).Where({ $_ }).Count -gt 1) { $script:code = 2; Say 'Use one of: -Build, -Rollback, -LiveCheck, -Reconcile.'; throw 'D2RC-STOP' }
   if ($Authorization -and -not ($Deploy -or $Reconcile)) { $script:code = 2; Say '-Authorization belongs to -Deploy or -Reconcile.'; throw 'D2RC-STOP' }
+  if ($AuthorizeWrites -and ($Rollback -or $Reconcile)) { $script:code = 2; Say '-AuthorizeWrites never belongs to -Rollback or -Reconcile: a rollback never turns in-game writes on.'; throw 'D2RC-STOP' }
+  if ($AuthorizeWrites -and $LiveCheck -and $AuthorizeWrites -cne $ExpectBuild) { $script:code = 2; Say '-LiveCheck with -AuthorizeWrites needs -ExpectBuild with the same build id: it says that writes on are expected for that build.'; throw 'D2RC-STOP' }
   if (($RollbackTarget -or $RollbackVersion) -and -not $Rollback) { $script:code = 2; Say '-RollbackTarget and -RollbackVersion belong to -Rollback.'; throw 'D2RC-STOP' }
   if ($RollbackTarget -and $RollbackVersion) { $script:code = 2; Say 'Give -RollbackTarget or -RollbackVersion, not both.'; throw 'D2RC-STOP' }
   if (($ExpectVersion -or $ExpectBuild) -and -not $LiveCheck) { $script:code = 2; Say '-ExpectVersion and -ExpectBuild belong to -LiveCheck.'; throw 'D2RC-STOP' }
@@ -400,7 +420,7 @@ try {
     Say ('build tag: ' + $(if ($live.Tag) { $live.Tag + $(if (-not $tagIsBuild) { ' (not a build id: this version was not made by this wrapper)' }) } else { 'none (a secret change makes a version without a tag; the build it serves is listed below)' }))
     if ($ExpectBuild -and $tagIsBuild -and $live.Tag -ne $ExpectBuild) { Stop-With 20 ('LIVE CHECK FAILED: the live version is build ' + $live.Tag + ', not ' + $ExpectBuild + '. Nothing was changed.') }
     if ($ExpectVersion -and $live.VersionId -ne $ExpectVersion) { Stop-With 20 ('LIVE CHECK FAILED: the live version is not ' + $ExpectVersion + '. Nothing was changed.') }
-    Confirm-Production $live.File $live.VersionId $(if ($ExpectBuild) { $ExpectBuild } elseif ($tagIsBuild) { $live.Tag } else { '' }) -Happened '' -Back ''
+    Confirm-Production $live.File $live.VersionId $(if ($ExpectBuild) { $ExpectBuild } elseif ($tagIsBuild) { $live.Tag } else { '' }) -Happened '' -Back '' -Writes $(if ($AuthorizeWrites) { 'on' } else { 'off' })
     $script:code = 0
     Say ''
     Say 'RESULT: LIVE CHECK PASSED. NOTHING WAS CHANGED.'
@@ -509,7 +529,9 @@ try {
     if ($hd.ExitCode -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { Stop-Pre 'the commit of this checkout could not be read.' }
     $mn = Invoke-Guard @('main', '--root', $root, '--commit', $commit)
     if (-not $mn.Ok) { Stop-Pre $mn.Message }
-    $bind = @('--env', $Target, '--id', $Authorization, '--build', $Build, '--commit', $commit)
+    $ww = Test-Writes
+    if ($ww) { Stop-Pre ('WRITES_ENABLED preflight: ' + $ww) }
+    $bind = @('--env', $Target, '--id', $Authorization, '--build', $Build, '--commit', $commit, '--writes', (Get-ConfiguredWrites).Writes)
     $au = Invoke-State (@('check') + $bind)
     if (-not $au.Ok) { Stop-Pre $au.Message }
     $lv = Read-LiveArgs 'first'
@@ -526,7 +548,7 @@ try {
   else { Say ('NOTE: ' + $existing.Reason + ' for env production.') }
   if ($Deploy -and $existing.Unknown) { Stop-Pre 'what is live in production could not be read, so there would be no known version to go back to. Fix that first.' }
 
-  $wd = Test-WritesDisabled
+  $wd = Test-Writes
   if ($wd) { Stop-Pre ('WRITES_ENABLED preflight: ' + $wd + ' Refusing to deploy a production asset while this is not confirmed.') }
 
   $before = $null
@@ -589,10 +611,10 @@ try {
     if (-not $Deploy) {
       Say ''
       Say 'RESULT: VERIFIED ONLY. NOTHING WAS DEPLOYED.'
-      Say ('To deploy: .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -Deploy -AuthorizeDeploy ' + $Build + ' -Authorization <id>')
+      Say ('To deploy: .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -Deploy -AuthorizeDeploy ' + $Build + ' -Authorization <id>' + $(if ($AuthorizeWrites) { ' -AuthorizeWrites ' + $Build + '   (the authorization must allow in-game writes)' } else { '' }))
       $script:code = 0
     } else {
-      $wd2 = Test-WritesDisabled
+      $wd2 = Test-Writes
       if ($wd2) { Stop-Pre ('WRITES_ENABLED preflight, before the upload: ' + $wd2) }
       $ev2 = Invoke-Guard @('env', '--root', $root)
       if (-not $ev2.Ok) { Stop-Pre ('before the upload: ' + $ev2.Message) }
@@ -677,7 +699,7 @@ try {
     # ---- the live version's own settings, then the exposure from outside. Before the first secrets exist the site
     # cannot answer players yet, so a first deployment checks only the admin protection. ----
     $firstDeployment = $Deploy -and -not $existing.Exists -and -not $existing.Unknown
-    Confirm-Production $vrFile $versionId $Build -AdminOnly:$firstDeployment -Happened $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED. ' } else { '' }) -Back $(if ($Deploy) { $hand } else { '' })
+    Confirm-Production $vrFile $versionId $Build -AdminOnly:$firstDeployment -Happened $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED. ' } else { '' }) -Back $(if ($Deploy) { $hand } else { '' }) -Writes $(if ($AuthorizeWrites) { 'on' } else { 'off' })
 
     Exit-DeployLock   # the automatic part is over: a question to the owner has no time limit
     # ---- served build, via the admin console -- skipped on the FIRST deployment (the admin console is
