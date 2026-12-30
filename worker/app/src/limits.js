@@ -37,7 +37,7 @@ export async function limitStatement(env, key, max, windowSec, now, amount = 1, 
     'window = CASE WHEN limits.expires_at >= excluded.expires_at THEN limits.window ELSE excluded.window END, expires_at = MAX(limits.expires_at, excluded.expires_at) ' +
     'WHERE limits.expires_at < excluded.expires_at OR limits.count + excluded.count <= ?5 RETURNING count, window')
     .bind(tag, window, amount, (window + 1) * windowSec * 1000, max, ...(only ? only.values : []));
-  return { stmt, key: tag, window, max, retryAfter: windowSec };
+  return { stmt, key: tag, window, max, expires: (window + 1) * windowSec * 1000, retryAfter: windowSec };
 }
 // the count after this request, or 429
 export function judgeLimit(L, result){

@@ -24,8 +24,9 @@ console.log('1. trips');
 await fresh();
 for (const [name, f] of [['equip', equip], ['lock', () => act('setLockState', { state: true })], ['transfer', () => act('transferItem', { itemReferenceHash: 111, stackSize: 1, transferToVault: true })],
   ['Postmaster pull', () => act('pullFromPostmaster', { itemReferenceHash: 111, stackSize: 1 })]]){   // all of a copy on that character
-  const r = await count(f); ok(r.status === 200 && r.json.outcome === 'ok' && r.trips === 5 && !r.sent.includes('profile'), name + ': 5 trips, and no character list', [r.status, r.json, r.trips, sql]);
+  const r = await count(f); ok(r.status === 200 && r.json.outcome === 'ok' && r.trips === 3 && !r.sent.includes('profile'), name + ': 3 trips (all it asks and the claim, the last check, the record), and no character list', [r.status, r.json, r.trips, sql]);
 }
+{ await expiring(); const r = await count(equip); ok(r.status === 200 && r.sent.filter(k => k === 'refresh').length === 1 && r.trips === 8, 'a token that must be renewed first: claimed after it, 8 trips', [r.status, r.trips, r.sent]); }
 for (const [name, path] of [['profile', 'profile?components=200'], ['one item', 'item?item=1009001&components=300'], ['memberships', 'memberships']]){
   const r = await count(() => a.get('/api/bungie/' + path)); ok(r.status === 200 && r.trips === 2, name + ' read: 2 trips', [r.status, r.trips, sql]);
 }
@@ -62,7 +63,7 @@ await fresh(); await expiring();
 await fresh(); await expiring();
 { after = async n => { if (n === 2){ after = null; await run("UPDATE grants SET status = 'reauth_required', access_enc = NULL, refresh_enc = NULL"); } };
   const r = await count(read); ok(r.status === 401 && r.json.error === 'reauth_required' && !r.sent.length, 'ended in between: nothing is renewed', [r.status, r.json, r.sent]); }
-await fresh(); { after = async n => { if (n === 2){ after = null; await run("UPDATE grants SET status = 'reauth_required'"); } };
+await fresh(); { after = async n => { if (n === 1){ after = null; await run("UPDATE grants SET status = 'reauth_required'"); } };
   const r = await count(equip); ok(refused(r, 401, 'reauth_required') && await W.count('action_ops', "outcome = 'not_sent'") === 1, 'ended during an item change: the last check stops it', [r.status, r.json, r.sent]); }
 { // the row given to accessToken must be this account's own
   B.user('200'); await W.signIn('200'); const e = await accessToken(W.app.deps, W.env, '100', await W.grant('200')).then(() => null, x => x); ok(e && /another account/.test(e.message), 'the grant row of another account is not used', e && e.message); }
@@ -85,9 +86,9 @@ for (const [name, list, status, code] of [['all three gone', [END, OFF, REAUTH],
 }
 
 console.log('6. a database failure sends nothing');
-for (let n = 1; n <= 4; n++){
+for (let n = 1; n <= 2; n++){
   await fresh(); before = async i => { if (i === n){ before = null; throw new Error('storage'); } };
-  const r = await count(equip); ok(r.status >= 500 && r.json.outcome === undefined && none(r) && !B.writes.length, 'an item change, trip ' + n + ' of the four before sending fails', [r.status, r.json, r.sent]);
+  const r = await count(equip); ok(r.status >= 500 && r.json.outcome === undefined && none(r) && !B.writes.length, 'an item change, trip ' + n + ' of the two before sending fails', [r.status, r.json, r.sent]);
 }
 for (let n = 1; n <= 2; n++){
   await fresh(); before = async i => { if (i === n){ before = null; throw new Error('storage'); } };
@@ -96,7 +97,7 @@ for (let n = 1; n <= 2; n++){
 await fresh(); { // the grant cannot be read: the counter in the same batch is not kept either
   const batch = W.env.DB.batch; W.env.DB.batch = l => batch(l.concat(W.env.DB.prepare("INSERT INTO grants (bnet_id) VALUES (NULL)"))); const r = await count(equip); W.env.DB.batch = batch;
   ok(refused(r, 503, 'storage_unavailable') && await counters('act') === 0 && await W.count('action_ops') === 0, 'one failing part undoes the whole batch, and the page is told that nothing was sent', [r.status, r.json]);
-  await run('UPDATE game_changes SET allow = 0'); before = async i => { if (i === 2){ before = null; throw new Error('storage'); } }; const off = await count(equip); ok(refused(off, 503, 'storage_unavailable'), 'also while changes are off', [off.status, off.json]); }
+  await run('UPDATE game_changes SET allow = 0'); before = async i => { if (i === 1){ before = null; throw new Error('storage'); } }; const off = await count(equip); ok(refused(off, 503, 'storage_unavailable'), 'also while changes are off', [off.status, off.json]); }
 
 console.log('7. what it costs');
 { await fresh(); await count(equip); const seen = new Set(sql.flat()); await count(read); sql.flat().forEach(q => seen.add(q)); let n = 0;

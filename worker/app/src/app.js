@@ -4,12 +4,12 @@ import { HttpError, json, same, redirect } from './util.js';
 import { requireConfig, retentionDays } from './config.js';
 import { login, callback } from './auth.js';
 import { startTiming } from './timing.js';
-import { readSession, csrfFor, clearSessionCookie } from './sessions.js';
+import { readSession, sessionKey, csrfFor, clearSessionCookie } from './sessions.js';
 import * as account from './account.js';
 import * as sync from './sync.js';
 import { read } from './bff.js';
 import { publicRead } from './public.js';
-import { act } from './actions.js';
+import { act, canSend } from './actions.js';
 import { protocolCounter, logProtocol, NOT_MINE } from './protocol.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
 import { adminRoute } from './adminapi.js';
@@ -46,6 +46,16 @@ export function createApp(overrides){
     let T = null;
     if (/^\/api\/(bungie|actions)\//.test(path)){ try { const made = startTiming(deps, env); env = made.env; T = made; } catch { T = null; } }
     sameOrigin(req, env, post);
+    // An item change that can be sent at all reads its session together with everything else it asks the database for
+    // (actions.js). Only when the code sent with it belongs to the cookie; anything else is judged here, as every other request.
+    const change = post && path.match(/^\/api\/actions\/([A-Za-z]+)$/);
+    if (change && canSend(env, change[1])){
+      const k = await sessionKey(req);
+      if (k && same(req.headers.get('X-D2RC-CSRF') || '', await csrfFor(k.token))) {
+        try { return await (T ? T.run(() => act(T.deps, env, ctx, null, req, change[1], k)) : act(deps, env, ctx, null, req, change[1], k)); }
+        catch (e){ if (e && e.code === 'signin_required') delete e.serverTiming; throw e; }   // no timing for a request that is not signed in
+      }
+    }
     const s = await readSession(deps, env, req);
     if (path === '/api/session' && !post){
       if (!s) return json({ signedIn: false }, 200, req.headers.get('Cookie') && /__Host-d2rc_s=/.test(req.headers.get('Cookie')) ? { 'Set-Cookie': clearSessionCookie() } : undefined);
@@ -62,7 +72,7 @@ export function createApp(overrides){
       if (path === '/api/sync/state'){ countProtocol(deps, env, ctx, req); return sync.state(deps, env, s); }
       if (path === '/api/sync/pull') return sync.pull(deps, env, s, url);
     } else {
-      if ((m = path.match(/^\/api\/actions\/([A-Za-z]+)$/))) return T ? T.run(() => act(T.deps, env, ctx, s, req, m[1])) : act(deps, env, ctx, s, req, m[1]);
+      if (change) return T ? T.run(() => act(T.deps, env, ctx, s, req, change[1])) : act(deps, env, ctx, s, req, change[1]);
       if (path === '/api/sync/push') return sync.push(deps, env, s, req);
       if (path === '/api/settings/game-changes') return account.gameChangesWrite(deps, env, s, req);
       if (path === '/api/account/select') return account.selectAccount(env, s, req);
