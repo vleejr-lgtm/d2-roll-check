@@ -50,7 +50,9 @@ happened in the game is then not known to the server.
 - That account gets no further change until the owner presses **I checked these** in Write control.
 - Turning changes off or on does not do that, so an emergency off never hides what caused it.
 - "Checked" covers only what the page showed. A later one pauses the account again.
-- The server stores no item, so only the player can say what happened in the game. Ask them, then press it.
+- Pressing it releases every paused account at once.
+- The server stores no item and the console names no account. For your own account, compare with the game. For another
+  player you only learn which one if they tell you, so with Everyone this is an acknowledgement rather than an investigation.
 - The player's page holds the item concerned as unknown, and nothing is ever resent. That hold is per browser.
 
 ## Noticing a problem
@@ -70,6 +72,8 @@ change nobody can explain.
 - Workers Free gives 10 ms of CPU for each request. Some changes have taken more. Cloudflare may stop such a request. The
   protection above makes a stopped change safe to live with; it does not make stops impossible.
 - Stops were tested by simulation (the request fails at each step), never by a real CPU stop.
+- A change keeps running to its record when the player closes the page, but Cloudflare limits that time (about 30 seconds).
+  A very slow one can then be left unfinished and pause the account.
 - For the first two minutes after a stopped change the server does not refuse the account. Only the hold in that browser does.
 - A change with no clear answer from Bungie does not pause the account on the server. The hold in that browser does.
 - A wrong item, a duplicate or a wrong "Verified" is not detected by the server. The player sees it in the game.
