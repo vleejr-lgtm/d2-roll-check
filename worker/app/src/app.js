@@ -9,6 +9,7 @@ import * as account from './account.js';
 import * as sync from './sync.js';
 import { read } from './bff.js';
 import { publicRead } from './public.js';
+import { alertUnresolved, CHECKED_SQL } from './writemode.js';
 import { act, canSend } from './actions.js';
 import { protocolCounter, logProtocol, NOT_MINE } from './protocol.js';
 import { isAdminPath, requireAdmin, canonicalAdmin } from './admin.js';
@@ -159,10 +160,12 @@ export function createApp(overrides){
       await step(() => logProtocol(db, now));   // its rows are left out above: a failure here must not look like "none seen"
       const t = retentionDays(env.TOMBSTONE_DAYS), a = retentionDays(env.AUDIT_DAYS), o = retentionDays(env.OPS_DAYS);
       if (a) await step(() => db.prepare('DELETE FROM events WHERE at < ?1').bind(now - a * 864e5).run());
-      if (o) await step(() => db.batch([db.prepare('DELETE FROM sync_ops WHERE at < ?1').bind(now - o * 864e5), db.prepare('DELETE FROM action_ops WHERE at < ?1').bind(now - o * 864e5)]));
+      // an unfinished change nobody has checked yet is kept: deleting it would silently end its account's pause
+      if (o) await step(() => db.batch([db.prepare('DELETE FROM sync_ops WHERE at < ?1').bind(now - o * 864e5), db.prepare("DELETE FROM action_ops WHERE at < ?1 AND (outcome <> 'pending' OR at <= " + CHECKED_SQL + ')').bind(now - o * 864e5)]));
       if (t) await step(async () => { left = (await sync.purgeDeletions(deps, env, t)).left; });   // the largest step last
       // written directly, not through audit(): a run that cannot record itself must not look like a good one
       await db.prepare("INSERT INTO events (at, type, actor, outcome) VALUES (?1, 'cleanup', '-', ?2)").bind(now, failed || left ? 'partial' : 'ok').run();
+      await alertUnresolved(deps, env);   // after the run is recorded: says nothing unless a webhook is set, never fails the run
       if (failed) throw new Error('cleanup incomplete');
     }
   };

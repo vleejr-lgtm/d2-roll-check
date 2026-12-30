@@ -4,10 +4,11 @@
 import { HttpError, json, readJson, onlyKeys, headers, same } from './util.js';
 import { csrfFor } from './sessions.js';
 import { limit } from './limits.js';
-import { audit, actorOf } from './audit.js';
+import { audit, actorOf, auditRow } from './audit.js';
 import { retentionDays } from './config.js';
 import { page, script, style } from './adminpage.js';
 import * as wa from './webauthn.js';
+import { MODE_ROW, MODES, CHECKED_ROW, STALE_MS, modeName, ownerCount, unresolvedCount } from './writemode.js';
 import { FRESH_MS } from './sessions.js';
 
 const HTML_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -47,6 +48,45 @@ async function events(env, url){
   return { events: r.results };
 }
 
+// the global switch for changes in the game (writemode.js), and what says whether something went wrong. Counts only
+async function writeControl(deps, env){
+  const row = await env.DB.prepare('SELECT allow, updated_at FROM game_changes WHERE owner = ?1').bind(MODE_ROW).first();
+  const u = await unresolvedCount(deps, env);
+  const a = await env.DB.prepare("SELECT COUNT(*) AS n FROM action_ops WHERE outcome = 'ambiguous' AND at >= ?1").bind(deps.now() - 864e5).first();
+  return { mode: modeName(row && row.allow), changedAt: row ? row.updated_at : null, deployment: env.WRITES_ENABLED === 'true' ? 'on' : 'off',
+    owners: ownerCount(env), unresolved: u.n, lastUnresolvedAt: u.last, ambiguousDay: a.n, alerts: env.ALERT_WEBHOOK_URL ? 'on' : 'off' };
+}
+/* Setting the switch. Off is always taken. Opening it names the state and the time the owner's page saw, and is written only
+   while both still hold, in the same statement: an old page, or one that raced an emergency off, cannot open it. The time
+   only moves forward. The change and its event are one transaction. */
+async function setWriteControl(deps, env, s, req){
+  const b = await readJson(req, 500); onlyKeys(b, ['mode', 'from', 'changedAt']);
+  if (!Object.prototype.hasOwnProperty.call(MODES, b.mode)) throw new HttpError(400, 'bad_request');
+  if (b.mode !== 'off' && !(Object.prototype.hasOwnProperty.call(MODES, b.from) && (b.changedAt === null || Number.isSafeInteger(b.changedAt)))) throw new HttpError(409, 'changed_meanwhile');
+  const value = MODES[b.mode], now = deps.now(), event = await auditRow(deps, env, 'write_mode', s.bnet_id, b.mode);
+  const put = 'INSERT INTO game_changes (owner, bnet_id, allow, updated_at) VALUES (?1, ?1, ?2, ?3) ON CONFLICT (owner) DO ';
+  const write = b.mode === 'off' ? env.DB.prepare(put + 'UPDATE SET allow = excluded.allow, updated_at = MAX(excluded.updated_at, game_changes.updated_at + 1)').bind(MODE_ROW, value, now)
+    : b.changedAt === null ? env.DB.prepare(put + 'NOTHING').bind(MODE_ROW, value, now)
+    : env.DB.prepare('UPDATE game_changes SET allow = ?2, updated_at = MAX(?3, updated_at + 1) WHERE owner = ?1 AND updated_at = ?4 AND ' +
+        "(CASE allow WHEN 3 THEN 'everyone' WHEN 2 THEN 'owner' ELSE 'off' END) = ?5").bind(MODE_ROW, value, now, b.changedAt, b.from);
+  // the event only when the statement before it wrote a row
+  const [done] = await env.DB.batch([write, env.DB.prepare('INSERT INTO events (at, type, actor, outcome) SELECT ?1, ?2, ?3, ?4 WHERE changes() > 0').bind(...event)]);
+  if (!done.meta.changes) throw new HttpError(409, 'changed_meanwhile');
+  return writeControl(deps, env);
+}
+/* "Checked": the owner has looked into the unfinished changes up to the newest one the page showed, and those accounts may
+   change things again. Never anything the page had not seen, and it never moves back. */
+async function setChecked(deps, env, s, req){
+  const b = await readJson(req, 500); onlyKeys(b, ['seen']);
+  if (!Number.isSafeInteger(b.seen) || b.seen < 1 || b.seen >= deps.now() - STALE_MS) throw new HttpError(400, 'bad_request');
+  const event = await auditRow(deps, env, 'write_checked', s.bnet_id, 'ok');
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO game_changes (owner, bnet_id, allow, updated_at) VALUES (?1, ?1, 0, ?2) ON CONFLICT (owner) DO UPDATE SET updated_at = MAX(excluded.updated_at, game_changes.updated_at)')
+      .bind(CHECKED_ROW, b.seen),
+    env.DB.prepare('INSERT INTO events (at, type, actor, outcome) VALUES (?1, ?2, ?3, ?4)').bind(...event)]);
+  return writeControl(deps, env);
+}
+
 export async function adminRoute(deps, env, req, url, path, s){
   const get = req.method === 'GET';
   if (get && path === '/admin') return file(page, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_POLICY });
@@ -72,6 +112,9 @@ export async function adminRoute(deps, env, req, url, path, s){
   if (get && path === '/api/admin/wa/credentials') return wa.credentials(deps, env, s);
   if (!get && path === '/api/admin/wa/revoke-stepups') return wa.revokeStepUps(deps, env, s);
   if (get && path === '/api/admin/overview') return json(await overview(deps, env, s));
+  if (get && path === '/api/admin/writes') return json(await writeControl(deps, env));
+  if (!get && path === '/api/admin/writes') return json(await setWriteControl(deps, env, s, req));
+  if (!get && path === '/api/admin/writes/checked') return json(await setChecked(deps, env, s, req));
   if (get && path === '/api/admin/events') return json(await events(env, url));
   if (get && path === '/api/admin/review'){
     const r = await env.DB.prepare('SELECT item_id, state, updated_at, actor FROM admin_reviews ORDER BY updated_at DESC LIMIT 500').all();

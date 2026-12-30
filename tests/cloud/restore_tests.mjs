@@ -10,7 +10,7 @@ const SQL = splitSql(fs.readFileSync(new URL('../../worker/app/ops/post-restore.
 const TABLES = ['grants', 'sessions', 'oauth_states', 'game_changes', 'action_ops', 'sync_owners', 'records', 'retired', 'sync_ops', 'limits', 'events', 'admin_reviews', 'admin_wa_users', 'admin_wa_credentials', 'admin_wa_challenges', 'admin_wa_codes_used', 'admin_wa_restores'];
 const copy = async () => Object.fromEntries(await Promise.all(TABLES.map(async t => [t, (await W.db.prepare('SELECT * FROM ' + t).all()).results])));
 async function restore(shot){
-  await W.reset();
+  await W.resetTables();
   for (const [t, rows] of Object.entries(shot)) for (const r of rows){
     const k = Object.keys(r);
     await W.db.prepare('INSERT INTO ' + t + ' (' + k.join() + ') VALUES (' + k.map((_, i) => '?' + (i + 1)).join() + ')').bind(...k.map(x => r[x])).run();
@@ -21,6 +21,7 @@ const NOTE = '6917529000000000801';
 const push = (b, st, opId, o) => b.post('/api/sync/push', { owner: b.owner, epoch: st.epoch, cursor: st.head, ops: [Object.assign({ opId, kind: 'note', id: NOTE, baseRev: 0, deleted: false, body: { note: 'kept' } }, o)] });
 
 // history: signed in, changes allowed, one note in the cloud. The copy is taken here.
+W.env.WRITES_ENABLED = 'true';   // a deployment that sends changes, its global switch open (W.reset)
 await W.reset(); B.sentRefresh.length = 0;
 const a = await W.signIn('100', { trusted: true });
 await a.post('/api/settings/game-changes', { owner: a.owner, on: true });
@@ -55,12 +56,14 @@ console.log('2. with the post-restore script');
   ok(g.status === 'reauth_required' && g.reason === 'restored' && g.access_enc === null && g.refresh_enc === null, 'every grant needs a new sign-in and holds no token', g);
   const e = await accessToken(W.app.deps, W.env, '100').then(() => null, x => x);
   ok(e && e.code === 'reauth_required' && B.tokenCalls() === calls, 'nothing is sent to Bungie with a restored token');
+  ok((await W.count('game_changes', "owner = '*' AND allow <> 0")) === 0, 'the global write switch is off: nothing can be sent until the owner opens it again');
   ok((await W.count('game_changes', 'allow = 1')) === 0 && (await W.count('oauth_states')) === 0 && (await W.count('limits')) === 0, 'in-game changes off; pending sign-ins and counters cleared');
   const owner = shot.sync_owners[0];
   const now = await W.db.prepare('SELECT * FROM sync_owners').first();
   ok(now.epoch !== owner.epoch && now.seq === owner.seq, 'a new epoch for the account; its data is untouched');
   await a.signIn('100');
-  ok((await a.get('/api/settings/game-changes')).json.on === false, 'still off after signing in again');
+  const gc = (await a.get('/api/settings/game-changes')).json;
+  ok(gc.on === false && gc.writesEnabled === false, 'still off after signing in again, and the deployment shows as closed', gc);
   const stale = await push(a, { epoch: owner.epoch, head: owner.seq }, 'op-restore-test-0000003', { baseRev: 1 });
   ok(stale.status === 409 && stale.json.error === 'epoch_changed', 'a device that knew the old data cannot push to it', stale.json);
   // the known limit the recovery procedure has to cover by hand

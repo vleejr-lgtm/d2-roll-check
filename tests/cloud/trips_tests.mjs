@@ -34,11 +34,11 @@ for (const [name, path] of [['profile', 'profile?components=200'], ['one item', 
 
 console.log('2. an item change is refused for the same reason, in the same order');
 const refused = (r, status, code) => r.status === status && r.json.error === code && r.json.sent === false && none(r) && !B.writes.length;
-await fresh(); await equip(); B.writes = []; await over('act'); await expiring(); await run("UPDATE game_changes SET allow = 0"); await run("UPDATE grants SET status = 'reauth_required'");
+await fresh(); await equip(); B.writes = []; await over('act'); await expiring(); await run("UPDATE game_changes SET allow = 0 WHERE owner <> \'*\'"); await run("UPDATE grants SET status = 'reauth_required'");
 { const had = await counters('act'), r = await count(equip); ok(refused(r, 403, 'changes_off'), 'changes off comes before the limit and the sign in', [r.status, r.json, r.sent]);
   ok(await counters('act') === had && await W.count('events', "type = 'action' AND outcome = 'changes_off'") === 1, 'it is recorded as before, and not counted'); }
 await run('DELETE FROM limits'); await count(equip); ok(await counters('act') === 0, 'changes off: no counter row at all');
-await run('DELETE FROM game_changes'); { const r = await count(equip); ok(refused(r, 403, 'changes_off') && await counters('act') === 0, 'no record of the setting means off', r.json); }
+await run('DELETE FROM game_changes WHERE owner <> \'*\''); { const r = await count(equip); ok(refused(r, 403, 'changes_off') && await counters('act') === 0, 'no record of the setting means off', r.json); }
 await fresh(); await equip(); B.writes = []; await over('act'); await run("UPDATE grants SET status = 'reauth_required'");
 { const r = await count(equip); ok(refused(r, 429, 'rate_limited') && r.json.retryAfter === 60, 'the limit comes before the sign in', [r.status, r.json]); }
 await fresh(); await equip(); B.writes = []; await over('act'); await expiring();
@@ -74,10 +74,10 @@ await fresh(); { B.user('200'); const b = await W.signIn('200'); const mine = "b
   let r = await count(equip); ok(r.status === 200 && B.writes.length === 1 && B.writes[0].bnet === '100', 'their changes are off and their sign in ended: mine goes through', [r.status, r.json]);
   await run('UPDATE game_changes SET allow = 1 WHERE ' + other); await run("UPDATE grants SET status = 'active' WHERE " + other); await run('UPDATE game_changes SET allow = 0 WHERE ' + mine); B.writes = [];
   r = await count(equip); ok(refused(r, 403, 'changes_off'), 'theirs are on, mine are off: refused', [r.status, r.json]);
-  await run('UPDATE game_changes SET allow = 1'); B.queue('item', async () => { await run('UPDATE game_changes SET allow = 0 WHERE ' + mine); }); r = await count(equip); ok(refused(r, 403, 'changes_off'), 'and so at the last check', [r.status, r.json]); }
+  await run('UPDATE game_changes SET allow = 1 WHERE owner <> \'*\''); B.queue('item', async () => { await run('UPDATE game_changes SET allow = 0 WHERE ' + mine); }); r = await count(equip); ok(refused(r, 403, 'changes_off'), 'and so at the last check', [r.status, r.json]); }
 
 console.log('5. the last check before sending');
-const END = "DELETE FROM sessions", OFF = 'UPDATE game_changes SET allow = 0', NOROW = 'DELETE FROM game_changes', REAUTH = "UPDATE grants SET status = 'reauth_required'", NOGRANT = 'DELETE FROM grants';
+const END = "DELETE FROM sessions", OFF = 'UPDATE game_changes SET allow = 0 WHERE owner <> \'*\'', NOROW = 'DELETE FROM game_changes WHERE owner <> \'*\'', REAUTH = "UPDATE grants SET status = 'reauth_required'", NOGRANT = 'DELETE FROM grants';
 for (const [name, list, status, code] of [['all three gone', [END, OFF, REAUTH], 401, 'signin_required'], ['setting and grant gone', [OFF, REAUTH], 403, 'changes_off'], ['the setting has no record', [NOROW], 403, 'changes_off'],
   ['grant ended', [REAUTH], 401, 'reauth_required'], ['no grant', [NOGRANT], 401, 'reauth_required'], ['session ran out', ['UPDATE sessions SET expires_at = 1'], 401, 'signin_required'],
   ['another character account picked', ["UPDATE sessions SET membership_id = '100002'"], 401, 'signin_required']]){
@@ -97,7 +97,7 @@ for (let n = 1; n <= 2; n++){
 await fresh(); { // the grant cannot be read: the counter in the same batch is not kept either
   const batch = W.env.DB.batch; W.env.DB.batch = l => batch(l.concat(W.env.DB.prepare("INSERT INTO grants (bnet_id) VALUES (NULL)"))); const r = await count(equip); W.env.DB.batch = batch;
   ok(refused(r, 503, 'storage_unavailable') && await counters('act') === 0 && await W.count('action_ops') === 0, 'one failing part undoes the whole batch, and the page is told that nothing was sent', [r.status, r.json]);
-  await run('UPDATE game_changes SET allow = 0'); before = async i => { if (i === 1){ before = null; throw new Error('storage'); } }; const off = await count(equip); ok(refused(off, 503, 'storage_unavailable'), 'also while changes are off', [off.status, off.json]); }
+  await run('UPDATE game_changes SET allow = 0 WHERE owner <> \'*\''); before = async i => { if (i === 1){ before = null; throw new Error('storage'); } }; const off = await count(equip); ok(refused(off, 503, 'storage_unavailable'), 'also while changes are off', [off.status, off.json]); }
 
 console.log('7. what it costs');
 { await fresh(); await count(equip); const seen = new Set(sql.flat()); await count(read); sql.flat().forEach(q => seen.add(q)); let n = 0;

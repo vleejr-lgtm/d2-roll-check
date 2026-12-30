@@ -105,10 +105,10 @@ console.log('6. a request under way when the account is deleted leaves nothing b
     const again = await W.signIn('100');
     ok((await again.get('/api/settings/game-changes')).json.on === false, hook + ': a later sign-in starts with in-game changes off');
   };
+  W.env.WRITES_ENABLED = 'true';   // a deployment that sends changes: without it no new "on" is stored at all
   await run('consent-write', a => a.post('/api/settings/game-changes', { owner: a.owner, on: true }), 'game_changes');
   await run('owner-row', a => a.get('/api/sync/state'), 'sync_owners');
   // a live change (staging only): refused before anything is sent, and no record of it stays
-  W.env.WRITES_ENABLED = 'true';
   {
     await W.reset(); W.B.writes.length = 0;
     const a = await W.signIn('100'); await a.post('/api/settings/game-changes', { owner: a.owner, on: true });

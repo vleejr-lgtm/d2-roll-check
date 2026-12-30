@@ -67,6 +67,6 @@ console.log('8. the database fails');
   await fresh(); await run('UPDATE sessions SET last_seen = last_seen - 400000'); fail = l => { if (/^UPDATE sessions SET last_seen/.test(l[0])) throw new Error('storage'); }; r = await equip(); fail = null; ok(r.status === 200 && B.writes.length === 1, 'the time of use cannot be stored: the change goes on', await seen(r)); }
 
 console.log('9. something changes right before the batch');
-for (const [name, q, status, code] of [['signed out', 'DELETE FROM sessions', 401, 'signin_required'], ['changes switched off', 'UPDATE game_changes SET allow = 0', 403, 'changes_off'], ['another Destiny account picked', "UPDATE sessions SET membership_id = '100002'", 409, 'account_mismatch']]){ await fresh(); W.hooks.open = [() => run(q)]; const r = await equip(), s = await state(); ok(refused(r, status, code) && !s.ops && !s.writes && !s.counts, name + ': ' + code + ', nothing claimed or counted', await seen(r)); }
+for (const [name, q, status, code] of [['signed out', 'DELETE FROM sessions', 401, 'signin_required'], ['changes switched off', 'UPDATE game_changes SET allow = 0 WHERE owner <> \'*\'', 403, 'changes_off'], ['another Destiny account picked', "UPDATE sessions SET membership_id = '100002'", 409, 'account_mismatch']]){ await fresh(); W.hooks.open = [() => run(q)]; const r = await equip(), s = await state(); ok(refused(r, status, code) && !s.ops && !s.writes && !s.counts, name + ': ' + code + ', nothing claimed or counted', await seen(r)); }
 await W.mf.dispose();
 process.exit(done() ? 1 : 0);

@@ -48,6 +48,7 @@
     rate_limited: 'Too many changes in a short time. Nothing was sent. Wait a minute and try again.',
     pull_needs_game: 'In-game retrieval required. Visit the Postmaster in Destiny 2 to collect this item.',
     not_transferrable: 'This item cannot be transferred. It stays where it is.',
+    change_unresolved: 'An earlier change of yours was never finished by the app server, so it takes no new ones until the owner has checked. Nothing was sent. Check in Destiny 2 what you have now.',
     actions_not_allowed: 'Bungie does not allow apps to act on this item. Do it in Destiny 2.' };
   // 05M Phase 2A: what a refusal before sending says. Only these words; the server's text is never shown or kept.
   // (never "try again": applyplan.js classify() reads that in a message as Bungie limiting requests)
@@ -193,7 +194,7 @@
     else if (d.outcome === 'ok' || d.outcome === 'refused'){ note('unknown'); unclear('bad_answer'); }
     else unclear(d.error);
     quietly(() => { if (typeof root.latServer === 'function') root.latServer(name, r.timing, t0); });   // Phase 0: where the app server spent the time
-    if (notSent && r.status === 403 && d.error === 'writes_disabled'){ const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
+    if (notSent && r.status === 403 && d.error === 'writes_disabled'){ quietly(() => { M.refreshChangesOn().then(emit).catch(() => emit()); }); const e = new Error(WRITES_OFF); e.readonly = true; throw e; }
     if (notSent && r.status === 403 && (d.error === 'changes_off' || d.error === 'operation_not_enabled')){ const e = new Error(CHANGES_OFF); e.readonly = true; throw e; }
     if (notSent && r.status === 401 && (d.error === 'signin_required' || d.error === 'reauth_required')){ apply({ signedIn: false }); const e = new Error('Sign in again to make changes.'); e.stale = true; throw e; }
     // the same id was claimed before: what happened to that request is not known here
