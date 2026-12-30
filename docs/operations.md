@@ -113,7 +113,7 @@ changes, inventory writes. When recovery fails, the last good data stays live an
 **Deployment and loop safeguards** (final review, Nov 29):
 - The monitor starts nothing but the data sync. It cannot deploy, roll back or re-enable hosting: there is no such action in its plan,
   its runner refuses unknown actions, and its workflow holds no Cloudflare credential or tool (`tests/ops_tests.js`).
-- The sync's own "Deploy the site with the new data" step is off and goes with the GitHub Pages cleanup.
+- The sync publishes only the `intel-data` branch; it deploys nothing.
 - Each recovery kind: once per 6 h and at most 2 unsuccessful attempts in 24 h; after that it stops ("automatic recovery
   ... stopped") and the incident gets an issue. Failed attempts count too. A catch-up sync for a missed schedule that a
   successful sync followed is not counted (the 6 h wait still applies). The smoke check has its own time limits, so a

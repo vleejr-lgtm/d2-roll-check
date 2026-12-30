@@ -14,7 +14,7 @@
    CLI: node tools/intel/sync.js --data <intel-data checkout> --cache <dir> [--force] [--dry-run]
                                  [--rollback <version>] [--unpin]
    Env: BUNGIE_AUTOMATION_API_KEY (manifest and news; a separate Bungie application from the production
-        browser key pages.yml writes into config.js -- never a fallback to it), GITHUB_OUTPUT (optional,
+        site's own Bungie key -- never a fallback to it), GITHUB_OUTPUT (optional,
         for the workflow). */
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), vm = require('vm');
