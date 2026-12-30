@@ -63,7 +63,7 @@ as an active chip must also hold (AND). Searching trash or dismantle only finds 
 
 ## Sorting by letter grade
 
-The Sort menu on My Weapons has a group "Letter grade on the card": PvE grade, PvP grade and Aegis tier, each S to F or
+The Sort menu on My Weapons has a group "Letter grade on the card": PvE grade, PvP grade and Weapon tier (Aegis), each S to F or
 F to S (Aegis also uses E). It orders by the letter the card shows, never by the score or the verdict
 (`WeaponView.cardGrade`, `compareGrades`). PvE and PvP use the grade chip, which every layout shows; a copy without a
 chip uses the letter on its PvE / PvP bar. The Aegis tier is the letter in the card header: it rates the weapon, not the
