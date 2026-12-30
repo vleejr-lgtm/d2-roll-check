@@ -12,7 +12,7 @@ D2 Command Center is a free, non-commercial fan app for Destiny 2, run by one pe
 - Tags, notes and builds stay in your browser unless you turn on cloud sync.
 - **To limit abuse, our server counts requests under a code made from your IP address.** It does not save the address itself in its database. Entries from before build `62a8b523` could contain it, see [Older request counters](#older-request-counters).
 - There is no advertising and no analytics script.
-- **In-game changes are switched off on the live app.** If the operator switches them on, the app changes your gear only after you turned changes on for your account, and only when you ask it to.
+- The live app cannot change anything in your game.
 
 ## If you do not sign in
 
@@ -41,7 +41,6 @@ If a serious problem makes us go back to a build from before `62a8b523`, that bu
 | Request counters, under a code made from your IP address, your sign-in or your account. The code changes every day | to limit abuse | set to be removed by the next daily cleanup |
 | Browser compatibility measurements: daily totals for all players together, see below | to see whether old versions of the app are still in use | in the request counters until the daily cleanup after that day, then in the security log, set to 90 days |
 | Your setting for in-game changes | to respect your choice | until you delete your cloud data |
-| Records of in-game changes you asked for: your account ids, a random request id, the kind of change (for example move or lock), its result and time. No item | so that one request is never sent twice, and to notice a change the server could not finish | until you delete your cloud data |
 
 The security log holds no IP address and no Bungie name. Its code is the same each time for the same account, so entries of one account can be matched with each other.
 
@@ -112,8 +111,6 @@ In Settings, in the Cloud and devices panel:
 - **Delete cloud data**: deletes synced data, Bungie tokens, sign-ins, your in-game change setting and sync records.
 
 Disconnect and Delete need a sign-in from the last 15 minutes. To remove the app's permission at Bungie, go to bungie.net, Settings, Accounts and Linking.
-
-If the server was stopped in the middle of a change, your account takes no further change until the operator has looked into it. Delete cloud data removes that record too, and in-game changes are then off until you turn them on again.
 
 **After Delete cloud data**, some things remain for a while: security log entries (set to 90 days), request counters (set to go with the next daily cleanup) and the database history below. The browser compatibility measurements do not change, because nothing in them belongs to an account.
 

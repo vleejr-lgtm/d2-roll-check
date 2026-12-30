@@ -342,6 +342,9 @@ A production release with `WRITES_ENABLED = "true"` needs all of these, or nothi
 **The tool that issues authorizations does not write `"writes": "on"` yet**, so a production release with writes on cannot be
 done until it does. That is a separate change, outside this repository.
 
+The release commit that sets `"true"` also has to change `tests/ci_guard_tests.js`, which requires production to be `"false"`.
+That is on purpose: turning writes on is a reviewed change to both.
+
 The order, each numbered step the owner's own decision:
 
 1. **Migration `0004`** (`worker/app/migrations/0004_action_ops_pending.sql`, an index on unfinished changes): apply it to the
