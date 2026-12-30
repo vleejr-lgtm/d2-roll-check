@@ -74,6 +74,17 @@ try {
     const two = (target, live, ...more) => { put(f1, V1, target); put(f2, V2, live); return run(['production-version', '--file', f1, '--id', V1, '--live-file', f2, '--live-id', V2, ...more], f.root); };
     ok(one(base).code === 0, 'production with writes off passes, also without a build tag');
     const w = one([T('ENVIRONMENT', 'production'), T('WRITES_ENABLED', 'true'), DB('db1')]); ok(w.code === 1 && /writes off/.test(w.err), 'writes on is refused', w);
+    // the live reading of an authorized release: writes on is expected, and then off is the mismatch
+    const read = (bindings, ...more) => { put(f1, V1, bindings); return run(['production-version', '--file', f1, '--id', V1, ...more], f.root); };
+    const on = [T('ENVIRONMENT', 'production'), T('WRITES_ENABLED', 'true'), DB('db1')];
+    ok(read(on, '--writes', 'on').code === 0 && read(base, '--writes', 'off').code === 0, 'the live version with what is expected passes');
+    const off1 = read(base, '--writes', 'on'); ok(off1.code === 1 && /writes on/.test(off1.err), 'expected on, live off: refused', off1);
+    ok(['On', 'true', '', 'maybe'].every(v => read(on, '--writes', v).code === 1) && read(on, '--writes').code === 1, 'an expectation that is neither on nor off is refused');
+    ok(['True', 'TRUE', ''].every(v => read([T('ENVIRONMENT', 'production'), T('WRITES_ENABLED', v), DB('db1')], '--writes', 'on').code === 1), 'a mistyped live value is never "on"');
+    // a way back: always writes off, whatever is expected and whatever is live
+    const liveOn = base.map(x => x.name === 'WRITES_ENABLED' ? T('WRITES_ENABLED', 'true') : x); const r1 = two(liveOn, base, '--writes', 'on'); const r2 = two(liveOn, liveOn, '--writes', 'on'); const r3 = two(base, liveOn);
+    ok(r1.code === 1 && r2.code === 1 && /writes off/.test(r2.err), 'a rollback target with writes on is refused, also with --writes on', [r1, r2]);
+    ok(r3.code === 0, 'and from a live version with writes on, a target with them off is a way back', r3);
     ok(one([T('ENVIRONMENT', 'production'), DB('db1')]).code === 1 && one([T('ENVIRONMENT', 'production'), S('WRITES_ENABLED')]).code === 1 && one([...base, T('WRITES_ENABLED', 'true')]).code === 1, 'writes setting missing, hidden as a secret, or given twice is refused');
     ok(one([T('ENVIRONMENT', 'staging'), T('WRITES_ENABLED', 'false')]).code === 1, 'a staging version is refused');
     ok(one(base, V2).code === 1 && one([]).code === 1 && (fs.writeFileSync(f1, 'nope'), run(['production-version', '--file', f1, '--id', V1], f.root).code === 1), 'another version, no settings, and an unreadable answer are refused');
@@ -100,6 +111,19 @@ try {
   fs.writeFileSync(path.join(f.root, 'worker/app/node_modules/wrangler/package.json'), JSON.stringify({ name: 'wrangler', version: '9.9.8', bin: { wrangler: 'bin/wrangler.js' } }));
   ok(run(['pin', '--root', f.root], f.root).code === 1, 'a wrangler that is not the pinned version is refused');
   ok(run(['id', '--build', 'zz'], f.root).code === 1 && run(['id', '--build', f.build], f.root).code === 0, 'the id check accepts a good id only');
+  { // what wrangler itself would deploy, not what a line of the file seems to say
+    const cfg = path.join(os.tmpdir(), 'guard-writes-' + process.pid + '.toml'), head = 'name = "x"\n', P = '[env.production]\nname = "p"\n[env.production.vars]\n';
+    const writes = text => { fs.writeFileSync(cfg, text); const r = run(['writes', '--root', f.root, '--config', cfg], f.root); return r; };
+    ok(JSON.parse(writes(head + P + 'WRITES_ENABLED = "false"\n').out).writes === 'off' && JSON.parse(writes(head + P + '# WRITES_ENABLED = "true"\nWRITES_ENABLED = "true"   # on\n').out).writes === 'on', 'writes: the plain forms are read');
+    const decoy = '[env.production.define]\nWRITES_ENABLED = "false"\n';
+    for (const [what, text] of [['a quoted key, with a decoy line in another table', head + P + '"WRITES_ENABLED" = "true"\n' + decoy], ['single quotes, with a decoy', head + P + "WRITES_ENABLED = 'true'\n" + decoy],
+      ['a decoy inside a multi line string', head + P + '"WRITES_ENABLED" = "true"\nNOTE = \"\"\"\nWRITES_ENABLED = "false"\n\"\"\"\n'], ['a commented section heading before a decoy table', head + '# [env.production]\n[env.other.vars]\nWRITES_ENABLED = "false"\n' + P + 'WRITES_ENABLED = "true"\n']]){
+      const r = writes(text); ok(!(r.code === 0 && JSON.parse(r.out).writes === 'off'), 'writes: never read as off while wrangler would deploy on: ' + what, r);
+    }
+    for (const [what, text] of [['mistyped', head + P + 'WRITES_ENABLED = "True"\n'], ['a bare boolean', head + P + 'WRITES_ENABLED = true\n'], ['missing', head + P + 'OTHER = "x"\n'], ['twice', head + P + 'WRITES_ENABLED = "false"\nWRITES_ENABLED = "true"\n'], ['no production section', head], ['unreadable', '[env.production\n']])
+      ok(writes(text).code === 1, 'writes: refused when ' + what);
+    fs.rmSync(cfg, { force: true });
+  }
   // Pre-Milestone-06 migration: --env production is now a supported target, built under the exact same
   // checks as staging (verify-deploy.js's own buildArgs, unchanged by this file). Still refuses a genuinely
   // unsupported target (never silently falls back to staging's own args for an unrecognized value).
@@ -107,7 +131,7 @@ try {
   ok(prodPlan.code === 0 && JSON.parse(prodPlan.out).args.includes('production') && !JSON.parse(prodPlan.out).args.includes('staging'), 'a production plan is now accepted, with production (not staging) in its own arguments', prodPlan);
   ok(run(['plan', '--root', f.root, '--build', f.build, '--env', 'preview'], f.root).code === 1, 'an unsupported target (neither staging nor production) is still refused');
   console.log('3. inputs as bytes, integrity, environment, staging (PR 130 review)');
-  fs.writeFileSync(path.join(f.root, 'worker/app/node_modules/wrangler/package.json'), JSON.stringify({ name: 'wrangler', version: '9.9.9', bin: { wrangler: 'bin/wrangler.js' } }));
+  fs.writeFileSync(path.join(f.root, 'worker/app/node_modules/wrangler/package.json'), JSON.stringify({ name: 'wrangler', version: '9.9.9', main: 'index.js', bin: { wrangler: 'bin/wrangler.js' } }));
   const ok0 = () => run(['digest', '--root', f.root], f.root).code === 0;
   ok(ok0(), 'a clean fixture digests');
   const srcFile = path.join(f.root, 'worker/app/src/index.js'), orig = fs.readFileSync(srcFile);
