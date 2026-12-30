@@ -47,17 +47,18 @@ if (Test-SyncedDirectoryPath $PSScriptRoot) { Write-Host 'STOP: this checkout is
 if (Test-SyncedDirectoryPath (Join-Path $app '.site')) { Write-Host 'STOP: the build output directory is inside a synchronized directory (OneDrive or similar).'; exit 1 }
 
 if (-not $WranglerToml) { $WranglerToml = Join-Path $app 'wrangler.toml' }
-$toml = Get-Content -Raw -LiteralPath $WranglerToml
-# Mirrors ci_guard_tests.js's own section(name) helper: stop only at the NEXT DIFFERENT top-level [env.name]
-# section, never at this same environment's own [env.production.vars]/[env.production.triggers] sub-sections.
-$m = [regex]::Match($toml, '\[env\.production\]([\s\S]*?)(?=\n\[env\.(?!production\.)[a-zA-Z0-9_-]+|\z)')
-if (-not $m.Success) { Write-Host 'STOP: no [env.production] section found in wrangler.toml.'; exit 1 }
-$all = [regex]::Matches($m.Groups[1].Value, '(?m)^[ \t]*WRITES_ENABLED[ \t]*=[ \t]*"([^"\r\n]*)"')
-$value = if ($all.Count -eq 1) { $all[0].Groups[1].Value } else { $null }
-if ($value -ceq 'true') {
+# What wrangler itself would deploy (deploy-guard.js writes): the file's text alone can be read in more than one way
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$ErrorActionPreference = 'Continue'
+$out = & node (Join-Path $PSScriptRoot 'deploy-guard.js') 'writes' '--root' $root '--config' (Resolve-Path -LiteralPath $WranglerToml).Path 2>&1 | Out-String
+$code = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+$writes = if ($code -eq 0 -and $out -match '"writes":"(on|off)"') { $Matches[1] } else { '' }
+if (-not $writes) { Write-Host ('STOP: ' + $out.Trim() + '. Refusing to build a production asset while this is not confirmed.'); exit 1 }
+if ($writes -ceq 'on') {
   # building deploys nothing; the deployment itself also needs an authorization file that allows writes (deploy-production.ps1)
   if ($AuthorizeWrites -cne $Build) { Write-Host 'STOP: [env.production.vars].WRITES_ENABLED is "true". A build for a release with in-game writes on needs -AuthorizeWrites with the same build id as -Build.'; exit 1 }
-} elseif ($value -cne 'false') { Write-Host ('STOP: [env.production.vars].WRITES_ENABLED is not the literal string "false" (found: ' + $(if ($null -ne $value) { '"' + $value + '"' } else { 'missing, or there more than once' }) + '). Refusing to build a production asset while this is not confirmed.'); exit 1 } elseif ($AuthorizeWrites) { Write-Host 'STOP: -AuthorizeWrites was given, but [env.production.vars].WRITES_ENABLED is "false". There is nothing to authorize: leave it out.'; exit 1 }
+} elseif ($AuthorizeWrites) { Write-Host 'STOP: -AuthorizeWrites was given, but [env.production.vars].WRITES_ENABLED is "false". There is nothing to authorize: leave it out.'; exit 1 }
 
 Push-Location $app
 $buildSucceeded = $false

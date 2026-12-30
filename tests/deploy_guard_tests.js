@@ -111,6 +111,19 @@ try {
   fs.writeFileSync(path.join(f.root, 'worker/app/node_modules/wrangler/package.json'), JSON.stringify({ name: 'wrangler', version: '9.9.8', bin: { wrangler: 'bin/wrangler.js' } }));
   ok(run(['pin', '--root', f.root], f.root).code === 1, 'a wrangler that is not the pinned version is refused');
   ok(run(['id', '--build', 'zz'], f.root).code === 1 && run(['id', '--build', f.build], f.root).code === 0, 'the id check accepts a good id only');
+  { // what wrangler itself would deploy, not what a line of the file seems to say
+    const cfg = path.join(os.tmpdir(), 'guard-writes-' + process.pid + '.toml'), head = 'name = "x"\n', P = '[env.production]\nname = "p"\n[env.production.vars]\n';
+    const writes = text => { fs.writeFileSync(cfg, text); const r = run(['writes', '--root', f.root, '--config', cfg], f.root); return r; };
+    ok(JSON.parse(writes(head + P + 'WRITES_ENABLED = "false"\n').out).writes === 'off' && JSON.parse(writes(head + P + '# WRITES_ENABLED = "true"\nWRITES_ENABLED = "true"   # on\n').out).writes === 'on', 'writes: the plain forms are read');
+    const decoy = '[env.production.define]\nWRITES_ENABLED = "false"\n';
+    for (const [what, text] of [['a quoted key, with a decoy line in another table', head + P + '"WRITES_ENABLED" = "true"\n' + decoy], ['single quotes, with a decoy', head + P + "WRITES_ENABLED = 'true'\n" + decoy],
+      ['a decoy inside a multi line string', head + P + '"WRITES_ENABLED" = "true"\nNOTE = \"\"\"\nWRITES_ENABLED = "false"\n\"\"\"\n'], ['a commented section heading before a decoy table', head + '# [env.production]\n[env.other.vars]\nWRITES_ENABLED = "false"\n' + P + 'WRITES_ENABLED = "true"\n']]){
+      const r = writes(text); ok(!(r.code === 0 && JSON.parse(r.out).writes === 'off'), 'writes: never read as off while wrangler would deploy on: ' + what, r);
+    }
+    for (const [what, text] of [['mistyped', head + P + 'WRITES_ENABLED = "True"\n'], ['a bare boolean', head + P + 'WRITES_ENABLED = true\n'], ['missing', head + P + 'OTHER = "x"\n'], ['twice', head + P + 'WRITES_ENABLED = "false"\nWRITES_ENABLED = "true"\n'], ['no production section', head], ['unreadable', '[env.production\n']])
+      ok(writes(text).code === 1, 'writes: refused when ' + what);
+    fs.rmSync(cfg, { force: true });
+  }
   // Pre-Milestone-06 migration: --env production is now a supported target, built under the exact same
   // checks as staging (verify-deploy.js's own buildArgs, unchanged by this file). Still refuses a genuinely
   // unsupported target (never silently falls back to staging's own args for an unrecognized value).
@@ -118,7 +131,7 @@ try {
   ok(prodPlan.code === 0 && JSON.parse(prodPlan.out).args.includes('production') && !JSON.parse(prodPlan.out).args.includes('staging'), 'a production plan is now accepted, with production (not staging) in its own arguments', prodPlan);
   ok(run(['plan', '--root', f.root, '--build', f.build, '--env', 'preview'], f.root).code === 1, 'an unsupported target (neither staging nor production) is still refused');
   console.log('3. inputs as bytes, integrity, environment, staging (PR 130 review)');
-  fs.writeFileSync(path.join(f.root, 'worker/app/node_modules/wrangler/package.json'), JSON.stringify({ name: 'wrangler', version: '9.9.9', bin: { wrangler: 'bin/wrangler.js' } }));
+  fs.writeFileSync(path.join(f.root, 'worker/app/node_modules/wrangler/package.json'), JSON.stringify({ name: 'wrangler', version: '9.9.9', main: 'index.js', bin: { wrangler: 'bin/wrangler.js' } }));
   const ok0 = () => run(['digest', '--root', f.root], f.root).code === 0;
   ok(ok0(), 'a clean fixture digests');
   const srcFile = path.join(f.root, 'worker/app/src/index.js'), orig = fs.readFileSync(srcFile);

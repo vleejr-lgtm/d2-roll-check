@@ -330,6 +330,23 @@ function productionVersion(text, id, liveText, liveId, accepted, env = 'producti
   return { ok: true, tag: s.tag, accepted: lacks, extra: s.names.filter(n => !l.names.includes(n)), writes: String(s.text('WRITES_ENABLED')).slice(0, 20), liveWrites: String(l.text('WRITES_ENABLED')).slice(0, 20) };
 }
 
+/* What a production deployment of this configuration would set for in-game writes: 'off' or 'on'. Read with the pinned
+   wrangler's own reader, the one the deployment uses, so that nothing in the file (quoted keys, strings, comments, other
+   tables) can read one way here and another way there. The file's own text must say the same, once. Anything else is refused. */
+function configuredWrites(root, config){
+  const app = path.join(root, APP), file = config || path.join(app, 'wrangler.toml');
+  let v;
+  try {
+    const w = require(require.resolve('wrangler', { paths: [app] }));
+    v = (w.unstable_readConfig({ config: file, env: 'production' }, { hideWarnings: true }).vars || {}).WRITES_ENABLED;
+  } catch { return { ok: false, reason: 'wrangler could not read the configuration, so what it would deploy is not known' }; }
+  if (v !== 'false' && v !== 'true') return { ok: false, reason: '[env.production.vars].WRITES_ENABLED is not the literal string "false" or "true"' };
+  const text = fs.readFileSync(file, 'utf8').replace(/\r/g, ''), lines = text.split('\n');
+  const at = lines.indexOf('[env.production.vars]'), rest = at < 0 ? [] : lines.slice(at + 1), end = rest.findIndex(l => /^\s*\[/.test(l));
+  const said = rest.slice(0, end < 0 ? rest.length : end).map(l => /^[ \t]*WRITES_ENABLED[ \t]*=[ \t]*"([^"]*)"[ \t]*(#.*)?$/.exec(l)).filter(Boolean);
+  if (said.length !== 1 || said[0][1] !== v) return { ok: false, reason: 'the [env.production.vars] table of wrangler.toml does not say WRITES_ENABLED = "' + v + '" plainly and once, which is what wrangler would deploy' };
+  return { ok: true, writes: v === 'true' ? 'on' : 'off' };
+}
 function main(){
   const args = process.argv.slice(2), cmd = args[0];
   const val = n => { const i = args.indexOf('--' + n); return i >= 0 ? args[i + 1] : undefined; };
@@ -341,6 +358,7 @@ function main(){
     else if (cmd === 'key'){ if (!val('root')) { console.error('usage: key --root <repo>'); process.exit(2); } say({ key: keyKind(val('root')) }); }
     else if (cmd === 'digest'){ if (!val('root')) { console.error('usage: digest --root <repo>'); process.exit(2); } say(digest(val('root'))); }
     else if (cmd === 'env'){ if (!val('root')) { console.error('usage: env --root <repo>'); process.exit(2); } const r = envCheck(process.env); strayFiles(val('root')); say(r); }
+    else if (cmd === 'writes'){ if (!val('root')) { console.error('usage: writes --root <repo> [--config <wrangler.toml>]'); process.exit(2); } const r = configuredWrites(val('root'), val('config')); if (!r.ok) { console.error(r.reason); process.exit(1); } say(r); }
     else if (cmd === 'main'){ if (!val('root') || !val('commit')) { console.error('usage: main --root <repo> --commit <full commit>'); process.exit(2); } say(onMain(val('root'), val('commit'))); }
     else if (cmd === 'stage'){ if (!val('from') || !val('to')) { console.error('usage: stage --from <outdir> --to <dir>'); process.exit(2); } say(stage(val('from'), val('to'))); }
     else if (cmd === 'artifact'){ if (!val('dir')) { console.error('usage: artifact --dir <dir>'); process.exit(2); } say(artifact(val('dir'))); }
@@ -373,4 +391,4 @@ function main(){
   } catch (e) { console.error(e.message); process.exit(1); }
 }
 if (require.main === module) main();
-module.exports = { plan, pin, envCheck, loginMoved, onMain, history, keyKind, digest, bundle, stage, artifact, installedIntegrity, deploymentRead, versionRead, productionVersion, INTEGRITY };
+module.exports = { plan, pin, envCheck, loginMoved, onMain, history, keyKind, digest, bundle, stage, artifact, installedIntegrity, deploymentRead, versionRead, productionVersion, configuredWrites, INTEGRITY };

@@ -109,6 +109,7 @@ $script:phase = 'pre'
 $script:cleanupFailed = $false
 $script:deployRuns = 0
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$AuthorizedHint = if ($AuthorizeWrites) { ' -AuthorizeWrites ' + $AuthorizeWrites } else { '' }
 $app = Join-Path $root 'worker/app'
 $guard = Join-Path $PSScriptRoot 'deploy-guard.js'
 $verify = Join-Path $PSScriptRoot 'verify-deploy.js'
@@ -214,14 +215,9 @@ function Test-KeyFree {
 # ---- production-only: in-game writes. What wrangler.toml would deploy ('off' or 'on'; anything else is refused), and
 # whether this run may go on with it. Re-checked before the upload. The authorization file has to say the same (deploy-state.js) ----
 function Get-ConfiguredWrites {
-  $toml = Get-Content -Raw -LiteralPath (Join-Path $app 'wrangler.toml')
-  $m = [regex]::Match($toml, '\[env\.production\]([\s\S]*?)(?=\n\[env\.(?!production\.)[a-zA-Z0-9_-]+|\z)')
-  if (-not $m.Success) { return [pscustomobject]@{ Writes = ''; Error = 'no [env.production] section found in wrangler.toml.' } }
-  $all = [regex]::Matches($m.Groups[1].Value, '(?m)^[ \t]*WRITES_ENABLED[ \t]*=[ \t]*"([^"\r\n]*)"')
-  $v = if ($all.Count -eq 1) { $all[0].Groups[1].Value } else { $null }
-  if ($v -ceq 'false') { return [pscustomobject]@{ Writes = 'off'; Error = '' } }
-  if ($v -ceq 'true') { return [pscustomobject]@{ Writes = 'on'; Error = '' } }
-  return [pscustomobject]@{ Writes = ''; Error = '[env.production.vars].WRITES_ENABLED is not the literal string "false" or "true", exactly once.' }
+  $r = Invoke-Guard @('writes', '--root', $root)
+  if (-not $r.Ok) { return [pscustomobject]@{ Writes = ''; Error = [string]$r.Message } }
+  return [pscustomobject]@{ Writes = [string]$r.Json.writes; Error = '' }
 }
 function Test-Writes {
   $c = Get-ConfiguredWrites
@@ -340,7 +336,7 @@ function Confirm-Production([string]$VersionFile, [string]$VersionId, [string]$F
   Say ('the live version itself has in-game writes ' + $Writes + ' (read back from Cloudflare)' + $(if ($Writes -eq 'on') { ': what can be sent is decided by the global write switch (docs/write-control.md)' } else { '' }))
   $ex = Test-Exposure $ForBuild -AdminOnly:$AdminOnly
   foreach ($l in ($ex.Detail -split "`r?`n")) { if ($l.Trim()) { Say ('  | ' + $l.Trim()) } }
-  if (-not $ex.Admin) { Stop-With 22 ("ADMIN PROTECTION NOT CONFIRMED. " + $Happened + "`nACT NOW: check the Cloudflare Access application for /admin and /api/admin, and if it does not stop the request, DISABLE EXPOSURE NOW -- take the Worker's address offline in the Cloudflare dashboard before doing anything else. WRITES_ENABLED being `"false`" does not make an unprotected admin console safe: it stops in-game writes only.") }
+  if (-not $ex.Admin) { Stop-With 22 ("ADMIN PROTECTION NOT CONFIRMED. " + $Happened + "`nACT NOW: check the Cloudflare Access application for /admin and /api/admin, and if it does not stop the request, DISABLE EXPOSURE NOW -- take the Worker's address offline in the Cloudflare dashboard before doing anything else. In-game writes being off does not make an unprotected admin console safe: it stops in-game writes only.") }
   Say 'admin protection confirmed: Cloudflare Access stops signed out requests to /admin and /api/admin'
   Say '  (a second factor cannot be seen from outside: confirm it yourself when you open the admin console)'
   if ($AdminOnly) { return }
@@ -404,6 +400,9 @@ try {
   if ($AcceptMissing -and [string]$AcceptMissing -cnotmatch '^[A-Z][A-Z0-9_]*(,[A-Z][A-Z0-9_]*)*$') { $script:code = 2; Say '-AcceptMissing takes names only, separated by commas. Never a value.'; throw 'D2RC-STOP' }
   if ($ExpectBuild -and $ExpectBuild -notmatch $BuildPattern) { $script:code = 2; Say 'That is not a build id.'; throw 'D2RC-STOP' }
   foreach ($x in @($RollbackVersion, $ExpectVersion)) { if ($x -and $x -notmatch $VersionIdPattern) { $script:code = 2; Say 'That is not a Worker version id (8-4-4-4-12 hexadecimal characters).'; throw 'D2RC-STOP' } }
+
+  # a read only run takes the expectation from the command line; the authorization is checked only when something is deployed
+  if ($AuthorizeWrites -and ($LiveCheck -or $ReadBackOnly)) { Say 'NOTE: in-game writes on are expected because this command says so. This run does not check an authorization.' }
 
   if ($LiveCheck) {
     Import-Module (Join-Path $PSScriptRoot 'secret-store.psm1') -Force
@@ -517,7 +516,7 @@ try {
     Say ''
     if ($rc.Json.state -eq 'nothing open') { Say 'RESULT: NO ATTEMPT IS OPEN.'; throw 'D2RC-STOP' }
     Say ('RESULT: SETTLED. Attempt ' + $rc.Json.attempt + ': ' + $rc.Json.state + $(if ($rc.Json.proof -eq 'build-tag') { ' (recognized by its build tag, version ' + $rc.Json.versionId + '; that this very attempt made it is not proven)' }) + $(if ($rc.Json.because) { ' (' + $rc.Json.because + ')' }))
-    if ($rc.Json.state -eq 'deployed') { Say ('Now finish the checks: .\tools\deploy\deploy-production.ps1 -Build ' + $rc.Json.build + ' -ReadBackOnly -ServedBuild <the value the admin console shows>') }
+    if ($rc.Json.state -eq 'deployed') { Say ('Now finish the checks: .\tools\deploy\deploy-production.ps1 -Build ' + $rc.Json.build + ' -ReadBackOnly -ServedBuild <the value the admin console shows>') ; Say '  (a release with in-game writes on also needs -AuthorizeWrites with its build id)' }
     throw 'D2RC-STOP'
   }
 
@@ -654,7 +653,7 @@ try {
       Show-Output $r
       if ($r.TimedOut -or $r.ExitCode -ne 0) {
         $why = if ($r.TimedOut) { 'it did not finish within ' + $DeployTimeoutSec + ' seconds and was stopped' } else { 'wrangler exited with code ' + $r.ExitCode }
-        Stop-With 30 ("UNKNOWN OUTCOME: " + $why + ". The upload may or may not have happened. It was NOT retried and must not be retried blindly. The attempt stays open and blocks every other deployment to production.`nLook at the real state with: .\tools\deploy\deploy-production.ps1 -Build " + $Build + " -ReadBackOnly`nSettle it, a few minutes later, with: .\tools\deploy\deploy-production.ps1 -Reconcile")
+        Stop-With 30 ("UNKNOWN OUTCOME: " + $why + ". The upload may or may not have happened. It was NOT retried and must not be retried blindly. The attempt stays open and blocks every other deployment to production.`nLook at the real state with: .\tools\deploy\deploy-production.ps1 -Build " + $Build + " -ReadBackOnly" + $AuthorizedHint + "`nSettle it, a few minutes later, with: .\tools\deploy\deploy-production.ps1 -Reconcile")
       }
       $script:phase = 'post'
       Say 'wrangler reports the deployment finished. Verifying what was really uploaded...'
@@ -718,7 +717,7 @@ try {
       Say '(docs/production-setup.md section 9.2), in order. Each `wrangler secret put ... --env production`'
       Say 'redeploys this SAME verified code with the new secret -- it does not rebuild or accept different'
       Say 'code. Do not deploy anything else until all ten secrets are entered. Then run:'
-      Say ('  .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -ReadBackOnly -ServedBuild <the value the admin console now shows>')
+      Say ('  .\tools\deploy\deploy-production.ps1 -Build ' + $Build + ' -ReadBackOnly -ServedBuild <the value the admin console now shows>' + $AuthorizedHint)
       Say 'to complete served-build confirmation -- only now possible, with secrets in place.'
       Say 'If that says the version shows no tag: each secret makes a version without one. The build is live, so it is not deployed again. Confirm it with'
       Say ('  .\tools\deploy\deploy-production.ps1 -LiveCheck -ExpectBuild ' + $Build)
@@ -733,7 +732,7 @@ try {
       $firstAcceptanceHint = if ($onlyDeployment) { "`nThis is still the only production deployment ever made -- there is no other known-good state to fall back to. DISABLE EXPOSURE NOW (remove the Worker's route, or pause it, from the Cloudflare dashboard) rather than leaving unconfirmed code live and reachable." } else { '' }
       if ($served) { Save-Served $versionId $served }
       if ($served -and $served -cne $Build) { Stop-With 20 ("POST-DEPLOYMENT VERIFICATION FAILED: the admin console shows build ""$served"", not ""$Build"". " + $(if ($Deploy) { 'THE DEPLOYMENT HAPPENED.' } else { '' }) + $firstAcceptanceHint) }
-      if (-not $served) { Stop-With 21 ("DEPLOYED AND READ BACK, SERVED BUILD NOT CONFIRMED.`nWrangler shows the right deployment, but nobody confirmed the build id the Worker actually serves. Read it in the production admin console, then run:`n  .\tools\deploy\deploy-production.ps1 -Build $Build -ReadBackOnly -ServedBuild <the value shown>" + $firstAcceptanceHint) }
+      if (-not $served) { Stop-With 21 ("DEPLOYED AND READ BACK, SERVED BUILD NOT CONFIRMED.`nWrangler shows the right deployment, but nobody confirmed the build id the Worker actually serves. Read it in the production admin console, then run:`n  .\tools\deploy\deploy-production.ps1 -Build $Build -ReadBackOnly -ServedBuild <the value shown>" + $AuthorizedHint + $firstAcceptanceHint) }
       Say 'served build id confirmed by you'
       $script:code = 0
       Say ''
