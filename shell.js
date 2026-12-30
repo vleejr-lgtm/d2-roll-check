@@ -159,15 +159,17 @@
     }
     // the switch for in-game changes: in the account menu on every page, and as one line on top of the pages with gear
     const gm = document.createElement('button'); gm.type = 'button'; gm.id = 'gcMenu'; gm.className = 'ghost gc-menu hidden'; gm.setAttribute('role', 'menuitemcheckbox');
-    gm.innerHTML = '<span>In-game changes</span><b></b>'; gm.onclick = () => { document.getElementById('acctBtn').focus(); window.askChanges(gm.getAttribute('aria-checked') !== 'true'); };   // the focus comes back to the menu's button
+    gm.innerHTML = '<span>In-game changes</span><b></b>'; gm.onclick = () => { document.getElementById('acctBtn').focus(); pressChanges(); };   // the focus comes back to the menu's button
     menu.insertBefore(gm, menu.querySelector('.acct-who').nextSibling);
     const page = typeof PAGE === 'string' ? PAGE : '', place = page === 'weapons' ? document.getElementById('view-scan') : ['vault', 'armor', 'character', 'loadouts'].includes(page) ? document.querySelector('main') : null;
     if (place){
       const bar = document.createElement('div'); bar.id = 'gcBar'; bar.className = 'gcbar hidden'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'In-game changes');
       bar.innerHTML = '<button type="button" id="gcSwitch" class="gcswitch" role="switch" aria-checked="false" aria-label="In-game changes" aria-describedby="gcText"><i aria-hidden="true"></i></button><span class="gc-t"><b id="gcState"></b> <span id="gcText"></span></span>';
-      bar.querySelector('#gcSwitch').onclick = e => window.askChanges(e.currentTarget.getAttribute('aria-checked') !== 'true');
+      bar.querySelector('#gcSwitch').onclick = pressChanges;
       place.insertBefore(bar, place.firstChild);
     }
+    // said when the state changes, wherever the change came from (the menu, another tab), not when the page opens
+    const live = document.createElement('div'); live.id = 'gcLive'; live.className = 'gc-live'; live.setAttribute('role', 'status'); document.body.appendChild(live);
     if (window.D2RC_CLOUD && D2RC_CLOUD.onChange) D2RC_CLOUD.onChange(drawChanges);
     for (const n of ['d2rc:gcstate', 'd2rc:gamechanges', 'd2rc:account']) addEventListener(n, () => setTimeout(drawChanges, 0));
     addEventListener('storage', e => { if (!e.key || ['gameChanges', 'auth', 'acctOwner'].includes(e.key)) setTimeout(drawChanges, 0); });
@@ -252,7 +254,7 @@
     });
     // keyboard: Esc closes drawer and menu; arrow keys move through the sidebar
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape'){ if (root.classList.contains('sn-open')) openDrawer(false); closeMenu(); }
+      if (e.key === 'Escape'){ if (root.classList.contains('sn-open')) openDrawer(false); const inMenu = menu.contains(document.activeElement); closeMenu(); if (inMenu) btn.focus(); }
       if (e.key === 'Tab' && root.classList.contains('sn-open')){   // focus stays in the drawer and its burger
         const f = [burger, ...aside.querySelectorAll('.sn-a:not(.hidden)')], i = f.indexOf(document.activeElement);
         e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1) + (i < 0 ? 1 : 0)) % f.length].focus();
@@ -278,18 +280,26 @@
 
 
   // What the switch says (core.js changesState). The words carry the state, not the colour alone.
-  const GC_SAYS = { on: ['On', 'This app can move, equip and lock your gear in Destiny when you ask it to.'], off: ['Off', 'Read only: nothing here changes your gear in Destiny.'],
-    untold: ['Off in this browser', 'Nothing is sent from here. The server could not be told yet, so another device can still be on. The app keeps trying.'],
-    checking: ['Checking', 'Until your setting is known, nothing is sent.'], unavailable: ['Not available', 'This version of the app cannot change your gear in Destiny. Planning, tags and builds work as usual.'] };
+  const GC_SAYS = { on: ['On', 'This app can move, equip, lock and pull your gear when you ask it to.'], off: ['Off', 'Read only: nothing here changes your gear.'],
+    untold: ['Off in this browser', 'The server could not be told yet, so another device can still be on. The app keeps trying while it is open.'],
+    turning: ['Turning on', 'Waiting for the server. Until then nothing is sent.'],
+    checking: ['Checking', 'Until your setting is known, nothing is sent.'], unavailable: ['Not available', 'This app can show your gear but not change it.'] };
+  let gcShown = '', gcSaid = '';
   function drawChanges(){
-    let st = typeof window.changesState === 'function' ? changesState() : ''; if (st === 'off' && gcUntold(acctOwnerNow()) === 2) st = 'untold';
-    const say = GC_SAYS[st], m = document.getElementById('gcMenu'), bar = document.getElementById('gcBar'), sw = document.getElementById('gcSwitch');
-    if (m){ m.classList.toggle('hidden', !say); if (say){ m.lastChild.textContent = say[0]; m.setAttribute('aria-checked', String(st === 'on')); m.disabled = st === 'unavailable'; m.dataset.gc = st; } }
+    let st = typeof window.changesState === 'function' ? changesState() : ''; if (st === 'off' && turningOn()) st = 'turning'; else if (st === 'off' && gcUntold(acctOwnerNow()) === 2) st = 'untold';
+    gcShown = st;
+    const say = GC_SAYS[st], m = document.getElementById('gcMenu'), bar = document.getElementById('gcBar'), sw = document.getElementById('gcSwitch'), live = document.getElementById('gcLive');
+    if (live && say && st !== 'checking' && st !== 'turning'){ if (gcSaid && gcSaid !== st) live.textContent = 'In-game changes: ' + say[0] + '.'; gcSaid = st; }
+    if (m){ m.classList.toggle('hidden', !say); if (say){ m.lastChild.textContent = say[0]; m.setAttribute('aria-checked', String(st === 'on')); m.setAttribute('aria-disabled', String(st === 'unavailable')); m.dataset.gc = st; } }
     if (!bar) return; bar.classList.toggle('hidden', !say); if (!say) return;
     if (bar.dataset.gc === st) return; bar.dataset.gc = st;
-    sw.classList.toggle('hidden', st === 'unavailable'); sw.setAttribute('aria-checked', String(st === 'on'));
-    document.getElementById('gcState').textContent = 'In-game changes: ' + say[0] + '.'; document.getElementById('gcText').textContent = say[1];
+    sw.classList.toggle('hidden', st === 'unavailable'); sw.setAttribute('aria-checked', String(st === 'on')); sw.setAttribute('aria-busy', String(st === 'turning'));
+    sw.setAttribute('aria-label', st === 'checking' ? 'In-game changes: checking. Press to keep them off' : 'In-game changes');
+    document.getElementById('gcState').textContent = 'In-game changes: ' + say[0] + '.';
+    document.getElementById('gcText').textContent = say[1] + (st === 'on' && window.D2RC_CLOUD && typeof PAGE === 'string' && PAGE === 'loadouts' ? ' Applying a build is not available yet.' : '');
   }
+  // On turns off, off asks to turn on. While the setting is being checked a press means: keep it off
+  function pressChanges(){ if (gcShown === 'on' || gcShown === 'checking') askChanges(false); else if (gcShown === 'off' || gcShown === 'untold') askChanges(true); }
   window.drawChanges = drawChanges;
 
   // loading flag for skeletons: pages set state.scanning while they read from Bungie

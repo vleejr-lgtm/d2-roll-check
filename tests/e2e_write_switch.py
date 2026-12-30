@@ -51,12 +51,18 @@ async def work(pw, engine, app, ask, writes, width):
         await rt.fulfill(status=404, body='', headers=hdr)
     await ctx.route('**/*', outside)
     # the player's choice on its way to the server: as it is, held until let go, or lost
-    P = {'how': 'ok', 'sent': [], 'gate': None}; G = {'how': 'ok', 'gate': None}
+    P = {'how': 'ok', 'sent': [], 'gate': None, 'stored': 0}; G = {'how': 'ok', 'gate': None}
     async def setting(rt):
         if rt.request.method == 'POST':
             P['sent'].append(json.loads(rt.request.post_data)['on'])
             if P['how'] == 'lost': return await rt.abort()
             if P['how'] == 'held': await P['gate'].wait()
+            if P['how'] in ('late', 'swallowed'):   # the server has it; its answer comes later, or never
+                how = P['how']; got = await rt.fetch(); P['stored'] += 1
+                if how == 'swallowed': return await rt.abort()
+                await P['gate'].wait()
+                try: return await rt.fulfill(response=got)
+                except Exception: return
         elif G['how'] == 'held': await G['gate'].wait()
         try: await rt.continue_()
         except Exception: pass
@@ -72,7 +78,7 @@ async def work(pw, engine, app, ask, writes, width):
         return p
     bar = lambda p: p.evaluate("(() => { const b = document.getElementById('gcBar'), s = document.getElementById('gcSwitch'); return { shown: !!b && b.checkVisibility(), text: b ? b.innerText.replace(/\\s+/g, ' ').trim() : '', sw: !!s && s.checkVisibility(), on: s && s.getAttribute('aria-checked'), role: s && s.getAttribute('role'), name: s && s.getAttribute('aria-label') }; })()")
     async def menu(p):
-        await p.click('#acctBtn'); m = await p.evaluate("(() => { const m = document.getElementById('gcMenu'); return [m.checkVisibility(), m.innerText.replace(/\\s+/g, ' ').trim(), m.getAttribute('aria-checked'), m.disabled, m.getAttribute('role')]; })()"); await p.keyboard.press('Escape'); await p.mouse.click(5, 300); return m
+        await p.click('#acctBtn'); m = await p.evaluate("(() => { const m = document.getElementById('gcMenu'); return [m.checkVisibility(), m.innerText.replace(/\\s+/g, ' ').trim(), m.getAttribute('aria-checked'), m.getAttribute('aria-disabled') === 'true' && !m.disabled, m.getAttribute('role'), document.activeElement.id]; })()"); await p.keyboard.press('Escape'); m.append(await p.evaluate('document.activeElement.id')); return m
     server = lambda who='100:100001': (ask("sql SELECT allow FROM game_changes WHERE owner = '%s'" % who) or [{'allow': None}])[0]['allow']
     n = lambda: len(ask('writes'))
     item = lambda i, at: "{ id: '%s', hash: %d, name: 'W', charId: %s, loc: '%s' }" % (i, ID[i], json.dumps(at), 'Hunter' if at else 'Vault')
@@ -84,15 +90,15 @@ async def work(pw, engine, app, ask, writes, width):
     if not writes:
         for page, ready in PAGES:
             p = await tab(page, ready); b = await bar(p); m = await menu(p)
-            check(b['shown'] and not b['sw'] and 'Not available' in b['text'] and m[0] and 'Not available' in m[1] and m[3], E + page + ': says that this version cannot change gear, and offers no switch', (b, m))
-            r = await p.evaluate(out('1009010')); check('sent' != r and n() == 0, E + page + ': nothing is sent', r); await p.close()
+            check(b['shown'] and not b['sw'] and 'Not available' in b['text'] and m[0] and 'Not available' in m[1] and m[3] and m[5] == 'gcMenu' and m[6] == 'acctBtn', E + page + ': says that this version cannot change gear, and offers no switch', (b, m))
+            r = await p.evaluate(out('1009010')); why = await p.evaluate('writeWhy()'); check('sent' != r and n() == 0 and 'turn them on' not in r + why and 'cannot change your gear' in why, E + page + ': nothing is sent, and nobody is told to turn it on', (r, why)); await p.close()
         await br.close(); return
 
     print('1. a new account', flush=True)
     for page, ready in PAGES:
         p = await tab(page, ready); b = await bar(p); m = await menu(p); w = n()
         check(b['shown'] and b['sw'] and b['on'] == 'false' and b['role'] == 'switch' and b['name'] == 'In-game changes' and 'In-game changes: Off.' in b['text'], E + page + ': off, with the switch', b)
-        check(m[0] and m[1] == 'In-game changes Off' and m[2] == 'false' and m[4] == 'menuitemcheckbox', E + page + ': and in the account menu', m)
+        check(m[0] and m[1] == 'In-game changes Off' and m[2] == 'false' and m[4] == 'menuitemcheckbox' and m[5] == 'gcMenu' and m[6] == 'acctBtn', E + page + ': and first in the account menu; Escape gives the focus back to its button', m)
         r = await p.evaluate(out('1009010')); check('are off for this account' in r and n() == w, E + page + ': a move is refused, nothing sent', r)
         wide = await p.evaluate("[document.documentElement.scrollWidth <= innerWidth, document.getElementById('gcBar').getBoundingClientRect().right <= innerWidth]"); check(wide == [True, True], E + page + ': fits the window', wide)
         if SHOTS: await p.screenshot(path=os.path.join(SHOTS, 'off_%s_%s_%d.png' % (engine, page.split('.')[0], width)))
@@ -109,7 +115,9 @@ async def work(pw, engine, app, ask, writes, width):
     await a.keyboard.press('Escape'); await asyncio.sleep(0.2); check(not P['sent'] and (await bar(a))['on'] == 'false' and await a.evaluate("document.activeElement.id") == 'gcSwitch', E + 'Escape: still off, nothing told, the focus is back on the switch')
     P['how'] = 'lost'; await a.keyboard.press('Space'); await a.click('#uicOk'); await until(a, "document.getElementById('status').textContent.includes('Not turned on')")
     check((await bar(a))['on'] == 'false' and not await a.evaluate('gameChangesOn()') and server() is None, E + 'the server does not hear it: it stays off and says so', await status(a))
-    P['how'] = 'ok'; await until(a, "changesState() === 'off'"); await a.click('#gcSwitch'); await a.click('#uicOk'); await until(a, "changesState() === 'on'")
+    P['how'], P['gate'] = 'held', asyncio.Event(); await until(a, "changesState() === 'off'"); await a.click('#gcSwitch'); await a.click('#uicOk'); await until(a, "document.getElementById('gcBar').dataset.gc === 'turning'"); s = await bar(a); await a.click('#gcSwitch'); await asyncio.sleep(0.2)
+    check('Turning on.' in s['text'] and s['on'] == 'false' and not await a.evaluate("gameChangesOn() || !!document.querySelector('.uic')") and await a.get_attribute('#gcSwitch', 'aria-busy') == 'true', E + 'while the server is asked: Turning on, still off, and another press asks nothing', s)
+    P['gate'].set(); P['how'] = 'ok'; await until(a, "changesState() === 'on'"); check(not (await status(a)).startswith('Not turned on') and await a.text_content('#gcLive') == 'In-game changes: On.', E + 'the message of the failed try is gone, and the change is announced', (await status(a), await a.text_content('#gcLive')))
     check(server() == 1 and (await bar(a))['on'] == 'true' and 'In-game changes: On.' in (await bar(a))['text'] and (await menu(a))[2] == 'true', E + 'confirmed by the server: on, here and in the menu', await bar(a))
     if SHOTS: await a.screenshot(path=os.path.join(SHOTS, 'on_%s_%d.png' % (engine, width)))
     await until(b, "changesState() === 'on'"); check((await bar(b))['on'] == 'true', E + 'the other tab knows it')
@@ -118,7 +126,7 @@ async def work(pw, engine, app, ask, writes, width):
     print('3. turning it off', flush=True)
     P['how'], P['gate'] = 'held', asyncio.Event(); await a.click('#acctBtn'); await a.click('#gcMenu')
     now = await a.evaluate("[changesState(), gameChangesOn(), !!document.querySelector('.uic')]"); check(now == ['off', False, False] and server() == 1, E + 'off at once and without a question, before the server has answered', now)
-    await until(b, "changesState() === 'off'", 3); w = n(); r = [await a.evaluate(out('1009012')), await b.evaluate(out('1009013'))]
+    await until(b, "changesState() === 'off'", 3); check(await b.text_content('#gcLive') == 'In-game changes: Off.', E + 'the other tab announces it'); w = n(); r = [await a.evaluate(out('1009012')), await b.evaluate(out('1009013'))]
     check(n() == w and all('are off' in x for x in r) and server() == 1, E + 'also in the other tab: nothing is sent from either while the server still says on', r)
     P['gate'].set(); P['how'] = 'ok'; await asyncio.sleep(0.5); check(server() == 0 and not await a.evaluate("gcUntold('%s')" % ME), E + 'then the server knows it too', server())
     # a change that waits for Bungie, switched off in the other tab with the server not reachable
@@ -141,8 +149,45 @@ async def work(pw, engine, app, ask, writes, width):
     check(server() == 0 and await a.evaluate('changesState()') == 'off', E + 'on, then off before the answer: off here and at the server', (P['sent'], server()))
     G['how'], G['gate'] = 'held', asyncio.Event(); await on(b); await until(b, "changesState() === 'on'"); c = await tab(known=False); s = await bar(c)
     check('Checking' in s['text'] and s['on'] == 'false' and not await c.evaluate('gameChangesOn()'), E + 'not known yet: neither on nor off, nothing is sent', s)
-    await c.evaluate("askChanges(false).then(() => 0)"); check(await c.evaluate('changesState()') == 'off' and server() == 0, E + 'it can be turned off even then', (await c.evaluate('changesState()'), server())); G['gate'].set(); G['how'] = 'ok'; await asyncio.sleep(0.5)
+    await c.click('#gcSwitch'); await asyncio.sleep(0.6); check(await c.evaluate('changesState()') == 'off' and server() == 0, E + 'a press keeps them off even then', (await c.evaluate('changesState()'), server())); G['gate'].set(); G['how'] = 'ok'; await asyncio.sleep(0.5)
     check(await c.evaluate('changesState()') == 'off', E + 'and a late answer does not turn it on again'); await c.close()
+
+    print('5b. answers that come late, are lost or never come', flush=True)
+    ON, SAMPLE = "changesState() === 'on'", "window.__saw = []; clearInterval(window.__sw); window.__sw = setInterval(() => { if (gameChangesOn()) window.__saw.push(Date.now()); }, 5); 0"
+    saw = lambda p: p.evaluate("(clearInterval(window.__sw), window.__saw.length)")
+    async def settle(on):   # both tabs and the server agree
+        P['how'] = 'ok'; await a.evaluate("setGameChanges('%s', %s, 'user')" % (ME, 'true' if on else 'false'))
+        for p in (a, b): await until(p, "changesState() === '%s'" % ('on' if on else 'off'))
+        await asyncio.sleep(0.3)
+    await settle(False)
+    # tab one turns on, the server has it, the answer is slow. Tab two sees "on" and turns off, which the server never hears
+    P['how'], P['gate'], P['stored'] = 'late', asyncio.Event(), 0; await a.evaluate("window.__on = setGameChanges('%s', true, 'user'); 0" % ME)
+    while not P['stored']: await asyncio.sleep(0.02)
+    gate = P['gate']; await b.evaluate('D2RC_CLOUD.refreshChangesOn().then(() => 0)'); await until(b, ON); P['how'] = 'lost'; await b.evaluate("setGameChanges('%s', false, 'user'); 0" % ME); await a.evaluate(SAMPLE); await b.evaluate(SAMPLE)
+    gate.set(); told = await a.evaluate('window.__on'); await asyncio.sleep(0.6); w = n(); r = [await a.evaluate(out('1009016')), await b.evaluate(out('1009017'))]
+    check(told is False and [await saw(a), await saw(b)] == [0, 0] and n() == w and all('off' in x for x in r) and server() == 1, E + 'a late answer to an older "on" never undoes an "off" made in the other tab: nothing is sent', (told, r, server()))
+    P['how'] = 'ok'; await until(a, "!gcUntold('%s')" % ME, 40); check(server() == 0 and await a.evaluate('changesState()') == 'off', E + 'and the server is told by itself, without a reload', server())
+    # the server has the "on", its answer is lost: what is said and what is true are the same
+    await settle(False); P['how'] = 'swallowed'; await a.bring_to_front(); await a.click('#gcSwitch'); await a.click('#uicOk'); await until(a, "document.getElementById('gcBar').dataset.gc !== 'turning' && !['off', 'checking'].includes(changesState())"); await asyncio.sleep(0.3)
+    check(server() == 1 and await a.evaluate('changesState()') == 'on' and 'stay off' not in await status(a), E + '"on" stored but its answer lost: read again, and it says on because it is on', await status(a))
+    # the record cannot be saved: this tab is off all the same, and the server is told
+    P['how'] = 'ok'; await a.evaluate("window.__set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v){ if (k === 'gameChanges') throw new Error('full'); return window.__set.call(this, k, v); }; 0")
+    await a.click('#gcSwitch'); now = await a.evaluate('gameChangesOn()'); await asyncio.sleep(0.6); w = n(); r = await a.evaluate(out('1009018')); check(now is False and server() == 0 and n() == w and 'off' in r, E + 'the choice cannot be saved: off at once all the same, and at the server', (now, server(), r))
+    await a.evaluate("Storage.prototype.setItem = window.__set; 0"); await settle(True)
+    # the server never answers: it is said after a while, and a later "on" does not wait behind it for ever
+    P['how'], P['gate'] = 'held', asyncio.Event(); await a.evaluate('window.D2RC_TIMEOUT_SCALE = .1; 0'); await a.click('#gcSwitch'); await until(a, "document.getElementById('gcBar').dataset.gc === 'untold'", 10); check(not await a.evaluate('gameChangesOn()'), E + 'no answer at all to "off": off, and the line says that the server could not be told'); gate = P['gate']
+    P['how'] = 'ok'; await a.click('#gcSwitch'); await a.click('#uicOk'); await until(a, ON, 10); check(server() == 1, E + '"on" afterwards works'); gate.set(); await asyncio.sleep(0.5)
+    # an "on" that hangs and arrives after the "off": the last choice wins in the end
+    await settle(False); P['how'], P['gate'] = 'held', asyncio.Event(); gate = P['gate']; await a.evaluate("window.D2RC_TIMEOUT_SCALE = .1; setGameChanges('%s', true, 'user'); 0" % ME); await asyncio.sleep(2); P['how'] = 'ok'; await a.evaluate(SAMPLE); await a.evaluate("setGameChanges('%s', false, 'user').then(() => 0)" % ME); gate.set(); await asyncio.sleep(0.4); mid = server()
+    await until(a, "!gcUntold('%s')" % ME, 40); check(server() == 0 and await saw(a) == 0, E + 'an "on" that reaches the server after the "off" is taken back', (mid, server())); await a.evaluate('window.D2RC_TIMEOUT_SCALE = 0; 0')
+
+    # five change cards at once: the switch, the account button and the question stay in reach
+    await a.bring_to_front(); await asyncio.sleep(0.5); await until(a, "changesState() === 'off'")
+    await a.evaluate("window.scrollTo(0, 0); for (let k = 0; k < 6; k++) txnCard(null, { status: 'accepted', op: 'transfer', itemId: '100901' + k, hash: 700 + k, name: 'Weapon ' + k, from: 'Vault', to: 'Hunter', body: {} })"); await until(a, "document.querySelectorAll('#txnFloat .sev').length >= 3")
+    free = "q => { const e = document.querySelector(q), r = e.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!at && (e === at || e.contains(at)); }"
+    r = [await a.evaluate(free, q) for q in ('#gcSwitch', '#acctBtn')]; await a.click('#acctBtn'); r.append(await a.evaluate(free, '#gcMenu')); await a.keyboard.press('Escape'); await a.click('#gcSwitch'); await a.wait_for_selector('.uic'); r += [await a.evaluate(free, q) for q in ('#uicNo', '#uicOk', '#uicTitle')]
+    if SHOTS: await a.screenshot(path=os.path.join(SHOTS, 'cards_%s_%d.png' % (engine, width)))
+    await a.click('#uicNo'); check(all(r), E + 'with many change cards the switch, the menu and the question are not covered', r)
 
     print('6. accounts and signing out', flush=True)
     await on(a); await until(a, "changesState() === 'on'"); await b.close(); await a.close(); ask('user 200 ' + json.dumps({'characters': {C1: {}}})); await sign_in('200'); ask("sql DELETE FROM game_changes WHERE owner = '200:200001'")

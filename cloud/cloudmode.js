@@ -319,7 +319,7 @@
     const cur = M.session && M.session.signedIn ? M.session.owner : '';
     if (!cur) return false;
     if (owner && owner !== cur) return false;
-    if (choosing || root.gcUntold(cur)) return false;   // turned off here: that counts before the server knows it
+    if (choosing || root.gcUntold(cur) || root.gcHalt(cur)) return false;   // turned off here: that counts before the server knows it
     return M.session.consentOn === true && M.session.writesEnabled === true;
   };
   root.gameWritesEnabled = () => M.session && M.session.signedIn ? M.session.writesEnabled === true : false;
@@ -335,7 +335,7 @@
   };
   // One read, and up to three more when it fails. Only the newest question counts (checkGen), and only for the session it was
   // asked for: an older answer never puts back what a newer one, the player's own switch or an account change has decided.
-  const CHECK_AGAIN = [1000, 3000, 8000]; let checkGen = 0, checking = false, checkT = 0, checkEnd = 0;
+  const CHECK_AGAIN = [1000, 3000, 8000]; let enabled, checkGen = 0, checking = false, checkT = 0, checkEnd = 0;
   async function refreshChangesOn(again){
     const s = M.session, gen = ++checkGen, n = again === undefined ? 0 : again;
     clearTimeout(checkT);
@@ -351,7 +351,7 @@
       // reverse -- either real fact missing means neither is reported as on.
       status = r.status; ok = r.status === 200 && r.data && typeof r.data.on === 'boolean' && typeof r.data.writesEnabled === 'boolean' && (!r.data.owner || r.data.owner === s.owner);   // and it is this account's answer
       if (ok){
-        s.consentOn = r.data.on; s.writesEnabled = r.data.writesEnabled;
+        s.consentOn = r.data.on; s.writesEnabled = enabled = r.data.writesEnabled;
         if (root.gcUntold(s.owner)){ if (r.data.on) tell(s.owner, false).catch(() => {}); else root.gcUntold(s.owner, false); }   // it still says on: told again, once per answer
       }
     }
@@ -371,23 +371,42 @@
   // failure says nothing about) is never invented from it -- refreshChangesOn() re-reads the real, current
   // truth instead, so a transient write failure cannot make an otherwise-enabled deployment look disabled.
   // Off counts at once, here and in every other tab of this browser (the local record is what they see), before and even without
-  // the server's answer; on counts only when the server has confirmed it. Requests go one after the other, so the server ends
-  // with the player's last choice, and only the answer to the last one is believed.
-  let telling = Promise.resolve(), choice = 0;
+  // the server's answer; on counts only when the server has confirmed it. Requests go one after the other, and only the answer to
+  // the last choice counts, whichever tab it was made in.
+  const TELL_MS = 15000, TELL_AGAIN = [5000, 15000, 60000, 300000]; let telling = Promise.resolve(), choice = 0, open = 0, tellT = 0;
   const shown = () => { if (typeof root.syncGcClass === 'function') try { root.syncGcClass(); } catch {} emit(); };
-  function tell(owner, on){
-    const mine = ++choice, here = () => M.session && M.session.signedIn && M.session.owner === owner;
+  const record = owner => { try { const r = JSON.parse(root.localStorage.getItem('gameChanges') || 'null').owners[owner]; return r ? r.on + '|' + r.at : ''; } catch { return ''; } };
+  // Off now, and nothing still under way may change that. A read under way has cleared what is known about the deployment: the last
+  // answer counts again (it is the same for everybody); without one it is asked for, or this page would say Checking for good.
+  function offHere(){
+    choice++; checkGen++; clearTimeout(checkT); checking = false; M.session.consentOn = false;
+    if (typeof M.session.writesEnabled !== 'boolean') M.session.writesEnabled = enabled;
+    shown();
+  }
+  const reread = () => refreshChangesOn().then(emit).catch(() => emit());
+  // The server does not know of an off yet: told again after 5, 15 and 60 seconds, then every 5 minutes, and when the connection is back
+  function tellLater(owner, n){ clearTimeout(tellT); tellT = setTimeout(() => { if (M.session && M.session.owner === owner && root.gcUntold(owner)) tell(owner, false, n + 1).catch(() => {}); }, tms(TELL_AGAIN[Math.min(n, TELL_AGAIN.length - 1)])); }
+  root.addEventListener('online', () => { const o = M.session && M.session.signedIn && M.session.owner; if (o && root.gcUntold(o) === 2) tell(o, false).catch(() => {}); });
+  function tell(owner, on, n = 0){
+    const mine = ++choice, was = record(owner), here = () => M.session && M.session.signedIn && M.session.owner === owner;
+    // still the last choice: none was made here since, and none in another tab (its record; the event for it can come later)
+    const last = () => here() && mine === choice && (!on || record(owner) === was);
     const run = async () => {
-      if (!here() || mine !== choice) return false;   // another account by now, or a newer choice
-      let r = null; try { r = await api.post('/api/settings/game-changes', { owner, on }); } catch { /* not told */ }
-      if (!here() || mine !== choice) return false;   // this answer is not about what counts now
+      if (!last()) return false;
+      let r = null; open++;
+      const sent = api.post('/api/settings/game-changes', { owner, on }).then(x => { r = x; }, () => {}).finally(() => { open--; });
+      await Promise.race([sent, new Promise(z => setTimeout(z, tms(TELL_MS)))]);
+      if (!last()){ if (on && here() && root.gcUntold(owner)) tellLater(owner, 0); return false; }   // an off came meanwhile: it has to reach the server after this
       if (!(r && r.status === 200 && r.data && typeof r.data.on === 'boolean' && typeof r.data.writesEnabled === 'boolean')){
-        if (on) await refreshChangesOn(); else root.gcUntold(owner, 2);
-        shown(); return false;
+        if (!on){ root.gcUntold(owner, 2); tellLater(owner, n); }
+        // on without an answer: what the server says now is what counts, and what the player is told
+        if (on || typeof M.session.writesEnabled !== 'boolean') await refreshChangesOn();
+        shown(); return on && last() ? M.session.consentOn === true : false;
       }
       checkGen++; clearTimeout(checkT); checking = false;   // newer than any read still on its way
-      M.session.consentOn = r.data.on; M.session.writesEnabled = r.data.writesEnabled;
-      if (!r.data.on) root.gcUntold(owner, false);
+      M.session.consentOn = r.data.on; M.session.writesEnabled = enabled = r.data.writesEnabled;
+      // off is known now, unless an earlier request to turn it on is still out: it could arrive after this one, so it is told once more
+      if (!r.data.on && !on){ if (open) tellLater(owner, 1); else { clearTimeout(tellT); root.gcUntold(owner, 0); root.gcHalt(owner, false); } }
       shown(); return r.data.on === on;
     };
     return telling = telling.then(run, run);
@@ -395,9 +414,9 @@
   root.setGameChanges = function(owner, on, src){
     on = !!on;
     if (!M.session || !M.session.signedIn || M.session.owner !== owner){ if (!on && orig.setGameChanges) orig.setGameChanges(owner, false, src); return Promise.resolve(false); }
-    if (on) return tell(owner, true).then(ok => { if (ok && orig.setGameChanges){ orig.setGameChanges(owner, true, src); shown(); } return ok; });
-    if (orig.setGameChanges) orig.setGameChanges(owner, false, src);
-    root.gcUntold(owner, true); M.session.consentOn = false; checkGen++; clearTimeout(checkT); checking = false; shown();
+    if (on) return tell(owner, true).then(ok => { if (ok && orig.setGameChanges){ clearTimeout(tellT); orig.setGameChanges(owner, true, src); shown(); } return ok; });
+    root.gcHalt(owner, true); offHere();   // first in this page's own memory: that cannot fail
+    try { if (orig.setGameChanges) orig.setGameChanges(owner, false, src); root.gcUntold(owner, 1); } catch { /* not saved: this page stays off, and the server is told */ }
     return tell(owner, false);
   };
   // the player's choice in another tab of this browser: off counts here at once, on is asked for at the server
@@ -405,8 +424,8 @@
     if (e.key !== 'gameChanges' || !M.session || !M.session.signedIn) return;
     let r = null; try { r = JSON.parse(e.newValue || 'null').owners[M.session.owner]; } catch { r = null; }
     if (!r || r.src !== 'user') return;
-    if (r.on === false){ if (M.session.consentOn !== false){ choice++; checkGen++; clearTimeout(checkT); checking = false; M.session.consentOn = false; shown(); } }
-    else if (M.session.consentOn === false) refreshChangesOn().then(emit).catch(() => emit());
+    if (r.on === false){ offHere(); if (typeof M.session.writesEnabled !== 'boolean') reread(); }
+    else if (M.session.consentOn === false) reread();
   });
   // the one sign-in button on every page (other sign-in buttons click it)
   root.addEventListener('click', e => {

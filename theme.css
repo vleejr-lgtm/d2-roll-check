@@ -383,7 +383,7 @@ body.streampinned #txnFloat{right:calc(var(--pinw, 390px) + 20px)}
    is the same choice #noticeStack already made, not a new one (05M Phase 1, P1 correction, Dec 21 2026).
    140px of bottom clearance leaves room for #noticeStack's own toasts below it; its own list still scrolls
    to make room for everything shown at once, so nothing is ever truly unreachable. */
-@media (max-width:640px){ #txnFloat{left:8px; right:8px; top:auto; bottom:140px; max-width:none; max-height:calc(100vh - 160px); overflow-y:auto} body.streampinned #txnFloat{right:8px} }
+@media (max-width:640px){ #txnFloat{left:8px; right:8px; top:auto; bottom:140px; max-width:none; max-height:calc(100vh - 324px); overflow-y:auto} body.streampinned #txnFloat{right:8px} }
 #noticeStack .toast{
   position:static; transform:translateY(8px); left:auto; top:auto;
   background:var(--panel3); color:var(--text); border:1px solid var(--line2); border-left:3px solid var(--keep);
@@ -1139,7 +1139,7 @@ img.imgfail{background:var(--panel3); object-fit:contain}
    under 640px. Sits above the header (z 70) and below notices (1000) and the account picker (1200). */
 .pk-root{position:fixed; inset:0; z-index:70; display:flex; justify-content:flex-end}
 /* app styled confirmation (core.js uiConfirm, Task 05H hotfix): above the sheet and dialogs, below notices */
-.uic{position:fixed; inset:0; z-index:90; background:rgba(5,7,10,.7); display:flex; align-items:center; justify-content:center; padding:16px}
+.uic{position:fixed; inset:0; z-index:1100; background:rgba(5,7,10,.7); display:flex; align-items:center; justify-content:center; padding:16px}
 .uic-box{background:var(--panel); border:1px solid var(--line2); border-radius:var(--radius); width:min(620px, 100%); max-height:calc(100vh - 32px); display:flex; flex-direction:column; box-shadow:0 12px 32px rgba(0,0,0,.45)}
 .uic-box h3{margin:0; padding:16px 18px 8px; font-size:var(--fs-lg)}
 .uic-body{padding:0 18px 12px; overflow:auto; overscroll-behavior:contain; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--dim); font-size:var(--fs-md); line-height:1.5}
@@ -2002,3 +2002,7 @@ body>#holdNotice{position:fixed; right:20px; bottom:20px; z-index:1000}
 @media (forced-colors:active){.gcswitch i{background:ButtonText}.gcswitch[aria-checked=true] i{background:Highlight}}
 /* the open account menu lies above the change cards: the switch in it must be reachable while changes run */
 html.acct-open body > header{z-index:1001}
+.gc-live{position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.gcbar[data-gc=checking] .gcswitch i,.gcbar[data-gc=turning] .gcswitch i{transform:translateX(10px); background:var(--faint)}
+.gcbar[data-gc=checking] .gcswitch,.gcbar[data-gc=turning] .gcswitch{border-style:dashed}
+.has-shell header .acct-menu .gc-menu[aria-disabled=true]{cursor:default}
