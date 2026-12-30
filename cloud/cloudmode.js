@@ -343,6 +343,8 @@
     if (!s || !s.signedIn){ checking = false; return; }
     checking = true; s.consentOn = s.writesEnabled = undefined;
     let ok = false, status = 0;
+    // the same for a read: what it says may be from before an "on" that is answered while it is on its way
+    const before = !!(s.owner && onOut(s.owner));
     try {
       const r = await api.get('/api/settings/game-changes', 8000);
       if (gen !== checkGen || M.session !== s) return;
@@ -354,7 +356,7 @@
       if (ok){
         s.consentOn = r.data.on; s.writesEnabled = enabled = r.data.writesEnabled;
         if (offWaits(s.owner)){   // turned off here, not settled at the server: it still says on = told again, once per answer; an on still out = told again later
-          if (onOut(s.owner)){ if (!turning) tellLater(s.owner, 0); } else if (r.data.on) tell(s.owner, false).catch(() => {}); else settled(s.owner);
+          if (onOut(s.owner)){ if (!turning) tellLater(s.owner, 0); } else if (r.data.on) tell(s.owner, false).catch(() => {}); else if (before){ if (!turning) tellLater(s.owner, 0); } else settled(s.owner);
         }
       }
     }
@@ -409,6 +411,8 @@
     const run = async () => {
       if (!last()) return false;
       let r = null; const ask = on ? tab + (++askN) : '';
+      // an "on" still out when this "off" is sent can reach the server after it, and be answered before it: looked at before sending
+      const raced = !on && onOut(owner);
       if (on){ clearTimeout(tellT); turning++; asks.set(ask, { owner, at: Date.now() }); root.gcAsking(owner, ask, true); }
       const sent = api.post('/api/settings/game-changes', { owner, on }).then(x => { r = x; }, () => {}).finally(() => { if (on){ asks.delete(ask); root.gcAsking(owner, ask, false); } });
       await Promise.race([sent, new Promise(z => setTimeout(z, tms(TELL_MS)))]);
@@ -430,7 +434,7 @@
       checkGen++; clearTimeout(checkT); checking = false;   // newer than any read still on its way
       M.session.consentOn = r.data.on; M.session.writesEnabled = enabled = r.data.writesEnabled;
       // off is known now, unless an earlier request to turn it on is still out: it could arrive after this one, so it is told once more
-      if (!r.data.on && !on){ if (onOut(owner)){ if (root.gcUntold(owner) === 2) root.gcUntold(owner, 1); tellLater(owner, n); } else settled(owner); }
+      if (!r.data.on && !on){ if (raced || onOut(owner)){ if (root.gcUntold(owner) === 2) root.gcUntold(owner, 1); tellLater(owner, n); } else settled(owner); }
       shown(); return r.data.on === on;
     };
     return telling = telling.then(run, run);
