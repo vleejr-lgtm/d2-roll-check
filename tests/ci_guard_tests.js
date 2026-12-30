@@ -29,24 +29,9 @@ ok(!/secrets\./.test(tests), 'the page test workflow reads no secret at all');
 ok(/^env:\n(  .*\n)*?  WRANGLER_SEND_METRICS: 'false'/m.test(tests), 'wrangler telemetry is off for the whole page test workflow');
 ok(/persist-credentials: false/.test(tests), 'the job that installs packages keeps no git credential');
 ok(/^permissions:\n  contents: read\n(?!  )/m.test(tests), 'its token can only read');
-const pages = flows.find(w => w.f === 'pages.yml').t;
-const on = pages.slice(pages.indexOf('\non:'), pages.indexOf('\npermissions:'));
-ok(/push:\n\s+branches: \[main\]/.test(on) && !/pull_request|workflow_run|schedule/.test(on), 'the site deploys only from main (or by hand), never from a pull request');
-ok(/refs\/heads\/main/.test(pages), 'and the job itself refuses any other branch');
-ok(/cp \*\.html \*\.css \*\.js manifest\.webmanifest \.nojekyll _site\/\n\s+cp -r icons assets _site\//.test(pages) && !/\b(cloud|worker|tests)\//.test(pages.slice(pages.indexOf('mkdir -p _site'))), 'worker, cloud and test files are not copied to the site');
-
-// 05M M13/M14/M16: the release inventory check cannot be silently removed, moved after the artifact upload,
-// or run with a secret -- it is the one thing standing between a broken/leaked build and a live deploy
-{
-  const buildIdx = pages.indexOf('mkdir -p _site'), invIdx = pages.indexOf('node tools/deploy/site-inventory.js'), uploadIdx = pages.indexOf('upload-pages-artifact');
-  ok(invIdx > -1 && invIdx > buildIdx && invIdx < uploadIdx, 'the release inventory check runs after the build and before the artifact upload', { buildIdx, invIdx, uploadIdx });
-  ok(/node tools\/deploy\/site-inventory\.js _site "\$\{GITHUB_SHA::8\}"/.test(pages), 'the inventory check is given the real deploy build id, not a placeholder');
-  const invStepStart = pages.lastIndexOf('\n      - name:', invIdx), invStepEnd = pages.indexOf('\n      - ', invIdx + 1);
-  const invStep = pages.slice(invStepStart, invStepEnd === -1 ? undefined : invStepEnd);
-  ok(!/\benv:/.test(invStep) && !/secrets\./.test(invStep), 'the inventory check step is given no env block and reads no secret', invStep);
-  const setupNodeIdx = pages.indexOf('actions/setup-node@');
-  ok(setupNodeIdx > -1 && setupNodeIdx < invIdx, 'a pinned setup-node runs before the inventory check (it is a plain node script, not guaranteed by the runner image)');
-}
+// GitHub Pages is retired: production is a Worker the owner deploys by hand. No workflow may publish a site again
+ok(!flows.some(w => w.f === 'pages.yml'), 'the retired GitHub Pages workflow is gone');
+ok(!bad(/actions\/(deploy-pages|upload-pages-artifact|configure-pages)|^\s*pages:\s*write/m).length, 'no workflow publishes a site', bad(/pages/i));
 
 const sec = (flows.find(w => w.f === 'security.yml') || {}).t || '';
 ok(/codeql-action\/analyze@/.test(sec) && /dependency-review-action@/.test(sec) && /npm audit --audit-level=high --package-lock-only/.test(sec), 'CodeQL, dependency review and a lockfile audit run in CI');
@@ -121,10 +106,7 @@ const strippedOfExemption = tracked.filter(f => { try { return /WRITES_ENABLED['
 ok(strippedOfExemption.includes('worker/app/wrangler.toml'), 'negative control: without the exemption, the scan would correctly flag wrangler.toml -- the exemption is load-bearing, not papering over an empty check');
 
 console.log('Bungie key per environment');
-{ const y = code(read(dir + '/pages.yml'));
-  const check = y.indexOf('bash tools/deploy/check-key.sh production'), write = y.indexOf('_site/config.js\n') > -1 ? y.lastIndexOf('> _site/config.js') : y.lastIndexOf('_site/config.js');
-  ok(check > -1 && check < write, 'the Pages deploy checks the production key before it writes config.js', [check, write]);
-  ok(!/D2RC_KEY_TABLE/.test(y), 'no workflow replaces the fingerprint table', null);
+{
   ok(!bad(/D2RC_KEY_TABLE/).length, 'in any workflow', bad(/D2RC_KEY_TABLE/));
   const ids = JSON.parse(read('tools/deploy/key-fingerprints.json'));
   ok(/^[0-9a-f]{12}$/.test(ids.production) && /^[0-9a-f]{12}$/.test(ids.staging) && ids.production !== ids.staging, 'two different fingerprints, no key', null);

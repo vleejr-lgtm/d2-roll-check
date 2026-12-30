@@ -12,8 +12,7 @@
    empty (--first-run, or a dry run, may start without one).
    Env: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID, BUNGIE_AUTOMATION_API_KEY (the
         monitor's own outbound probe key, separate from every key the site or the retired Pages build uses),
-        PROD_KEY_PRESENT (boolean only, "is the production BUNGIE_API_KEY secret present" -- its value is never
-        read by this job), BUNGIE_CLIENT_ID (presence only), DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES_WEBHOOK_URL (never printed),
+        DISCORD_HEALTH_WEBHOOK_URL, DISCORD_UPDATES_WEBHOOK_URL (never printed),
         ACK_ID (optional, the id of a security alarm the owner acknowledges; only counts from the owner's account on main),
         CLIENT_REPORT (optional, a sanitized browser report), GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
    Budget per run: 2 Bungie calls (+1 sign-in page, +1 through the site's own gateway), 9 plain requests to the site, 1 to GitHub's
@@ -264,9 +263,7 @@ async function run(opts){
   }
   // presence only; the pull request dry run gets "is it set" flags instead of the secrets themselves
   const set = k => !!env[k] || env[k.replace(/_WEBHOOK_URL$|$/, '_SET')] === 'true';
-  // BUNGIE_API_KEY here means "is the production secret present" -- field name kept for continuity, but the raw
-  // value is never read by this job again: PROD_KEY_PRESENT is a boolean the workflow computes itself.
-  p.config = { BUNGIE_API_KEY: env.PROD_KEY_PRESENT === 'true', BUNGIE_CLIENT_ID: set('BUNGIE_CLIENT_ID'), DISCORD_HEALTH: set('DISCORD_HEALTH_WEBHOOK_URL'), DISCORD_UPDATES: set('DISCORD_UPDATES_WEBHOOK_URL') };
+  p.config = { DISCORD_HEALTH: set('DISCORD_HEALTH_WEBHOOK_URL'), DISCORD_UPDATES: set('DISCORD_UPDATES_WEBHOOK_URL') };
   if (mode === 'integrity' || mode === 'weekly' || mode === 'diagnostics'){
     if (intel) p.dataset = checkDataset(o.intel, intel);
     p.tests = o.suites ? o.suites() : runSuites();

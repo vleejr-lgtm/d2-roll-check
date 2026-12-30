@@ -140,11 +140,11 @@ function pageTests(tests, now){
    site     { http, ms, build, configOk, intelVersion, error }
    intel    { state, latest, history, review, changes }   (intel-data branch files)
    dataset  { checked, shaOk, schemaOk, weapons, recs, bad: [...], bytes }
-   gh       { sync: { state, runs: [{event, status, conclusion, created, updated, attempt, sha}] }, pages: {...}, tests: {...}, ops: {...} }
+   gh       { sync: { state, runs: [{event, status, conclusion, created, updated, attempt, sha}] }, tests: {...}, ops: {...} }
    head     main HEAD sha (8)
    tests    { engine: bool, intel: bool, ops: bool, details }
    smoke    { pages: { 'index.html': ['error text'] }, ran: bool }
-   config   { BUNGIE_API_KEY: bool, BUNGIE_CLIENT_ID: bool, DISCORD_HEALTH: bool, DISCORD_UPDATES: bool, TOKEN_PROXY: bool }
+   config   { DISCORD_HEALTH: bool, DISCORD_UPDATES: bool }
    secrets  { findings: [{file, kind, marks}], unreadable, enumerationFailed, files }   (tools/ops/secretscan.js)
    scanAt   when the last complete secret scan ran, or when this monitor started to look for one
    client   sanitized browser report (sanitizeClient)  */
@@ -339,11 +339,9 @@ function evaluate(p, prev, now){
   const cf = C('config', 'Required configuration', 'security');
   if (!p.config) Object.assign(cf, { summary: 'Not checked this run', skipped: true });
   else {
-    const req = ['BUNGIE_API_KEY', 'BUNGIE_CLIENT_ID'].filter(k => !p.config[k]);
     const opt = [['DISCORD_HEALTH', '#d2-system-health alerts'], ['DISCORD_UPDATES', '#d2-command-center posts']].filter(([k]) => !p.config[k]).map(([, v]) => v);
-    if (req.length) set(cf, 'maintenance', { origin: 'config', summary: 'Missing repository secrets: ' + req.join(', '), cause: 'Secret removed or renamed', certain: true, action: 'Settings, Secrets and variables, Actions: add ' + req.join(' and ') + '.', needsIssue: true, labels: ['security'] });
-    else if (opt.length) set(cf, 'degraded', { origin: 'config', summary: 'Notifications off for ' + opt.join(' and ') + ' (webhook secret not set)', cause: 'Optional Discord webhook secret missing', certain: true, action: 'Add DISCORD_HEALTH_WEBHOOK_URL / DISCORD_UPDATES_WEBHOOK_URL, then run Discord webhook test.' });
-    else cf.summary = 'Required secrets present';
+    if (opt.length) set(cf, 'degraded', { origin: 'config', summary: 'Notifications off for ' + opt.join(' and ') + ' (webhook secret not set)', cause: 'Optional Discord webhook secret missing', certain: true, action: 'Add DISCORD_HEALTH_WEBHOOK_URL / DISCORD_UPDATES_WEBHOOK_URL, then run Discord webhook test.' });
+    else cf.summary = 'Discord webhooks set';
   }
   out.push(cf);
 

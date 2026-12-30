@@ -164,9 +164,8 @@ check then reports it as Degraded, nothing else changes.
 
 | Workflow | Triggers | Permissions | Notes |
 |---|---|---|---|
-| `roll-intelligence-sync.yml` | `17 */6 * * *`, Run workflow (force, rollback, unpin), PR dry run | top level none; job `sync` contents, issues, actions: write (never on PRs); job `sync (dry run)` contents: read (PRs only) | engine checks before publish |
+| `roll-intelligence-sync.yml` | `17 */6 * * *`, Run workflow (force, rollback, unpin), PR dry run | top level none; job `sync` contents, issues: write (never on PRs); job `sync (dry run)` contents: read (PRs only) | engine checks before publish |
 | `ops-monitor.yml` (new) | `41 */6 * * *` health, `53 3 * * *` integrity, `30 17 * * 2` weekly, Run workflow (mode, notify, client_report), PR dry run | top level none; job `monitor` contents, issues, actions: write (never on PRs); job `monitor (dry run)` contents, actions, issues: read (PRs only) | notify off for manual runs unless ticked |
-| `pages.yml` (retired, turned off by the owner) | push to main, Run workflow (`expected_sha` optional) | contents read, pages, id-token | refuses any ref but main, and a commit other than `expected_sha` when given |
 | `tests.yml` | pull requests, Run workflow, `23 6 * * 1` (new) | contents: read | secret scan step (new) |
 | `discord-webhook-test.yml` | Run workflow | none | unchanged |
 | Dependabot (`.github/dependabot.yml`, new) | weekly | | GitHub Actions SHA updates as reviewable PRs, never merged automatically |
@@ -182,9 +181,7 @@ when the last health check itself is over 9 h old.
 
 | Secret | Used by | Required |
 |---|---|---|
-| `BUNGIE_API_KEY` | pages.yml (production browser key, written into config.js) | yes |
-| `BUNGIE_AUTOMATION_API_KEY` | sync, monitor's own outbound Bungie probe (separate Bungie application from the production key -- owner decision Dec 4 2026, finally executed; never a fallback to `BUNGIE_API_KEY`). **Not a repository secret** -- add it only in Settings, Environments, `automation` (branch policy restricted to `main`), which both workflows' real jobs already reference; a plain repository secret of the same name would defeat the isolation this change provides | yes |
-| `BUNGIE_CLIENT_ID` | pages.yml (writes it into `config.js`, a public OAuth client id, not confidential by Bungie's own design); its PR dry-run job only checks presence (`BUNGIE_CLIENT_ID_SET` boolean); the real monitor job still reads the raw value for its own "required configuration" check, same as before this change | yes |
+| `BUNGIE_AUTOMATION_API_KEY` | sync, monitor's own outbound Bungie probe (separate Bungie application from the production key -- owner decision Dec 4 2026, finally executed; never a fallback to the site's key). **Not a repository secret** -- add it only in Settings, Environments, `automation` (branch policy restricted to `main`), which both workflows' real jobs already reference; a plain repository secret of the same name would defeat the isolation this change provides | yes |
 | `DISCORD_HEALTH_WEBHOOK_URL` | monitor | for alerts |
 | `DISCORD_UPDATES_WEBHOOK_URL` | monitor | for clan posts |
 | Worker: `GITHUB_TOKEN` (fine-grained, this repo, Actions read and write) | keepalive cron | optional |
@@ -275,11 +272,11 @@ Sequence at that time:
 7. **Optional repository settings** (owner): Settings, Code security: secret scanning, push protection, Dependabot
    alerts (free for public repositories, currently off).
 
-Required existing secrets: `BUNGIE_API_KEY` (production), `BUNGIE_CLIENT_ID`, `DISCORD_HEALTH_WEBHOOK_URL`,
+Required existing secrets: `DISCORD_HEALTH_WEBHOOK_URL`,
 `DISCORD_UPDATES_WEBHOOK_URL` -- repository secrets, Settings, Secrets and variables, Actions.
 `BUNGIE_AUTOMATION_API_KEY` is separate from this list: an **environment secret** in the `automation`
 environment (Settings, Environments), never a repository secret -- see section 8's table. Required permissions: Actions enabled with
-"Read and write" allowed per workflow (each job declares its own); Pages source = GitHub Actions; issues enabled.
+"Read and write" allowed per workflow (each job declares its own); issues enabled.
 
 Costs: GitHub Actions on a public repository are free (about 2 hours a month for the monitor, Playwright included);
 Cloudflare Workers free plan (two cron triggers a day, a handful of requests); Discord webhooks free. $0 a month.
