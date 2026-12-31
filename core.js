@@ -712,10 +712,27 @@ async function markTx(mode, fn){
   return new Promise((res, rej) => { const out = {}; fn(t.objectStore('kv'), out); t.oncomplete = () => res(out.v || null); t.onerror = t.onabort = () => rej(t.error || new Error('storage')); });
 }
 const markGet = k => answered(markTx('readonly', (o, out) => { const q = o.get(MARK + k); q.onsuccess = () => { out.v = q.result; }; }));
-// null: taken. An object: the change that has it already. Rejects when the database cannot say.
-async function markTake(k, rec){
+/* The evidence list for Verified (inventory.js), once more in IndexedDB ('evChg:<owner>'), for the same reason as the mark:
+   one transaction after the other, in all tabs. judge gets the stored record and answers with the one to keep. */
+const EVID = 'evChg:';
+function evStep(o, owner, judge){ const q = o.get(EVID + owner); q.onsuccess = () => { const next = judge(q.result || null); if (next) o.put(next, EVID + owner); }; }
+function evTake(owner, judge){ return answered(markTx('readwrite', o => evStep(o, owner, judge))); }
+// entries proven or refused. A failure leaves them, which only means fewer Verified.
+function evForget(owner, ids, mint){   // mint: the answer that proved them, kept with the record
+  const gone = new Set(ids);
+  return markTx('readwrite', o => evStep(o, owner, r => {
+    if (!r || !Array.isArray(r.list)) return null;
+    if (mint > (r.mint || 0)){ r.mint = mint; r.at = Date.now(); }
+    r.list = r.list.filter(c => !gone.has(c.u || c.n)); return r;
+  })).catch(() => {});
+}
+// sign out, another account: no item ids are left behind
+function evWipe(){ return markTx('readwrite', o => { o.delete(IDBKeyRange.bound(EVID, EVID + '\uffff')); }).catch(() => {}); }
+// null: taken. An object: the change that has it already. Rejects when the database cannot say. judge: see evStep, run in
+// the same transaction, only for the change that takes the mark.
+async function markTake(k, rec, judge){
   let over = false, put = false;
-  const work = markTx('readwrite', (o, out) => { const q = o.get(MARK + k); q.onsuccess = () => { out.v = q.result; if (!out.v && !over){ o.put(rec, MARK + k); put = true; } }; });
+  const work = markTx('readwrite', (o, out) => { const q = o.get(MARK + k); q.onsuccess = () => { out.v = q.result; if (!out.v && !over){ o.put(rec, MARK + k); put = true; if (judge) evStep(o, k.split('|')[0], r => over ? null : judge(r)); } }; });
   work.then(() => { if (over && put) markDrop(k, rec.id); }, () => {});   // it came after all, too late: nothing was sent for it
   try { return await answered(work); } catch (e){ over = true; throw e; }
 }
@@ -931,8 +948,20 @@ async function bungieAction(path, body, opts){
   const key = holdKey(bind.owner, body);
   const op = path.split('/').filter(Boolean).pop();
   if (!key){   // in-game slot writes name no item; they have their own hold
-    const t = invSafe(() => InvModel.starting(op, body));   // equipping a slot moves items no card names
-    try { return await writeAttempts(path, body, opts, bind); }
+    let t = null, done = false;   // equipping a slot moves items no card names
+    const mine = () => invSafe(() => InvModel.env.owner()) === bind.owner;
+    const note = shared => { if (done || !mine()) return null; t = invSafe(() => InvModel.starting(op, body, shared, Date.now().toString(36) + Math.random().toString(36).slice(2))); return t && t.share; };
+    const began = Date.now();
+    // the database cannot say: judged from what this tab knows, and nothing is proven for an hour
+    if (op === 'EquipLoadout') try { await evTake(bind.owner, note); } catch { if (!t) note(null); if (mine()) invSafe(() => InvModel.blind()); }
+    done = true;
+    try {
+      if (op === 'EquipLoadout'){   // the wait for the database is bounded like the mark's: an old click is not sent
+        const took = Date.now() - began; if (took > 45000 || took < -1000) throw Object.assign(new Error(SETTLE_OVER), { readonly: true });
+        if (opts && opts.still) opts.still();
+      }
+      return await writeAttempts(path, body, opts, bind);
+    }
     catch (e){ if (!e.ambiguous && !e.code) invSafe(() => InvModel.dropped(t)); throw e; }   // refused by Bungie: part of it may still have happened
   }
   if (sending.has(key)) throw heldError({ st: 'pending' });
@@ -945,13 +974,15 @@ async function bungieAction(path, body, opts){
     const rec = holdRecord(path, body); rec.id = Date.now().toString(36) + Math.random().toString(36).slice(2);   // whose mark it is
     itemHash = rec.h || 0;
     const NO_RECORD = 'Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.';
-    let had; try { had = await markTake(key, rec); } catch { throw Object.assign(new Error(NO_RECORD), { readonly: true }); }
+    // judged in the same transaction, before it is sent, with what every tab has recorded so far
+    let proof = null;
+    const judge = shared => { if (invSafe(() => InvModel.env.owner()) !== bind.owner) return null; proof = invSafe(() => InvModel.starting(op, body, shared, rec.id)); return proof && proof.share; };
+    let had; try { had = await markTake(key, rec, judge); } catch { invSafe(() => InvModel.dropped(proof)); throw Object.assign(new Error(NO_RECORD), { readonly: true }); }
     // another tab's change that this one has not been told of yet: blocked here too, and offered for Review
     if (had){ if (!writeHold.get(key)) orphaned(key, Object.assign({}, had)); drawHolds(); throw heldError({ st: 'unknown' }); }
     try { writeHold.set(key, rec); }
-    catch { await markDrop(key, rec.id); throw Object.assign(new Error(NO_RECORD), { readonly: true }); }
+    catch { await markDrop(key, rec.id); invSafe(() => InvModel.dropped(proof)); throw Object.assign(new Error(NO_RECORD), { readonly: true }); }
     latSafe(() => latWait('queue', path, body, latNow() - asked.p, asked.w));
-    const proof = invSafe(() => InvModel.starting(op, body));   // judged before it is sent, with what is known now
     // for the order of the cards: when the attempt that counts was sent, and the cards already answered before the first one
     if (proof) invSafe(() => { proof.sent = proof.n; proof.had = new Set((typeof txnPending === 'function' ? txnPending() : []).filter(e => e.status === 'accepted' || e.status === 'verified').map(e => e.txnId)); });
     try {

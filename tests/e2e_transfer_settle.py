@@ -169,7 +169,7 @@ async def work(pw, engine, app, ask):
         i = await fresh(); ask('next write code:36/3'); await begin(pg, out(i)); await answered(1); await asyncio.sleep(0.5); await pg.evaluate(JUMP); b = await end(pg); await pg.evaluate(NOW)
         check('too much time has passed' in b and not b.startswith('UNKNOWN') and sent() == [] and len(answers) == 1 and await pg.evaluate(HOLDS) == 0, E + '5 or after Bungie was too busy: not sent again', (b, sent(), answers))
         # the same while the mark is being saved in the database: for a change that waited, and for one that did not have to
-        TAKE = "window.__take = window.__take || markTake; markTake = async (k, r) => { const had = await window.__take(k, r); %s; return had; }; 0" % JUMP
+        TAKE = "window.__take = window.__take || markTake; markTake = async (k, r, ...more) => { const had = await window.__take(k, r, ...more); %s; return had; }; 0" % JUMP
         i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS); await pg.evaluate(TAKE); ask('lag 0'); b = await end(pg); await pg.evaluate(NOW)
         j = next(ids); c = await pg.evaluate(out(j)); await pg.evaluate("markTake = window.__take; 0"); await pg.evaluate(NOW)
         check('waited too long' in b and 'waited too long' in c and len(sent()) == 1 and await pg.evaluate(HOLDS) == 0 and await pg.evaluate("Promise.all([markGet('%s|i:%s'), markGet('%s|i:%s')]).then(m => m.every(x => !x))" % (ME, i, ME, j)), E + '5 or while the mark is saved: not sent, and nothing stays blocked', (b, c, sent()))
