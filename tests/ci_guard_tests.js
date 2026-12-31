@@ -70,7 +70,7 @@ ok(!/CLIENT_SECRET\s*=|TOKEN_KEY_V\d\s*=\s*"|HASH_KEY\s*=\s*"/.test(app), 'no se
   };
   const prod = section('production'), stage = section('staging');
   ok(prod.length > 0, '[env.production] exists in worker/app/wrangler.toml');
-  ok(/^\s*WRITES_ENABLED = "false"/m.test(prod), '[env.production] has live Bungie writes off, unaffected by staging\'s own 05M Phase 1 value');
+  ok(/^\s*WRITES_ENABLED = "true"/m.test(prod), '[env.production] sends changes (owner decision, Dec 2026): the server\'s global write switch, off until set, decides what can be sent (docs/write-control.md)');
   // 05M Phase 1 (owner approval, Dec 21 2026): staging alone, deliberately, now enables live changes --
   // actions.js's own PHASE1_OPS allowlist (checked just below) is what actually limits this to the four
   // approved operations; this assertion only confirms the one reviewed config value.

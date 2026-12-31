@@ -137,9 +137,8 @@ ENVIRONMENT = "production"  # shown in the admin console header (05J)
 # path, no trailing slash). If a custom domain is used instead, update this and the two bindings above
 # accordingly before any deploy.
 APP_ORIGIN = "https://d2rc-app-production.d2commandcenter.workers.dev"
-WRITES_ENABLED = "false"    # live Bungie changes stay off, exactly as every other environment, per owner instruction:
-                             # keep in-game write actions disabled initially. Enabling this needs its own, separate
-                             # owner approval, after its own acceptance -- never bundled with this migration.
+WRITES_ENABLED = "true"    # in-game changes can be sent only while the global write switch allows it (docs/write-control.md);
+# the switch is off until the owner sets it, and each account still has to turn changes on for itself.
 TOMBSTONE_DAYS = "180"      # same retention already approved for every other environment
 AUDIT_DAYS = "90"           # security events
 # SIGNIN_ALLOWLIST_FAIL_CLOSED is deliberately NOT set here, unlike [env.staging.vars] above -- this application-
