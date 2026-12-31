@@ -115,8 +115,10 @@ if (process.argv[1] && process.argv[1].endsWith('server.mjs')){
   const s = await start(extra, { site: process.argv.includes('--site'), admin: process.argv.includes('--admin'), edge: process.argv.includes('--edge'), gatewayReads: process.argv.includes('--gateway-reads') });
   console.log(JSON.stringify({ origin: s.origin, bungiePort: s.bungiePort, enrollCode: s.enrollCode }));
   process.stdin.resume();
+  let part = '';   // a long command arrives in several pieces: only whole lines are run
   process.stdin.on('data', async d => {
-    for (const line of String(d).split('\n').map(x => x.trim()).filter(Boolean)){
+    const lines = (part + String(d)).split('\n'); part = lines.pop();
+    for (const line of lines.map(x => x.trim()).filter(Boolean)){
       if (line === 'tokens') console.log(JSON.stringify({ issued: s.B.issued, writes: s.B.writes.length, tokenCalls: s.B.tokenCalls() }));
       else if (line === 'access') console.log(JSON.stringify({ token: s.access ? await s.access.token(Date.now()) : '' }));
       // test only: tokens the real Access edge would make (older than the one hour limit, expired, for another application)

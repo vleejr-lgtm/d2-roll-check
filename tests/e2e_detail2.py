@@ -92,6 +92,7 @@ async def main():
     stats = lambda: pg.eval_on_selector_all('#dbody .srow', "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
     # ---- lookup (not owned) ----
     await pg.evaluate(f"() => openDetail(null, {W})"); await pg.wait_for_selector('.pcols .pcol', timeout=10000); await pg.wait_for_timeout(200)
+    await options()
     print('HEADER:', (await pg.inner_text('.dhead .meta')), '|', await pg.inner_text('.dstatus .where'))
     print('COLUMNS:', await pg.eval_on_selector_all('.pcol .phead', 'els => els.map(e => e.textContent)'))
     print('perk icons per column:', await pg.eval_on_selector_all('.pcol', 'els => els.map(e => e.querySelectorAll(".perk-o").length)'))

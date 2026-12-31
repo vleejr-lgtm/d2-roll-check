@@ -101,6 +101,7 @@ async def main():
         { p: [101, 111, 121, 131], n: 0, m: 'pve', g: false, s: 0 },
         { p: [101, 111, 121, 132, 163], n: 0, m: 'pvp', g: true, s: 0 } ]]]), trash: new Map(), sources: ['Community', 'Aegis'], notes: [''] }; }""" % W)
     await pg.evaluate(f"() => openDetail(null, {W})"); await pg.wait_for_selector('.rollbtn', timeout=10000); await pg.wait_for_timeout(200)
+    await options()
     print('BUTTONS:', await pg.eval_on_selector_all('.rollbtn', "els => els.map(e => e.innerText.replace(/\\s+/g,' ') + (e.disabled ? ' [disabled]' : ''))"))
     print('MW options (no Blast Radius):', await pg.eval_on_selector_all('.mw-o', "els => els.map(e => e.innerText.replace(/\\s+/g,' '))"))
     await pg.click('.rollbtn[data-roll="pve"]'); await pg.wait_for_timeout(150)
@@ -121,6 +122,7 @@ async def main():
     # PvE-only weapon: PvP button disabled
     await pg.evaluate("() => { state.wl.good.set(%d, state.wl.good.get(%d).filter(e => e.m === 'pve')); }" % (W, W))
     await pg.evaluate(f"() => openDetail(null, {W})"); await pg.wait_for_selector('.rollbtn', timeout=10000); await pg.wait_for_timeout(150)
+    await options()
     print('PvE-only BUTTONS:', await pg.eval_on_selector_all('.rollbtn', "els => els.map(e => e.innerText.replace(/\\s+/g,' ') + (e.disabled ? ' [disabled]' : ''))"))
     await pg.keyboard.press('Escape')
     # your copy: PvE roll. Apply never writes directly (PR 3): it goes through the reviewed Apply god perks flow, which
