@@ -53,6 +53,8 @@ try {
   $env:D2RC_PROD_OUT = $null
   Remove-Item -Recurse -Force '.site' -ErrorAction SilentlyContinue
   $r = Run @('-Build', 'abc12345')
+  Check ($r.Code -eq 1 -and $r.Out -match 'needs -AuthorizeWrites') '1. the repository''s own configuration (writes on) is not built without -AuthorizeWrites' $r.Out
+  $r = Run @('-Build', 'abc12345', '-AuthorizeWrites', 'abc12345')
   Check ($r.Code -eq 0 -and $r.Out -match 'production build ok: abc12345') '1. a real build succeeds' $r.Out
   $cfg = Get-Content -Raw -LiteralPath '.site/config.js'
   Check ($cfg -notmatch 'apiKey\s*:' -and $cfg -match 'gatewayReads:\s*true') '1. config.js has no apiKey field and says gatewayReads: true' $cfg
@@ -88,7 +90,7 @@ Push-Location (Join-Path $repo 'worker/app')
 try {
   Remove-Item -Recurse -Force '.site' -ErrorAction SilentlyContinue
   $r = Run @('-Build', 'abc12345', '-WranglerToml', $okToml)
-  Check ($r.Code -eq 0) '4. WRITES_ENABLED = "false" (the real value) allows the build to proceed' $r.Out
+  Check ($r.Code -eq 0) '4. WRITES_ENABLED = "false" allows the build to proceed' $r.Out
   Remove-Item -Recurse -Force '.site' -ErrorAction SilentlyContinue
   $r = Run @('-Build', 'abc12345', '-WranglerToml', (Write-Toml 'true'), '-AuthorizeWrites', 'abc12345')
   Check ($r.Code -eq 0) '4. WRITES_ENABLED = "true" with -AuthorizeWrites for this build builds (building deploys nothing)' $r.Out

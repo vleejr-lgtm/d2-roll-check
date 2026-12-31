@@ -70,7 +70,7 @@ ok(!/CLIENT_SECRET\s*=|TOKEN_KEY_V\d\s*=\s*"|HASH_KEY\s*=\s*"/.test(app), 'no se
   };
   const prod = section('production'), stage = section('staging');
   ok(prod.length > 0, '[env.production] exists in worker/app/wrangler.toml');
-  ok(/^\s*WRITES_ENABLED = "false"/m.test(prod), '[env.production] has live Bungie writes off, unaffected by staging\'s own 05M Phase 1 value');
+  ok(/^\s*WRITES_ENABLED = "true"/m.test(prod), '[env.production] sends changes (owner decision, Dec 2026): the server\'s global write switch, off until set, decides what can be sent (docs/write-control.md)');
   // 05M Phase 1 (owner approval, Dec 21 2026): staging alone, deliberately, now enables live changes --
   // actions.js's own PHASE1_OPS allowlist (checked just below) is what actually limits this to the four
   // approved operations; this assertion only confirms the one reviewed config value.
@@ -101,7 +101,7 @@ const tracked = cp.execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding
 // deliberate enable is now expected to live (staging only, confirmed above, section by section) -- exempted
 // by exact path, never by a loose pattern, so this scan still catches the same text appearing anywhere else.
 const enabling = tracked.filter(f => f !== 'worker/app/wrangler.toml' && (() => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } })());
-ok(tracked.length > 50 && !enabling.length, 'nothing outside wrangler.toml\'s own reviewed staging value turns live changes on', enabling);
+ok(tracked.length > 50 && !enabling.length, 'nothing outside wrangler.toml\'s own reviewed staging and production values turns live changes on', enabling);
 // negative control: stripping the exemption out of a copy of this scan would flag wrangler.toml itself
 const strippedOfExemption = tracked.filter(f => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } });
 ok(strippedOfExemption.includes('worker/app/wrangler.toml'), 'negative control: without the exemption, the scan would correctly flag wrangler.toml -- the exemption is load-bearing, not papering over an empty check');
