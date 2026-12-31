@@ -88,6 +88,9 @@ async def main():
     url = _paths.file_uri('index.html')
     await pg.goto(url); await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1'); }"); await pg.goto(url)
     await pg.evaluate("async () => { await loadDefs(); }")
+    async def options():   # issue 230: mod and masterwork options are read when they are opened
+        if await pg.locator('#dbody [data-more]').count():
+            await pg.locator('#dbody [data-more]').first.click(); await pg.wait_for_selector('#dbody [data-more]', state='detached', timeout=10000)
     stats = lambda: pg.eval_on_selector_all('#dbody .srow', "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
     sel = lambda: pg.eval_on_selector_all('.pcol', "els => els.map(c => c.querySelector('.phead').textContent + ':' + ([...c.querySelectorAll('.perk-o.sel')].map(b => b.dataset.plug).join(',')))")
     # two lists, tagged rolls: two PvE trait pairs (one backed by both lists), one PvP pair with a listed masterwork
@@ -130,6 +133,7 @@ async def main():
       state.chars = [{ id: 'h1', name: 'Hunter' }]; state.activeChar = 'h1';
       localStorage.removeItem('myRolls'); return openDetail(window._it, %d); }""" % (W, W))
     await pg.wait_for_selector('.rollbtn', timeout=10000); await pg.wait_for_timeout(150)
+    await options()
     print('COPY header badge:', await pg.inner_text('.dname .badge'))
     await pg.click('.rollbtn[data-roll="pve"]'); await pg.wait_for_timeout(150)
     print('COPY PvE picks:', await sel(), '| Apply enabled:', not await pg.is_disabled('#dApply'))

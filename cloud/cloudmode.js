@@ -246,7 +246,11 @@
     if (d.error === 'signin_required'){ apply({ signedIn: false }); const e = new Error('Sign in again to continue.'); e.stale = true; throw e; }
     if (d.error === 'reauth_required'){ if (M.session) M.session.provider = 'reauth_required'; emit(); throw new Error('Bungie needs you to sign in again. Your saved builds stay on this device.'); }
     if (d.error === 'account_mismatch' || d.error === 'csrf'){ await refresh(); throw root.staleAccount ? root.staleAccount() : new Error('The signed-in account changed.'); }
-    if (d.ErrorCode === undefined) throw new Error(d.error === 'rate_limited' || r.status === 429 ? 'Too many requests. Wait a minute and try again.' : 'The app server could not read Bungie (' + (d.error || r.status) + ').');
+    if (d.ErrorCode === undefined){
+      const busy = d.error === 'rate_limited' || r.status === 429, e = new Error(busy ? 'Too many requests. Wait a minute and try again.' : 'The app server could not read Bungie (' + (d.error || r.status) + ').');
+      if (busy) e.rateWait = Math.min(300, Math.max(1, Number(d.retryAfter) || 60));   // seconds, core.js patiently()
+      throw e;
+    }
     let res;
     const ops = outcome => quietly(() => { if (typeof root.opsNote === 'function') root.opsNote(root.opsClass(path), Date.now() - since, outcome); });
     try { res = unwrap(d); } catch (e){ ops('error'); throw e; }

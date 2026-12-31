@@ -648,7 +648,7 @@ addEventListener('hashchange', () => render());
 /* ===================== item names (shared manifestArmor cache with Armor, Vault, Characters) ===================== */
 async function loadDefs(){
   if (state.defs) return;
-  const man = await bungie('/Destiny2/Manifest/');
+  const man = await readManifest();
   state.manVer = man.version; state.manPaths = (man.jsonWorldComponentContentPaths || {}).en || {}; updateFooter();
   const g = await loadItemData(man);
   state.defs = g.data; state.sets = g.sets;
