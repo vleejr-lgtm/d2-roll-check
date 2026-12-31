@@ -714,6 +714,8 @@ async function markTx(mode, fn){
 const markGet = k => answered(markTx('readonly', (o, out) => { const q = o.get(MARK + k); q.onsuccess = () => { out.v = q.result; }; }));
 /* The evidence list for Verified (inventory.js), once more in IndexedDB ('evChg:<owner>'), for the same reason as the mark:
    one transaction after the other, in all tabs. judge gets the stored record and answers with the one to keep. */
+// names one change in the mark and in the list, apart from every other tab's
+function changeId(){ return Date.now().toString(36) + '-' + Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(36)).join(''); }
 const EVID = 'evChg:';
 function evStep(o, owner, judge){ const q = o.get(EVID + owner); q.onsuccess = () => { const next = judge(q.result || null); if (next) o.put(next, EVID + owner); }; }
 function evTake(owner, judge){ return answered(markTx('readwrite', o => evStep(o, owner, judge))); }
@@ -950,7 +952,7 @@ async function bungieAction(path, body, opts){
   if (!key){   // in-game slot writes name no item; they have their own hold
     let t = null, done = false;   // equipping a slot moves items no card names
     const mine = () => invSafe(() => InvModel.env.owner()) === bind.owner;
-    const note = shared => { if (done || !mine()) return null; t = invSafe(() => InvModel.starting(op, body, shared, Date.now().toString(36) + Math.random().toString(36).slice(2))); return t && t.share; };
+    const note = shared => { if (done || !mine()) return null; t = invSafe(() => InvModel.starting(op, body, shared, changeId())); return t && t.share; };
     const began = Date.now();
     // the database cannot say: judged from what this tab knows, and nothing is proven for an hour
     if (op === 'EquipLoadout') try { await evTake(bind.owner, note); } catch { if (!t) note(null); if (mine()) invSafe(() => InvModel.blind()); }
@@ -971,7 +973,7 @@ async function bungieAction(path, body, opts){
   const guarded = async () => {
     const old = writeHold.get(key);
     if (old){ if (old.st === 'pending'){ orphaned(key, old); drawHolds(); } throw heldError(old); }   // we hold the lock, so nobody is sending it
-    const rec = holdRecord(path, body); rec.id = Date.now().toString(36) + Math.random().toString(36).slice(2);   // whose mark it is
+    const rec = holdRecord(path, body); rec.id = changeId();   // whose mark it is
     itemHash = rec.h || 0;
     const NO_RECORD = 'Nothing was sent: this browser could not save the safety record for this change. Free some browser storage and try again.';
     // judged in the same transaction, before it is sent, with what every tab has recorded so far
