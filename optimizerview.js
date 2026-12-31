@@ -61,9 +61,9 @@
   let reading = 0;   // the latest inventory read's ingest: an older one stops waiting
   async function fullDefs(hashes, label, patient){
     const _t0 = PF.now(), _n0 = PF.net();
-    try { return await fullDefs0(hashes, label); } finally { PF.acc('defsMs', PF.now() - _t0); PF.add('defsNet', PF.net() - _n0); }
+    try { return await fullDefs0(hashes, label, patient); } finally { PF.acc('defsMs', PF.now() - _t0); PF.add('defsNet', PF.net() - _n0); }
   }
-  async function fullDefs0(hashes, label){
+  async function fullDefs0(hashes, label, patient){
     const want = [...new Set(hashes)].filter(h => h && !O.full[h]);
     PF.add('defsWanted', want.length);
     const real = [];
@@ -71,7 +71,9 @@
     await primeDefs('DestinyInventoryItemDefinition', real);   // 05K: the whole list at once, so trimmed local data can answer it
     for (let i = 0; i < real.length; i += 48){
       if (label){ O.loading = label + ' (' + Math.min(real.length, i + 48) + ' of ' + real.length + ')'; drawStatus(); }
-      const got = await entMany('DestinyInventoryItemDefinition', real.slice(i, i + 48), patient || waits());
+      // only the inventory read says it is waiting (its message is cleared when it ends); other callers wait silently
+      const t = patient ? null : acctTicket();
+      const got = await entMany('DestinyInventoryItemDefinition', real.slice(i, i + 48), patient || { alive: () => ticketLive(t) });
       for (const h in got) if (got[h]) O.full[h] = Object.assign({ hash: +h }, got[h]);
     }
   }

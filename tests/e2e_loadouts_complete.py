@@ -113,6 +113,7 @@ async def main():
         check(await until(pg, "!!document.getElementById('loPlugRetry')", 40), 'gives up after a few waits and offers Try again', (await pg.evaluate(EQ))[-300:])
         t = await pg.evaluate(EQ)
         check('0 armor mods' not in t and 'could not be read' in t, 'and says the list is not complete, never zero', t[-300:])
+        check(await pg.is_disabled('#loSaveEq'), 'an incomplete read cannot be saved as a build')
         n = await pg.evaluate('window.__refused'); await asyncio.sleep(5)
         check(await pg.evaluate('window.__refused') == n and n <= 12, 'retries stop', n)
         await pg.evaluate('window.__until = 0'); await pg.click('#loPlugRetry')
