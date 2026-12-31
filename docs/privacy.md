@@ -1,6 +1,6 @@
 # Privacy notice
 
-*Describes the live app from build `68e780a9` on.*
+*Describes the live app from build `5c31ccec` on.*
 
 D2 Command Center is a free, non-commercial fan app for Destiny 2, run by one person. It is independent and is not affiliated with, endorsed by or sponsored by Bungie.
 
