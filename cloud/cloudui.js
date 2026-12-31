@@ -210,7 +210,9 @@
     if (!M.session || (root.changesUnknown && root.changesUnknown()))   // the sign-in, or the setting, is not known yet
       return '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Checking whether changes can be sent. Until that is known nothing is sent. Planning, tags and builds work as usual.</p>';
     if (!(M.session && M.session.writesEnabled))
-      return '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Not available on this version of the app. Nothing here can move, equip, lock or change your gear. Planning, tags and builds work as usual.</p>';
+      return '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Not available on this version of the app. Nothing here can move, equip, lock or change your gear. Planning, tags and builds work as usual.</p>' +
+        // the account's own setting is still on: it can be cleared, never set, while changes are closed
+        (root.gameConsentSaved && root.gameConsentSaved() ? '<label class="setcheck"><input type="checkbox" id="clGameChanges" checked> Your own setting is still on. Clear this box to turn it off (this Destiny account only)</label>' : '');
     const on = M.session.consentOn === true;
     return '<h4>In-game changes</h4><p class="dim-lbl" id="clWrites">Moving, equipping, locking and pulling from the postmaster can be sent from here. Weapon perk, mod and loadout changes are not available on this version of the app yet.</p>' +
       '<label class="setcheck"><input type="checkbox" id="clGameChanges"' + (on ? ' checked' : '') + (writesBusy ? ' disabled' : '') + '> Let this browser make changes to my gear in Destiny (this Destiny account only)</label>' +
