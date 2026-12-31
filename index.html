@@ -1555,13 +1555,25 @@ function loadExtras(){
     const weaponStats = new Set(scaled.map(st => st.statHash));   // only masterworks for stats this weapon actually has (no Blast Radius on a hand cannon)
     data.mws = [...mwBest.values()].filter(m => !weaponStats.size || weaponStats.has(m.stat)).sort((a, b) => ((statDefs[a.stat] || {}).displayProperties || {}).name > ((statDefs[b.stat] || {}).displayProperties || {}).name ? 1 : -1);
     if (D.data !== data || D.seq !== seq) return false;
-    D.rolls = null; renderDetail();   // the recommended rolls now name their mod and masterwork too
+    D.rolls = null; redrawKeeping();   // the recommended rolls now name their mod and masterwork too
     return true;
   })().catch(e => {
     data.extras = null;
     if (!e.gone && D.seq === seq) extraNote('The options could not be read: ' + e.message);
     return false;
   });
+}
+// The options can arrive a minute after the panel was drawn: what the player has begun and not saved (the note, tag ticks)
+// and where they were typing outlive the redraw.
+function redrawKeeping(){
+  const note = $('dNote'), typed = note && !$('dNoteSave').disabled ? note.value : null;
+  const ticks = [...$('dbody').querySelectorAll('[data-tagset] input')].map(c => c.checked);
+  const at = document.activeElement && $('dbody').contains(document.activeElement) ? document.activeElement.id : '';
+  const range = note && document.activeElement === note ? [note.selectionStart, note.selectionEnd] : null;
+  renderDetail();
+  if (typed !== null && $('dNote')){ $('dNote').value = typed; $('dNote').oninput(); }
+  $('dbody').querySelectorAll('[data-tagset] input').forEach((c, i) => { if (i < ticks.length && c.checked !== ticks[i]){ c.checked = ticks[i]; c.onchange(); } });
+  if (at && $(at)){ $(at).focus({ preventScroll: true }); if (range) $(at).setSelectionRange(range[0], range[1]); }
 }
 // the one line under the options' place: kept and reused, never a second one
 function extraNote(text){
@@ -1850,7 +1862,7 @@ function renderDetail(){
       loadExtras().then(ok => {
         if (!ok || D.seq !== seq || stamp() !== was) return;
         const list = (D.rolls || (D.rolls = { pve: rollsFor('pve'), pvp: rollsFor('pvp') }))[k], roll = list[idx];
-        if (roll){ previewRoll(roll); renderDetail(); }
+        if (roll){ previewRoll(roll); redrawKeeping(); }
       });
     }
   });

@@ -124,7 +124,14 @@ async def main():
       state.chars = [{ id: 'h1', name: 'Hunter' }]; state.activeChar = 'h1';
       return openDetail(window._it, %d); }""" % (W, W))
     await pg.wait_for_selector('.pcols .pcol', timeout=10000); await pg.wait_for_timeout(200)
-    await options()
+    # issue 230: the options arrive late; a note and a tag tick not saved yet must outlive that redraw (prints only on failure)
+    await pg.evaluate("entMem.clear(); window.__gate = new Promise(r => { window.__go = r; }); window.__em = entMany; entMany = async (...x) => { await window.__gate; return window.__em(...x); }; 0")
+    await pg.click('#dbody [data-more]')   # the options are on their way; meanwhile the player types and ticks
+    await pg.click('#dbody [data-tagset] input[value=infuse]'); await pg.fill('#dNote', 'not saved yet')
+    await pg.evaluate('window.__go(); entMany = window.__em; 0'); await pg.wait_for_selector('#dbody [data-more]', state='detached', timeout=10000)
+    kept = await pg.evaluate("[document.getElementById('dNote').value, document.getElementById('dNoteSave').disabled, document.querySelector('#dbody [data-tagset] input[value=infuse]').checked, document.querySelector('#dbody [data-tagset] .tagapply').disabled, document.activeElement.id]")
+    if kept != ['not saved yet', False, True, False, 'dNote']: errs.append('unsaved note or tag tick lost: %s' % kept)
+    await pg.evaluate("(() => { const c = document.querySelector('#dbody [data-tagset] input[value=infuse]'); if (c.checked) c.click(); })()")
     print('COPY status:', await pg.inner_text('.dstatus .where'))
     print('COPY MW selected:', await pg.inner_text('.mw-o.sel'), '| mod selected:', await pg.eval_on_selector_all('.mod-o.sel', 'els => els.map(e => e.title)'))
     print('COPY stats:', await stats())
