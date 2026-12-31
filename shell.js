@@ -283,23 +283,26 @@
   const GC_SAYS = { on: ['On', 'This app can move, equip, lock and pull your gear when you ask.'], off: ['Off', 'Read only: nothing here changes your gear.'],
     untold: ['Off in this browser', 'The server could not be told yet, so another device can still be on. The app keeps trying while it is open.'],
     turning: ['Turning on', 'Waiting for the server. Until then nothing is sent.'],
-    checking: ['Checking', 'Until your setting is known, nothing is sent.'], unavailable: ['Not available', 'This app can show your gear but not change it.'] };
+    checking: ['Checking', 'Until your setting is known, nothing is sent.'], unavailable: ['Not available', 'This app can show your gear but not change it.'],
+    // changes are closed (the global switch, or this deployment) and this account's own setting is still on: off stays reachable
+    held: ['Not available', 'Nothing can be changed now, but your own setting is still on. Turn it off here if you do not want it to count again later.'] };
   let gcShown = '', gcSaid = '';
   function drawChanges(){
     let st = typeof window.changesState === 'function' ? changesState() : ''; if (st === 'off' && turningOn()) st = 'turning'; else if (st === 'off' && gcUntold(acctOwnerNow()) === 2) st = 'untold';
+    else if (st === 'unavailable') st = gcUntold(acctOwnerNow()) === 2 ? 'untoldClosed' : typeof window.gameConsentSaved === 'function' && gameConsentSaved() ? 'held' : st;
     gcShown = st;
-    const say = GC_SAYS[st], m = document.getElementById('gcMenu'), bar = document.getElementById('gcBar'), sw = document.getElementById('gcSwitch'), live = document.getElementById('gcLive');
+    const say = GC_SAYS[st === 'untoldClosed' ? 'untold' : st], closed = st === 'unavailable' || st === 'untoldClosed', m = document.getElementById('gcMenu'), bar = document.getElementById('gcBar'), sw = document.getElementById('gcSwitch'), live = document.getElementById('gcLive');
     if (live && say && st !== 'checking' && st !== 'turning'){ if (gcSaid && gcSaid !== st) live.textContent = 'In-game changes: ' + say[0] + '.'; gcSaid = st; }
-    if (m){ m.classList.toggle('hidden', !say); if (say){ m.lastChild.textContent = say[0]; m.setAttribute('aria-checked', String(st === 'on')); m.setAttribute('aria-disabled', String(st === 'unavailable')); m.dataset.gc = st; } }
+    if (m){ m.classList.toggle('hidden', !say); if (say){ m.lastChild.textContent = st === 'held' ? 'On. Turn off' : say[0]; m.setAttribute('aria-checked', String(st === 'on' || st === 'held')); m.setAttribute('aria-disabled', String(closed)); m.dataset.gc = st; } }
     if (!bar) return; bar.classList.toggle('hidden', !say); if (!say) return;
     if (bar.dataset.gc === st) return; bar.dataset.gc = st;
-    sw.classList.toggle('hidden', st === 'unavailable'); sw.setAttribute('aria-checked', String(st === 'on')); sw.setAttribute('aria-busy', String(st === 'turning'));
+    sw.classList.toggle('hidden', closed); sw.setAttribute('aria-checked', String(st === 'on' || st === 'held')); sw.setAttribute('aria-busy', String(st === 'turning'));
     sw.setAttribute('aria-label', st === 'checking' || st === 'turning' ? 'In-game changes: ' + say[0].toLowerCase() + '. Press to keep them off' : 'In-game changes');
     document.getElementById('gcState').textContent = 'In-game changes: ' + say[0] + '.';
     document.getElementById('gcText').textContent = say[1] + (st === 'on' && window.D2RC_CLOUD && typeof PAGE === 'string' && PAGE === 'loadouts' ? ' Applying a build is not available yet.' : '');
   }
   // On turns off, off asks to turn on. While the setting is being checked or turned on a press means: keep it off
-  function pressChanges(){ if (gcShown === 'on' || gcShown === 'checking' || gcShown === 'turning') askChanges(false); else if (gcShown === 'off' || gcShown === 'untold') askChanges(true); }
+  function pressChanges(){ if (gcShown === 'on' || gcShown === 'held' || gcShown === 'checking' || gcShown === 'turning') askChanges(false); else if (gcShown === 'off' || gcShown === 'untold') askChanges(true); }
   window.drawChanges = drawChanges;
 
   // loading flag for skeletons: pages set state.scanning while they read from Bungie

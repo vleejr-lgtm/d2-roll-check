@@ -1900,7 +1900,7 @@ function changesState(){
 let askingChanges = 0;   // 1: the question is open, 2: the server is asked
 const turningOn = () => askingChanges === 2;
 async function askChanges(on){
-  const owner = acctOwnerNow(), was = changesState(); if (askingChanges && on || !owner || !(on ? ['on', 'off'] : ['on', 'off', 'checking']).includes(was)) return false;
+  const owner = acctOwnerNow(), was = changesState(); if (askingChanges && on || !owner || !(on ? ['on', 'off'] : ['on', 'off', 'checking', 'unavailable']).includes(was)) return false;   // off is never refused, also while changes are closed
   if (on){
     askingChanges = 1;
     try {

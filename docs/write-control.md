@@ -40,6 +40,8 @@ After a database restore, run `worker/app/ops/post-restore.sql` as always: it cl
   is reported as that. This can take up to 20 seconds.
 - Open pages learn it from their next refused change or their next read of the setting.
 - While the switch is closed to an account, the server stores no new "on" for it.
+- A player can turn their own setting off at any time. While changes are closed and the setting is still on, the pages with
+  gear, the account menu and Settings offer that, and nothing else.
 
 ## A change the server never finished
 
