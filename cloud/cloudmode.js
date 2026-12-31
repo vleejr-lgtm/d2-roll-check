@@ -325,7 +325,7 @@
   };
   root.gameWritesEnabled = () => M.session && M.session.signedIn ? M.session.writesEnabled === true : false;
   // the account's own setting as the server holds it, whether or not changes are open: what is left to turn off while they are closed
-  root.gameConsentSaved = () => !!(M.session && M.session.signedIn && M.session.consentOn === true);
+  root.gameConsentSaved = () => !!(M.session && M.session.signedIn && M.session.consentOn === true && !root.gcUntold(M.session.owner) && !root.gcHalt(M.session.owner));
   root.gameWritesBlocked = NO_WRITES;   // informational only: no caller reads this today
   // Off and not known yet are different facts. A page that comes back to the front reads its session again and does not know
   // the setting until the next answer; so does one whose read failed. Nothing is sent then, but it is not "turned off" either:

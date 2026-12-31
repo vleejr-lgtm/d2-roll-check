@@ -285,19 +285,22 @@
     turning: ['Turning on', 'Waiting for the server. Until then nothing is sent.'],
     checking: ['Checking', 'Until your setting is known, nothing is sent.'], unavailable: ['Not available', 'This app can show your gear but not change it.'],
     // changes are closed (the global switch, or this deployment) and this account's own setting is still on: off stays reachable
-    held: ['Not available', 'Nothing can be changed now, but your own setting is still on. Turn it off here if you do not want it to count again later.'] };
+    held: ['Not available', 'Nothing can be changed now, but your own setting is still on. Turn it off here if you do not want it to count again later.'],
+    untoldClosed: ['Off in this browser', 'The server could not be told yet, so your setting can still be on there. The app keeps trying while it is open.'] };
   let gcShown = '', gcSaid = '';
   function drawChanges(){
     let st = typeof window.changesState === 'function' ? changesState() : ''; if (st === 'off' && turningOn()) st = 'turning'; else if (st === 'off' && gcUntold(acctOwnerNow()) === 2) st = 'untold';
     else if (st === 'unavailable') st = gcUntold(acctOwnerNow()) === 2 ? 'untoldClosed' : typeof window.gameConsentSaved === 'function' && gameConsentSaved() ? 'held' : st;
     gcShown = st;
-    const say = GC_SAYS[st === 'untoldClosed' ? 'untold' : st], closed = st === 'unavailable' || st === 'untoldClosed', m = document.getElementById('gcMenu'), bar = document.getElementById('gcBar'), sw = document.getElementById('gcSwitch'), live = document.getElementById('gcLive');
-    if (live && say && st !== 'checking' && st !== 'turning'){ if (gcSaid && gcSaid !== st) live.textContent = 'In-game changes: ' + say[0] + '.'; gcSaid = st; }
-    if (m){ m.classList.toggle('hidden', !say); if (say){ m.lastChild.textContent = st === 'held' ? 'On. Turn off' : say[0]; m.setAttribute('aria-checked', String(st === 'on' || st === 'held')); m.setAttribute('aria-disabled', String(closed)); m.dataset.gc = st; } }
+    const say = GC_SAYS[st], closed = st === 'unavailable' || st === 'untoldClosed', m = document.getElementById('gcMenu'), bar = document.getElementById('gcBar'), sw = document.getElementById('gcSwitch'), live = document.getElementById('gcLive');
+    if (live && say && st !== 'checking' && st !== 'turning'){ if (gcSaid && gcSaid !== st) live.textContent = gcSaid === 'held' && st === 'unavailable' ? 'Your own setting for in-game changes is now off.' : 'In-game changes: ' + say[0] + '.'; gcSaid = st; }
+    if (m){ m.classList.toggle('hidden', !say); if (say){ m.lastChild.textContent = st === 'held' ? 'Still on. Turn off' : say[0]; m.setAttribute('aria-checked', String(st === 'on' || st === 'held')); m.setAttribute('aria-disabled', String(closed)); m.dataset.gc = st; } }
     if (!bar) return; bar.classList.toggle('hidden', !say); if (!say) return;
     if (bar.dataset.gc === st) return; bar.dataset.gc = st;
-    sw.classList.toggle('hidden', closed); sw.setAttribute('aria-checked', String(st === 'on' || st === 'held')); sw.setAttribute('aria-busy', String(st === 'turning'));
-    sw.setAttribute('aria-label', st === 'checking' || st === 'turning' ? 'In-game changes: ' + say[0].toLowerCase() + '. Press to keep them off' : 'In-game changes');
+    const had = document.activeElement === sw;   // a switch that goes away leaves the focus at its line, not on the page's start
+    sw.classList.toggle('hidden', closed); if (had && closed){ bar.tabIndex = -1; bar.focus(); }
+    sw.setAttribute('aria-checked', String(st === 'on' || st === 'held')); sw.setAttribute('aria-busy', String(st === 'turning'));
+    sw.setAttribute('aria-label', st === 'checking' || st === 'turning' ? 'In-game changes: ' + say[0].toLowerCase() + '. Press to keep them off' : st === 'held' ? 'Your saved setting for in-game changes' : 'In-game changes');
     document.getElementById('gcState').textContent = 'In-game changes: ' + say[0] + '.';
     document.getElementById('gcText').textContent = say[1] + (st === 'on' && window.D2RC_CLOUD && typeof PAGE === 'string' && PAGE === 'loadouts' ? ' Applying a build is not available yet.' : '');
   }
