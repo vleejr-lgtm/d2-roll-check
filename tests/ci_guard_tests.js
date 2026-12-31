@@ -101,7 +101,7 @@ const tracked = cp.execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding
 // deliberate enable is now expected to live (staging only, confirmed above, section by section) -- exempted
 // by exact path, never by a loose pattern, so this scan still catches the same text appearing anywhere else.
 const enabling = tracked.filter(f => f !== 'worker/app/wrangler.toml' && (() => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } })());
-ok(tracked.length > 50 && !enabling.length, 'nothing outside wrangler.toml\'s own reviewed staging value turns live changes on', enabling);
+ok(tracked.length > 50 && !enabling.length, 'nothing outside wrangler.toml\'s own reviewed staging and production values turns live changes on', enabling);
 // negative control: stripping the exemption out of a copy of this scan would flag wrangler.toml itself
 const strippedOfExemption = tracked.filter(f => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } });
 ok(strippedOfExemption.includes('worker/app/wrangler.toml'), 'negative control: without the exemption, the scan would correctly flag wrangler.toml -- the exemption is load-bearing, not papering over an empty check');
