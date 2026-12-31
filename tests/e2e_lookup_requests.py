@@ -47,7 +47,7 @@ def weapon(W, base, per_column, mods, mws):
     lite[str(W)] = {"displayProperties": w["displayProperties"], "itemTypeDisplayName": "Hand Cannon", "itemType": 3, "inventory": {"tierType": 5, "bucketTypeHash": 1498876634}}
     return {'cols': cols, 'mods': modh, 'mws': mwh}
 FITS, BIG, OTHER = 9000, 9001, 9002
-a = weapon(FITS, 10000, 15, 30, 50)    # 60 perks, 80 mod and masterwork options
+a = weapon(FITS, 10000, 8, 20, 30)      # 32 perks, 50 mod and masterwork options: all of it under one minute's allowance
 b = weapon(BIG, 20000, 36, 20, 30)     # 144 perks: more than a minute's allowance by itself
 weapon(OTHER, 30000, 36, 2, 2)
 for t, h, v in (('DestinySocketTypeDefinition', 801, {"plugWhitelist": [{"categoryIdentifier": "v400.plugs.weapons.masterworks.stat.range"}]}),
@@ -99,16 +99,24 @@ async def main():
             print('  MEASURE fits, open: requests %d, refused %d, seconds %.1f, perk buttons %d, error %s' % (n, refused, time.time() - t0, shown[0], shown[1]), flush=True)
             opts = {h for h in a['mods'] + a['mws']}
             read = [int(x[2][1]) for x in log if x[2][0] == 'DestinyInventoryItemDefinition']
-            check(shown == [60, False] and refused == 0, 'all 60 perks, no refusal, no error', (shown, refused))
-            check(len([h for h in read if h in opts]) <= 2, "only the copy's own mod and masterwork are read, not the 80 options", [h for h in read if h in opts][:5])
+            check(shown == [32, False] and refused == 0, 'all 32 perks, no refusal, no error', (shown, refused))
+            check(len([h for h in read if h in opts]) <= 2, "only the copy's own mod and masterwork are read, not the 50 options", [h for h in read if h in opts][:5])
             check(len(read) == len(set(read)), 'no definition is asked for twice')
             if not ONLY:
-                await p.click('#dbody [data-roll="pve"]'); await until(p, "document.querySelector('#dbody .rollstat')", 90)
+                await p.click('#dbody [data-roll="pve"]'); await until(p, "document.querySelector('#dbody .rollstat')", 5)
+                check(await p.evaluate("Object.keys(D.preview).length") == 2, 'the recommended perks show at once, before the options are read')
+                await until(p, "D.extra[4] !== undefined", 90)
                 read = [int(x[2][1]) for x in log if x[1] == 200 and x[2][0] == 'DestinyInventoryItemDefinition']
                 check(await p.evaluate("D.extra[4]") == a['mws'][9], 'a recommended roll that names a masterwork previews it', await p.evaluate("JSON.stringify(D.extra)"))
                 check(opts <= set(read) and len(read) == len(set(read)), 'the options were then read, each once', len(set(read) & opts))
-                check(await p.evaluate("document.querySelectorAll('#dbody .mod-o').length") == 30 and await p.evaluate("document.querySelectorAll('#dbody .mw-o').length") == 2 and not await p.locator('#dbody [data-more]').count(), 'mods and masterwork are drawn as before')
+                check(await p.evaluate("document.querySelectorAll('#dbody .mod-o').length") == 20 and await p.evaluate("document.querySelectorAll('#dbody .mw-o').length") == 2 and not await p.locator('#dbody [data-more]').count(), 'mods and masterwork are drawn as before')
                 print('  MEASURE fits, with options opened: requests %d, refused %d' % counts(log), flush=True)
+            if not ONLY:   # a second look: the player picks while the options are still being read
+                await p.evaluate('closeDetail(); openDetail(null, %d); 0' % FITS); await until(p, READY, 60)
+                await p.evaluate("entMem.forEach((v, k) => entMem.delete(k)); window.__gate = new Promise(r => { window.__go = r; }); window.__em = entMany; entMany = async (...x) => { await window.__gate; return window.__em(...x); }; 0")
+                await p.click('#dbody [data-roll="pve"]'); await p.click('#dReset'); await p.evaluate('window.__go(); entMany = window.__em; 0'); await until(p, 'D.data.mods && D.data.mws', 90); await asyncio.sleep(0.3)
+                check(await p.evaluate('JSON.stringify([D.preview, D.extra, D.roll])') == '[{},{},null]', 'a Reset made while the options were read stands', await p.evaluate('JSON.stringify([D.preview, D.extra, D.roll])'))
+                check(await p.evaluate("document.querySelectorAll('#dExtraNote').length") <= 1, 'one note at most')
             check(not perr, 'no page errors', perr[:3]); await ctx.close()
 
             print('B. a weapon that does not fit', flush=True)

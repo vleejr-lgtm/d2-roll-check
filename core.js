@@ -1184,7 +1184,7 @@ const entMiss = new WeakMap();
 async function entMany(type, hashes, patient){
   const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
   await primeDefs(type, list);
-  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = patient ? await patiently(() => ent(type, h, patient), patient) : await ent(type, h); if (patient && patient.got) patient.got(); } catch (e){ if (e.gone) throw e; miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
+  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = patient ? await patiently(() => ent(type, h, patient), patient) : await ent(type, h); if (patient && patient.got) patient.got(); } catch (e){ if (e.gone || (patient && e.rateWait)) throw e; miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
   entMiss.set(out, miss);
   return out;
 }

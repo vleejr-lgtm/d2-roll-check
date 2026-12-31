@@ -1535,7 +1535,7 @@ function loadExtras(){
   return data.extras = (async () => {
     const { def, plugs, scaled, statDefs, modPool, mwPool } = data;
     const more = await entMany('DestinyInventoryItemDefinition', modPool.concat(mwPool), patient);
-    const miss = entFailed(more); if (miss) throw miss.first;
+    const miss = entFailed(more); if (miss && !Object.keys(more).length) throw miss.first;
     Object.assign(plugs, more);
     Object.assign(statDefs, await entMany('DestinyStatDefinition', modPool.concat(mwPool).flatMap(h => ((plugs[h] || {}).investmentStats || []).map(s => s.statTypeHash)).filter(h => !statDefs[h]), patient));
     // weapon mods: one per name, real mods only
@@ -1559,16 +1559,23 @@ function loadExtras(){
     return true;
   })().catch(e => {
     data.extras = null;
-    const n = $('dbody').querySelector('#dExtraNote'); if (n && !e.gone && D.seq === seq) n.textContent = 'The options could not be read: ' + e.message;
+    if (!e.gone && D.seq === seq) extraNote('The options could not be read: ' + e.message);
     return false;
   });
+}
+// the one line under the options' place: kept and reused, never a second one
+function extraNote(text){
+  let n = $('dbody').querySelector('#dExtraNote');
+  const at = $('dbody').querySelector('[data-more]') || $('dbody').querySelector('[data-roll]');
+  if (!n && at){ at.insertAdjacentHTML('afterend', '<div class="dim-lbl" id="dExtraNote" role="status"></div>'); n = $('dbody').querySelector('#dExtraNote'); }
+  if (n) n.textContent = text;
 }
 // what a waiting panel says, in the given element
 function panelWaits(seq, where){
   let got = 0;
   const say = t => { const n = $('dbody').querySelector(where); if (n && D.seq === seq) n.textContent = t; };
   return { alive: () => D.seq === seq && !$('detail').classList.contains('hidden'), got: () => { got++; },
-    onWait: s => say('Bungie data is busy (' + got + ' read). It goes on by itself in ' + s + ' s.') };
+    onWait: s => say('Bungie data is busy (' + got + ' read). It goes on by itself in ' + (s > 10 ? Math.ceil(s / 10) * 10 : s) + ' s.') };
 }
 
 function interp(v, st){
@@ -1598,7 +1605,7 @@ async function openDetail(item, hash){
   D.item = item; D.preview = {}; D.extra = {}; D.data = null; D.roll = null; D.rolls = null; D.whyOpen = [];
   if (item && window.PerkPanel) PerkPanel.reset(item.id);   // a fresh panel unless a change for this copy is running
   $('detail').classList.remove('hidden');
-  $('dbody').innerHTML = '<div class="dloading"><div id="dLoadNote" role="status">Loading perks and stats from Bungie...</div><div class="bar" style="margin-top:14px"><button class="ghost" id="dClose2">Close</button></div></div>';
+  $('dbody').innerHTML = '<div class="dloading"><div id="dLoadNote" role="status" aria-live="polite" aria-atomic="true">Loading perks and stats from Bungie...</div><div class="bar" style="margin-top:14px"><button class="ghost" id="dClose2">Close</button></div></div>';
   $('dClose2').onclick = closeDetail;
   try {
     const data = await loadDetail(hash, item, panelWaits(seq, '#dLoadNote'));
@@ -1772,7 +1779,7 @@ function renderDetail(){
     '<div id="dtip" class="dtip hidden"></div>';
   $('dbody').querySelectorAll('[data-more]').forEach(b => b.onclick = () => {
     $('dbody').querySelectorAll('[data-more]').forEach(x => x.disabled = true);
-    b.insertAdjacentHTML('afterend', '<div class="dim-lbl" id="dExtraNote" role="status">Reading the options...</div>');
+    extraNote('Reading the options...');
     loadExtras().then(ok => { if (!ok) $('dbody').querySelectorAll('[data-more]').forEach(x => x.disabled = false); });
   });
   $('dbody').querySelectorAll('[data-evpref]').forEach(cb => cb.onchange = () => {
@@ -1811,10 +1818,11 @@ function renderDetail(){
   });
   if ($('dEnh')) $('dEnh').onclick = () => { D.enh = !D.enh; ls.set('enhPerks', D.enh ? '1' : '0'); renderDetail(); };
   // a recommended roll can name a mod or a masterwork: those options are read first, once, when a list entry needs them
-  const needsExtras = () => {
+  const needsExtras = k => {   // the lists the clicked button uses (rollsFor)
     if (D.data.mods && D.data.mws) return false;
     const names = new Set(columns.flatMap(c => c.pool.map(h => normName(plugName(h)))));
-    return ((state.wl && state.wl.good.get(def.hash)) || []).some(e => e.p.some(h => !names.has(normName(nameOf(h)))));
+    const all = ((state.wl && state.wl.good.get(def.hash)) || []).filter(e => e.p.length), tagged = all.filter(e => e.m);
+    return (tagged.length ? tagged.filter(e => e.m === k || e.m === 'both') : all).some(e => e.p.some(h => !names.has(normName(nameOf(h)))));
   };
   const showRoll = k => {
     const list = (D.rolls || (D.rolls = { pve: rollsFor('pve'), pvp: rollsFor('pvp') }))[k]; if (!list.length) return;
@@ -1832,13 +1840,19 @@ function renderDetail(){
       previewRoll({ picks, mod: 0, mw: 0 });
       D.roll = { mode: 'mine', idx: 0, label: 'My god roll' };
       renderDetail();
-    } else if (needsExtras()){
-      const seq = D.seq;
-      $('dbody').querySelectorAll('[data-roll]').forEach(x => x.disabled = true);
-      b.insertAdjacentHTML('afterend', '<div class="dim-lbl" id="dExtraNote" role="status">Reading the options...</div>');
-      // the roll is shown also when its options cannot be read: the perks are what matters
-      loadExtras().then(() => { if (D.seq === seq) showRoll(k); });
-    } else showRoll(k);
+    } else {
+      const wanted = needsExtras(k);
+      showRoll(k);
+      if (!wanted || !D.roll || D.roll.mode !== k) return;
+      // what this click set: a pick, a reset or another roll made while the options are read leaves it alone
+      const seq = D.seq, idx = D.roll.idx, stamp = () => JSON.stringify([D.preview, D.extra, D.roll && D.roll.mode, D.roll && D.roll.idx]), was = stamp();
+      extraNote('Reading the mod and masterwork options...');
+      loadExtras().then(ok => {
+        if (!ok || D.seq !== seq || stamp() !== was) return;
+        const list = (D.rolls || (D.rolls = { pve: rollsFor('pve'), pvp: rollsFor('pvp') }))[k], roll = list[idx];
+        if (roll){ previewRoll(roll); renderDetail(); }
+      });
+    }
   });
   $('dClose').onclick = closeDetail;
   // a transient preview reset only: perk, mod and masterwork picks and the recommended roll. Never a request, never the
