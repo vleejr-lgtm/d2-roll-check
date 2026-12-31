@@ -207,21 +207,22 @@ async def work(pw, engine, app, ask, writes, width):
     # "on" is back first. The "off" must not count as settled by its own, older answer
     await settle(False); P['how'], P['gate'], P['arrived'] = 'hung', asyncio.Event(), 0; hung = P['gate']; await a.evaluate("window.D2RC_TIMEOUT_SCALE = .3; setGameChanges('%s', true, 'user'); 0" % ME)
     while not P['sent'][-1]: await asyncio.sleep(0.02)
-    # the "on" keeps the short time limit it was sent with; the "off" that follows gets the full one, so its answer is still
-    # awaited when it is let go, however slow the machine is
+    # the "on" keeps the short time limit it was sent with; the "off" that follows gets the full one (15 s), so that its answer
+    # is still awaited when it is let go. The check below says so when a machine was too slow for that
     await a.evaluate('window.D2RC_TIMEOUT_SCALE = 1; 0')
     await asyncio.sleep(0.2); P['how'], P['gate'], P['stored'] = 'late', asyncio.Event(), 0; told_off = P['gate']
     for _ in range(1500):   # the "on" gives up waiting, and the app tells the server "off" by itself
         if P['stored']: break
         await asyncio.sleep(0.02)
+    since = time.monotonic()   # the older "off" is on its way from about here
     offs = len(P['sent']); P['how'], P['keep'] = 'kept', asyncio.Event()
     was = server(); await a.evaluate(SAMPLE); hung.set()
     for _ in range(500):   # the hung "on" reaches the server
         if P['arrived']: break
         await asyncio.sleep(0.02)
-    await until(a, "!gcAsking('%s')" % ME, 20); late = server(); waiting = len(P['sent']) == offs
+    await until(a, "!gcAsking('%s')" % ME, 20); late = server(); waiting = P['stored'] == 1 and len(P['sent']) == offs and time.monotonic() - since < 14
     P['how'] = 'ok'; await a.evaluate('window.D2RC_TIMEOUT_SCALE = .1; 0'); told_off.set(); P['keep'].set()   # the retries back off up to 5 minutes: shortened from here on
-    check(waiting, E + 'the race was run: the older "off" was still waiting for its answer when the late "on" got in', (offs, len(P['sent'])))
+    check(waiting, E + 'the race was run: the older "off" was still waiting for its answer when the late "on" got in', (P['stored'], offs, len(P['sent']), round(time.monotonic() - since, 1)))
     await until(a, "!gcUntold('%s')" % ME, 90); await asyncio.sleep(0.3); await a.evaluate('D2RC_CLOUD.refreshChangesOn().then(() => 0)'); await asyncio.sleep(0.3)
     check([was, late] == [0, 1] and server() == 0 and await saw(a) == 0 and await a.evaluate('changesState()') == 'off', E + 'an "off" answered after a late "on" got in: told again, never settled on the older answer', (was, late, server(), await a.evaluate('changesState()')))
     await a.evaluate('window.D2RC_TIMEOUT_SCALE = 0; 0')
