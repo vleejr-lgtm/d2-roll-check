@@ -1182,9 +1182,9 @@ async function ent(type, hash, patient){
 // anything asked for is missing (with the first error), so a caller can say so instead of drawing an empty section as success.
 const entMiss = new WeakMap();
 async function entMany(type, hashes, patient){
-  const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
+  const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null, lost: false };
   await primeDefs(type, list);
-  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = patient ? await patiently(() => ent(type, h, patient), patient) : await ent(type, h); if (patient && patient.got) patient.got(); } catch (e){ if (e.gone || (patient && e.rateWait)) throw e; miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
+  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = patient ? await patiently(() => ent(type, h, patient), patient) : await ent(type, h); if (patient && patient.got) patient.got(); } catch (e){ if (e.gone || (patient && e.rateWait)) throw e; miss.n++; miss.first = miss.first || e; if (!isGoneError(e)) miss.lost = true; console.warn(type, h, e.message); } }));
   entMiss.set(out, miss);
   return out;
 }

@@ -4,6 +4,7 @@ public limit of 120 a minute refuses some. On the built cloud site with the real
      each once, and a recommended roll that names a masterwork still previews it.
   B. a weapon that does not fit: the panel says it is waiting, sends nothing until the time the server asked for is over,
      and then finishes by itself; no error. Closing a waiting panel stops its reads.
+  D. a weapon shaped like the real one reads only what is shown or counted; the rest on demand.
 D2_COUNT_ONLY=1 only prints the counts, so the same script measures an older build. Needs: npm ci in worker/app."""
 import asyncio, json, os, re, subprocess, time
 from playwright.async_api import async_playwright
@@ -50,6 +51,45 @@ FITS, BIG, OTHER = 9000, 9001, 9002
 a = weapon(FITS, 10000, 8, 20, 30)      # 32 perks, 50 mod and masterwork options: all of it under one minute's allowance
 b = weapon(BIG, 20000, 36, 20, 30)     # 144 perks: more than a minute's allowance by itself
 weapon(OTHER, 30000, 36, 2, 2)
+# shaped like the real Fatebringer (issue 230 follow-up): every perk has an enhanced twin of the same name, a kill tracker
+# socket sits among the perks, empty and cosmetic sockets have defaults, mods come in pairs, masterworks in tiers
+def real(W, base):
+    cols, every = [], {'enh': [], 'trackers': [], 'blank': []}
+    for c, (cat, typ, pairs) in enumerate((('barrels', 'Barrel', 14), ('magazines', 'Magazine', 14), ('frames', 'Trait', 12), ('frames', 'Trait', 12))):
+        hs = []
+        for n in range(pairs):
+            for enh in (0, 1):
+                h = base + c * 100 + n * 2 + enh; hs.append(h)
+                item(h, 'Twin %d %d' % (c, n), ('Enhanced ' if enh else '') + typ, cat, [(S_RANGE, 2 + 2 * enh)])
+                if enh: every['enh'].append(h)
+        cols.append(hs); define('DestinyPlugSetDefinition', base + 1 + c, {"reusablePlugItems": [{"plugItemHash": h, "currentlyCanRoll": True} for h in hs]})
+    every['trackers'] = [base + 400 + n for n in range(15)]
+    for h in every['trackers']: item(h, 'Tracker %d' % h, 'Kill Tracker', 'v400.plugs.weapons.masterworks.trackers')
+    blanks = [base + 450, base + 451, base + 452]; every['blank'] = blanks
+    for h, nm in zip(blanks, ('Default Shader', 'Empty Memento Socket', 'Empty Mod Socket')): item(h, nm, '', 'shader')
+    mods = [base + 500 + n for n in range(20)]
+    for n, h in enumerate(mods): item(h, 'Pair Mod %d' % (n // 2), 'Enhanced Weapon Mod' if n % 2 else 'Weapon Mod', 'v400.weapon.mod_guns')
+    mws, keep = [], []
+    for n in range(1, 10):
+        h = base + 700 + n; mws.append(h); item(h, 'Tier %d: Range' % n, 'Masterwork', 'v400.plugs.weapons.masterworks.stat.range', [(S_RANGE, n)])
+    for n in range(3):
+        h = base + 750 + n; mws.append(h); keep.append(h); item(h, 'Masterworked: Range', '', 'v400.plugs.weapons.masterworks.stat.range', [(S_RANGE, 10)])
+    for k, hs in ((5, mws), (6, [blanks[2]] + mods), (7, every['trackers'])): define('DestinyPlugSetDefinition', base + k, {"reusablePlugItems": [{"plugItemHash": h} for h in hs]})
+    entries = [{"socketTypeHash": 803, "singleInitialItemHash": hs[0], "randomizedPlugSetHash": base + 1 + n} for n, hs in enumerate(cols)]
+    entries += [{"socketTypeHash": 801, "singleInitialItemHash": mws[0], "reusablePlugSetHash": base + 5},
+                {"socketTypeHash": 802, "singleInitialItemHash": blanks[2], "reusablePlugSetHash": base + 6},
+                {"socketTypeHash": 804, "singleInitialItemHash": every['trackers'][0], "reusablePlugSetHash": base + 7},
+                {"socketTypeHash": 805, "singleInitialItemHash": blanks[0]}, {"socketTypeHash": 803, "singleInitialItemHash": blanks[1]}]
+    w = {"hash": W, "displayProperties": {"name": "Cannon %d" % W, "icon": "/w.png"}, "itemTypeDisplayName": "Hand Cannon",
+         "investmentStats": [{"statTypeHash": S_RANGE, "value": 40}], "stats": {"statGroupHash": 600, "stats": {}},
+         "sockets": {"socketEntries": entries, "socketCategories": [{"socketCategoryHash": CAT_PERKS, "socketIndexes": [0, 1, 2, 3, 6]}, {"socketCategoryHash": CAT_MODS, "socketIndexes": [4, 5, 8]}, {"socketCategoryHash": 2048875504, "socketIndexes": [7]}]}}
+    ents['/Platform/Destiny2/Manifest/DestinyInventoryItemDefinition/%d/' % W] = w
+    lite[str(W)] = {"displayProperties": w["displayProperties"], "itemTypeDisplayName": "Hand Cannon", "itemType": 3, "inventory": {"tierType": 5, "bucketTypeHash": 1498876634}}
+    return dict(every, cols=cols, mods=mods, mws=mws, keep=keep)
+REAL = 9003
+r = real(REAL, 40000)
+define('DestinySocketTypeDefinition', 804, {"plugWhitelist": [{"categoryIdentifier": "v400.plugs.weapons.masterworks.trackers"}, {"categoryIdentifier": "v400.weapon.mod_empty"}]})
+define('DestinySocketTypeDefinition', 805, {"plugWhitelist": [{"categoryIdentifier": "shader"}]})
 for t, h, v in (('DestinySocketTypeDefinition', 801, {"plugWhitelist": [{"categoryIdentifier": "v400.plugs.weapons.masterworks.stat.range"}]}),
                 ('DestinySocketTypeDefinition', 802, {"plugWhitelist": [{"categoryIdentifier": "v400.weapon.mod_guns"}]}),
                 ('DestinySocketTypeDefinition', 803, {"plugWhitelist": [{"categoryIdentifier": "frames"}]}),
@@ -143,6 +183,31 @@ async def main():
                 await p.click('#dClose2'); await asyncio.sleep(3); n = len(log); await asyncio.sleep(65)
                 check(len(log) == n and await p.evaluate("document.getElementById('detail').classList.contains('hidden')"), 'no further reads, and the panel stays closed', (n, len(log)))
                 check(not perr, 'no page errors', perr[:3]); await ctx.close()
+
+            print('D. a weapon shaped like the real one: only what is shown or counted is read', flush=True)
+            await wait_minute(); ctx, p, log, perr = await cold(); t0 = time.time()
+            await p.evaluate("window.__early = null; openLookup(%d); 0" % REAL)
+            if not ONLY:
+                await until(p, "document.querySelector('#dEarlyPerks p') || document.querySelector('#dbody .pcols .pcol')", 60)
+            await until(p, READY, 200)
+            read = lambda: [int(x[2][1]) for x in log if x[1] == 200 and x[2][0] == 'DestinyInventoryItemDefinition']
+            n, refused = counts(log); shown = await p.evaluate("[document.querySelectorAll('#dbody .perk-o').length, !!document.querySelector('#dbody .dloading.err'), [...document.querySelectorAll('#dbody .pcol')].length]")
+            print('  MEASURE real, open: requests %d, refused %d, seconds %.1f, perk buttons %d, columns %d' % (n, refused, time.time() - t0, shown[0], shown[2]), flush=True)
+            check(shown == [52, False, 4] and refused == 0 and n < 70, 'four columns and 52 perks, no refusal', (shown, n, refused))
+            check(not (set(read()) & set(r['enh'] + r['trackers'] + r['blank'])), 'no hidden twin, tracker or empty socket plug is read', sorted(set(read()) & set(r['enh'] + r['trackers'] + r['blank']))[:6])
+            if not ONLY:
+                rng = "[...document.querySelectorAll('#dbody .stat, #dbody .dstat')].map(e => e.textContent).join('|') || JSON.stringify(calcStats(Object.assign({}, D.base, D.preview, D.extra)).map(s => s.value))"
+                await p.click('#dbody [data-more]'); await until(p, 'D.data.mods && D.data.mws', 90)
+                n, refused = counts(log)
+                print('  MEASURE real, options opened: requests %d, refused %d' % (n, refused), flush=True)
+                check(refused == 0 and await p.evaluate("document.querySelectorAll('#dbody .mod-o').length") == 10 and await p.evaluate('D.data.mws.length') == 1
+                      and await p.evaluate('D.data.mws[0].val') == 10 and await p.evaluate('D.data.mws[0].h') == r['keep'][0], 'mods and the masterwork are the same choices, without a refusal', (refused, await p.evaluate('JSON.stringify([D.data.mods.length, D.data.mws])')))
+                check(not (set(read()) & set(r['mws'][1:9])), "only the copy's own lower tier is read, not the other eight")
+                pick = "calcStats({0: D.data.columns[0].%s[0]}).find(s => s.name === 'Range').value"
+                normal = await p.evaluate(pick % 'opts'); await p.click('#dbody #dEnh'); await until(p, "D.enh && document.querySelector('#dEnh.on')", 90)
+                check(await p.evaluate(pick % 'optsEnh') == normal + 2 and await p.evaluate("document.querySelectorAll('#dbody .perk-o').length") == 52, 'the Enhanced toggle reads the twins, then shows their own stats', (normal, await p.evaluate(pick % 'optsEnh')))
+                check(set(r['enh']) <= set(read()) and len(read()) == len(set(read())), 'each twin read once')
+            check(not perr, 'no page errors', perr[:3]); await ctx.close()
             await br.close()
         finally:
             try: srv.stdin.close(); srv.wait(timeout=20)
