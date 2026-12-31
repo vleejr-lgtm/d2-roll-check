@@ -313,14 +313,14 @@
   function modsFrom(lo, snap, plugCategoryOf){
     if (!plugCategoryOf){ lo.known.mods = snap.socketsKnown ? 'partial' : 'unavailable'; return; }
     const mods = [], cos = {};
-    let any = false;
+    let any = false, unread = false;   // a null category = that plug's definition has not been read: never counted as "no mod"
     for (const x of lo.items){
       if (!ARMOR_SLOTS.includes(x.slot) || !x.sockets) continue;
       any = true;
-      for (const h of x.sockets){ if (!h) continue; const c = plugCategoryOf(h); if (isArmorMod(c)) mods.push(h); else if (isCosmetic(c)) (cos[x.slot] = cos[x.slot] || []).push(h); }
+      for (const h of x.sockets){ if (!h) continue; const c = plugCategoryOf(h); if (c === null) unread = true; if (isArmorMod(c)) mods.push(h); else if (isCosmetic(c)) (cos[x.slot] = cos[x.slot] || []).push(h); }
     }
-    lo.mods = any ? mods : null;
-    lo.known.mods = any ? (mods.length ? 'read' : 'empty') : 'unavailable';
+    lo.mods = any && (mods.length || !unread) ? mods : null;
+    lo.known.mods = !any ? 'unavailable' : unread ? 'partial' : mods.length ? 'read' : 'empty';
     lo.cosmetics = any ? { bySlot: cos } : null;
     lo.known.cosmetics = any ? 'partial' : 'unavailable';
   }

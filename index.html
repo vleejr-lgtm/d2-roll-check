@@ -1455,7 +1455,42 @@ function previewRoll(roll){
 }
 
 /* The weapon panel reads many definitions, one request each on a phone (issue 230): refused ones are waited for, not given up
-   (patiently). Mod and masterwork options are read only when the player opens them or asks for a recommended roll. */
+   (patiently). Mod and masterwork options are read only when the player opens them or asks for a recommended roll.
+   The public limit is 120 requests a minute, so what is neither shown nor counted is not read: the item names list already
+   holds its name, icon and type (a "stub"). Only for Look up: an owned copy's plugs go to Apply and are all read. */
+const CAT_COSMETIC = 2048875504;
+const liteName = h => (state.defs[h] || {}).n || '';
+function liteDef(h){
+  const l = state.defs[h];
+  return l && l.n ? { displayProperties: { name: l.n, icon: l.i, description: '' }, itemTypeDisplayName: l.t || '', investmentStats: [], stub: true } : null;
+}
+// which plugs can wait: empty, cosmetic and tracker sockets' defaults (stubs), and the twin of each enhanced / normal pair
+// that the Enhanced toggle is not showing (hidden: its hash -> the shown twin). Defaults in a perk column are always read.
+function laterPlugs(entries, cats, rawCols, trackers){
+  const stubs = {}, hidden = {};
+  const cosmetic = new Set((cats.find(c => c.socketCategoryHash === CAT_COSMETIC) || {}).socketIndexes || []);
+  const defaults = new Set(entries.map(e => e.singleInitialItemHash).filter(Boolean));
+  const shown = new Set(rawCols.flatMap(c => c.pool));
+  entries.forEach((e, k) => {
+    const h = e.singleInitialItemHash, stub = h && !shown.has(h) && liteDef(h);
+    if (stub && (cosmetic.has(k) || trackers.has(k) || /^empty /i.test(liteName(h)))) stubs[h] = stub;
+  });
+  for (const c of rawCols){
+    const pairs = new Map();
+    for (const h of c.pool){
+      if (!liteName(h)) continue;
+      const k = normName(liteName(h)), v = pairs.get(k) || {};
+      const way = /enhanced/i.test(state.defs[h].t || '') ? 'enh' : 'normal';
+      v[way] = v[way] || h; pairs.set(k, v);
+    }
+    for (const v of pairs.values()){
+      if (!v.enh || !v.normal) continue;
+      const later = D.enh ? v.normal : v.enh;
+      if (!defaults.has(later)) hidden[later] = D.enh ? v.enh : v.normal;
+    }
+  }
+  return { stubs, hidden };
+}
 async function loadDetail(hash, item, patient){
   const one = (t, h) => patiently(() => ent(t, h, patient), patient), many = (t, hs) => entMany(t, hs, patient);
   const def = await one('DestinyInventoryItemDefinition', hash);
@@ -1469,6 +1504,8 @@ async function loadDetail(hash, item, patient){
   let modIdx = entries.findIndex((e, k) => /weapon\.mod_|v400\.weapon\.mod/i.test(accepts(k)));
   let mwIdx = entries.findIndex((e, k) => /masterworks\.stat/i.test(accepts(k)));
   const extraIdx = [modIdx, mwIdx].filter(k => k >= 0);
+  // a kill tracker socket sits among the perks and never becomes a column: its options are not read
+  const trackers = new Set(perkIdx0.filter(k => { const a = accepts(k).split(' '); return a.some(c => /masterworks\.trackers/.test(c)) && a.every(c => /masterworks\.trackers|mod_empty/.test(c)); }));
   const sets = await many('DestinyPlugSetDefinition', perkIdx0.concat(extraIdx).flatMap(k => [entries[k].randomizedPlugSetHash, entries[k].reusablePlugSetHash]));
   const poolOf = (k, perk) => {
     const e = entries[k];
@@ -1482,11 +1519,16 @@ async function loadDetail(hash, item, patient){
     }
     return [...new Set(pool)];
   };
-  const rawCols = perkIdx0.map(k => ({ socketIndex: k, pool: poolOf(k, true) }));
+  const rawCols = perkIdx0.filter(k => !trackers.has(k)).map(k => ({ socketIndex: k, pool: poolOf(k, true) }));
   const modPool = modIdx >= 0 ? poolOf(modIdx) : [], mwPool = mwIdx >= 0 ? poolOf(mwIdx) : [];
   const plugHashes = rawCols.filter(c => c.socketIndex !== modIdx && c.socketIndex !== mwIdx).flatMap(c => c.pool).concat(item ? Object.values(item.cur) : entries.map(e => e.singleInitialItemHash))
     .concat(intrIdx.map(k => entries[k].singleInitialItemHash));
-  const plugs = await many('DestinyInventoryItemDefinition', plugHashes);
+  const perkCols = rawCols.filter(c => c.socketIndex !== modIdx && c.socketIndex !== mwIdx);
+  if (patient && patient.early) patient.early(perkCols);
+  const { stubs, hidden } = item ? { stubs: {}, hidden: {} } : laterPlugs(entries, cats, perkCols, trackers);
+  const plugs = await many('DestinyInventoryItemDefinition', plugHashes.filter(h => !stubs[h] && !hidden[h]));
+  Object.assign(plugs, stubs);
+  for (const h in hidden){ const stub = liteDef(h), twin = plugs[hidden[h]]; if (stub && twin) plugs[h] = Object.assign(stub, { plug: twin.plug }); }
   // no socket type info: fall back to what the copy has in each socket
   if (modIdx < 0 && item) modIdx = +(Object.keys(item.cur).find(k => isModPlug(plugs[item.cur[k]])) ?? -1);
   if (mwIdx < 0 && item) mwIdx = +(Object.keys(item.cur).find(k => isMwPlug(plugs[item.cur[k]])) ?? -1);
@@ -1534,7 +1576,11 @@ function loadExtras(){
   if (data.extras) return data.extras;
   return data.extras = (async () => {
     const { def, plugs, scaled, statDefs, modPool, mwPool } = data;
-    const more = await entMany('DestinyInventoryItemDefinition', modPool.concat(mwPool), patient);
+    // Tier 1 to 9 of a stat are never offered when its "Masterworked" version is there; a mod is listed once per name
+    const full = new Set(mwPool.map(h => (/^Masterworked: (.+)$/.exec(liteName(h)) || [])[1]).filter(Boolean)), named = new Set();
+    const ask = mwPool.filter(h => { const m = /^Tier \d+: (.+)$/.exec(liteName(h)); return !(m && full.has(m[1])); })
+      .concat(modPool.filter(h => { const k = normName(liteName(h)); if (!k) return true; if (named.has(k)) return false; named.add(k); return true; }));
+    const more = await entMany('DestinyInventoryItemDefinition', ask, patient);
     const miss = entFailed(more); if (miss && !Object.keys(more).length) throw miss.first;
     Object.assign(plugs, more);
     Object.assign(statDefs, await entMany('DestinyStatDefinition', modPool.concat(mwPool).flatMap(h => ((plugs[h] || {}).investmentStats || []).map(s => s.statTypeHash)).filter(h => !statDefs[h]), patient));
@@ -1562,6 +1608,39 @@ function loadExtras(){
     if (!e.gone && D.seq === seq) extraNote('The options could not be read: ' + e.message);
     return false;
   });
+}
+// The Enhanced toggle shows the other twin of each pair: what was left as a stub is read first, then the panel switches.
+async function toggleEnh(){
+  const data = D.data, seq = D.seq, want = !D.enh;
+  if (data.enhBusy) return;
+  const need = data.columns.flatMap(c => want ? c.optsEnh : c.opts).filter(h => data.plugs[h] && data.plugs[h].stub);
+  if (need.length){
+    data.enhBusy = true;
+    const patient = panelWaits(seq, '#dExtraNote');
+    extraNote('Reading the other version of these perks...');
+    try {
+      const got = await entMany('DestinyInventoryItemDefinition', need, patient);
+      const miss = entFailed(got); if (miss) throw miss.first;
+      Object.assign(data.statDefs, await entMany('DestinyStatDefinition', need.flatMap(h => ((got[h] || {}).investmentStats || []).map(s => s.statTypeHash)).filter(h => !data.statDefs[h]), patient));
+      Object.assign(data.plugs, got);
+    } catch (e){
+      if (!e.gone && D.seq === seq) extraNote('Those perks could not be read: ' + e.message);
+      return;
+    } finally { data.enhBusy = false; }
+  }
+  if (D.data !== data || D.seq !== seq) return;
+  D.enh = want; ls.set('enhPerks', want ? '1' : '0'); redrawKeeping();
+}
+// While the definitions load: the perks by name, from the item names list. Nothing here can be picked.
+function earlyPerks(seq, cols){
+  const box = $('dbody').querySelector('#dEarlyPerks');
+  if (!box || D.seq !== seq) return;
+  const rows = cols.map(c => {
+    const names = [...new Set(c.pool.map(h => liteName(h).replace(/^Enhanced\s+/i, '')).filter(n => n && !/^(empty|default)/i.test(n)))];
+    const type = String((state.defs[c.pool.find(h => liteName(h))] || {}).t || '').replace(/^enhanced\s+/i, '');
+    return names.length ? '<p><b>' + esc(type || 'Perk') + '</b>: ' + names.map(esc).join(', ') + '</p>' : '';
+  }).join('');
+  box.innerHTML = rows ? '<div class="dim-lbl">Perks it can have, by name. Stats and details are still loading.</div>' + rows : '';
 }
 // The options can arrive a minute after the panel was drawn: what the player has begun and not saved (the note, tag ticks)
 // and where they were typing outlive the redraw.
@@ -1617,10 +1696,12 @@ async function openDetail(item, hash){
   D.item = item; D.preview = {}; D.extra = {}; D.data = null; D.roll = null; D.rolls = null; D.whyOpen = [];
   if (item && window.PerkPanel) PerkPanel.reset(item.id);   // a fresh panel unless a change for this copy is running
   $('detail').classList.remove('hidden');
-  $('dbody').innerHTML = '<div class="dloading"><div id="dLoadNote" role="status" aria-live="polite" aria-atomic="true">Loading perks and stats from Bungie...</div><div class="bar" style="margin-top:14px"><button class="ghost" id="dClose2">Close</button></div></div>';
+  const lite = state.defs[hash] || {};
+  $('dbody').innerHTML = '<div class="dloading">' + (lite.n ? '<h3 id="dEarly">' + esc(lite.n) + '</h3><div class="dim-lbl">' + esc(lite.t || '') + '</div>' : '') +
+    '<div id="dLoadNote" role="status" aria-live="polite" aria-atomic="true">Loading perks and stats from Bungie...</div><div class="bar" style="margin-top:14px"><button class="ghost" id="dClose2">Close</button></div><div id="dEarlyPerks"></div></div>';
   $('dClose2').onclick = closeDetail;
   try {
-    const data = await loadDetail(hash, item, panelWaits(seq, '#dLoadNote'));
+    const data = await loadDetail(hash, item, Object.assign(panelWaits(seq, '#dLoadNote'), { early: cols => earlyPerks(seq, cols) }));
     if (D.seq !== seq) return;
     D.data = data;
     // starting selection: this copy's current perks, or the default plugs for a weapon you don't own
@@ -1828,7 +1909,7 @@ function renderDetail(){
     b.onclick = () => { D.extra[mwIdx] = +b.dataset.mw; if (D.extra[mwIdx] === (D.base[mwIdx] || 0)) delete D.extra[mwIdx]; renderDetail(); };
     if (+b.dataset.mw){ b.onmouseenter = () => showTip(b, b.dataset.mw); b.onmouseleave = () => tip.classList.add('hidden'); }
   });
-  if ($('dEnh')) $('dEnh').onclick = () => { D.enh = !D.enh; ls.set('enhPerks', D.enh ? '1' : '0'); renderDetail(); };
+  if ($('dEnh')) $('dEnh').onclick = toggleEnh;
   // a recommended roll can name a mod or a masterwork: those options are read first, once, when a list entry needs them
   const needsExtras = k => {   // the lists the clicked button uses (rollsFor)
     if (D.data.mods && D.data.mws) return false;

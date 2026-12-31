@@ -56,7 +56,10 @@
     return { t, c, now, net, add, acc, span(k, ms){ t[k] = Math.round(ms); }, mark(k){ if (!(('at_' + k) in t)) t['at_' + k] = Math.round(now()); },
       report(){ const o = Object.assign({}, t, c); o.cacheWarm = !!(c.defsWanted != null && !c.defsNet); return o; } };
   })();
-  async function fullDefs(hashes, label){
+  // armor definitions are one request each on a phone, 120 a minute (issue 230): a refused one is waited for and said so
+  const waits = alive => ({ alive, onWait: s => { O.loading = 'Bungie data is busy. The armor reading goes on by itself in ' + (s > 10 ? Math.ceil(s / 10) * 10 : s) + ' s.'; drawStatus(); } });
+  let reading = 0;   // the latest inventory read's ingest: an older one stops waiting
+  async function fullDefs(hashes, label, patient){
     const _t0 = PF.now(), _n0 = PF.net();
     try { return await fullDefs0(hashes, label); } finally { PF.acc('defsMs', PF.now() - _t0); PF.add('defsNet', PF.net() - _n0); }
   }
@@ -68,7 +71,7 @@
     await primeDefs('DestinyInventoryItemDefinition', real);   // 05K: the whole list at once, so trimmed local data can answer it
     for (let i = 0; i < real.length; i += 48){
       if (label){ O.loading = label + ' (' + Math.min(real.length, i + 48) + ' of ' + real.length + ')'; drawStatus(); }
-      const got = await entMany('DestinyInventoryItemDefinition', real.slice(i, i + 48));
+      const got = await entMany('DestinyInventoryItemDefinition', real.slice(i, i + 48), patient || waits());
       for (const h in got) if (got[h]) O.full[h] = Object.assign({ hash: +h }, got[h]);
     }
   }
@@ -78,16 +81,17 @@
     const _ti = PF.now();
     if (!p || !p.itemComponents || !p.itemComponents.stats){ O.items = null; return; }
     O.loading = 'Reading armor plug definitions...'; O.loadErr = ''; drawStatus();
+    const mine = ++reading, patient = waits(() => mine === reading && ticketLive(t));
     try {
       const ic = p.itemComponents, so = (ic.sockets || {}).data || {}, rp = (ic.reusablePlugs || {}).data || {};
       const armor = Object.values(snap.items).filter(r => r.it === 2 && ASLOTS.includes(r.slot));
       const pass1 = []; for (const r of armor) for (const s of ((so[r.id] || {}).sockets || [])) if (s && s.plugHash) pass1.push(s.plugHash);
       for (const c of snap.chars){ const sid = (snap.equipped[c.id] || {}).subclass; for (const h of (sid && snap.sockets[sid]) || []) if (h) pass1.push(h); }
-      await fullDefs(pass1, 'Reading armor plug definitions');
+      await fullDefs(pass1, 'Reading armor plug definitions', patient);
       if (!ticketLive(t)) return;
       const pass2 = [];
       for (const r of armor) ((so[r.id] || {}).sockets || []).forEach((s, i) => { if (s && /tuning/i.test(catOf(s.plugHash))) for (const x of (((rp[r.id] || {}).plugs || {})[i] || [])) pass2.push(x.plugItemHash); });
-      await fullDefs(pass2, 'Reading tuning options');
+      await fullDefs(pass2, 'Reading tuning options', patient);
       if (!ticketLive(t)) return;
       const inLo = id => WeaponEval.inLoadout(state.loadouts, id) === true;
       O.items = AO().fromProfile(p, { defs: state.defs, plugDefs: O.full, setOf: h => state.sets[h] ? { hash: state.sets[h], name: state.sets[h] } : null, inLoadout: inLo });
@@ -101,7 +105,7 @@
       for (const c of snap.chars){ const sid = (snap.equipped[c.id] || {}).subclass, hs = (sid && snap.sockets[sid]) || [];
         O.frags[c.id] = MR().modifiersFromPlugs(hs.filter(h => /fragments?$/i.test(catOf(h))).map(h => O.full[h]).filter(Boolean), { cls: c.cls }); }
       O.loading = 'Reading your armor mods...'; drawStatus();
-      await discoverMods(p, armor);
+      await discoverMods(p, armor, patient);
       if (!ticketLive(t)) return;
       O.loading = ''; equippedAll(); draw();
       if (O.from && O.from.modsPending) fromMods();
@@ -111,16 +115,16 @@
       // results from an older read: Auto optimize searches again (debounced); manual mode keeps them marked
       // "Inventory read again" and resultCheck refuses to apply them
       if (O.result && O.resultAt !== O.itemsAt && settings().autoRun) autoSchedule();
-    } catch (e){ O.loading = ''; O.loadErr = e.message; draw(); }
+    } catch (e){ if (e.gone || mine !== reading) return; O.loading = ''; O.loadErr = e.message; draw(); }
   }
   /* The stat and slot mods you own: the armor's mod sockets name their plug set (item definition socket entries whose
      default plug is a general or slot mod socket), and component 305's plug sets list what this account has. */
-  async function discoverMods(p, armor){
+  async function discoverMods(p, armor, patient){
     const byHash = {}; for (const r of armor) if (!byHash[r.slot]) byHash[r.slot] = r.hash;
-    const defs = await entMany('DestinyInventoryItemDefinition', Object.values(byHash));
+    const defs = await entMany('DestinyInventoryItemDefinition', Object.values(byHash), patient);
     const sets = new Set(), init = [];
     for (const h in defs){ for (const e of (((defs[h] || {}).sockets || {}).socketEntries || [])) if (e && e.singleInitialItemHash) init.push(e.singleInitialItemHash); }
-    await fullDefs(init);
+    await fullDefs(init, '', patient);
     for (const h in defs) for (const e of (((defs[h] || {}).sockets || {}).socketEntries || [])){
       const c = catOf(e.singleInitialItemHash);
       if (/^enhancements\.v2_(general|head|arms|chest|legs|class_item)/i.test(c)){ const ps = e.reusablePlugSetHash || e.randomizedPlugSetHash; if (ps) sets.add(ps); }
@@ -130,7 +134,7 @@
     add((((p.profilePlugSets || {}).data) || {}).plugs);
     for (const cid in (((p.characterPlugSets || {}).data) || {})) add((p.characterPlugSets.data[cid] || {}).plugs);
     if (!sets.size || !lists.length){ O.mods = []; O.modDefs = {}; O.modTable = null; O.modNote = !sets.size ? 'Armor mod sockets not found in the item definitions' : 'Bungie sent no unlocked mod list (plug sets) on this read'; return; }
-    await fullDefs(lists.slice(0, 400), 'Reading armor mod definitions');
+    await fullDefs(lists.slice(0, 400), 'Reading armor mod definitions', patient);
     const md = {}; for (const h of new Set(lists)) if (O.full[h]) md[h] = O.full[h];
     O.mods = B().modsFromDefs(md, owned); O.modDefs = Object.fromEntries(O.mods.map(m => [m.hash, m]));
     O.modTable = B().modTableFrom(O.mods);
