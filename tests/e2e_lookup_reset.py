@@ -78,7 +78,7 @@ async def main():
             pve = pg.locator('#dbody .rollbtn[data-roll="pve"]:not([disabled])')
             if await pve.count(): await pve.click(); await pg.wait_for_timeout(200)
             if await pg.locator('#dbody [data-more]').count(): await pg.locator('#dbody [data-more]').first.click(); await pg.wait_for_timeout(300)
-            check(await pg.locator('#dbody [data-mw]').count() > 1, '%s legendary: the masterwork options can be opened' % tag)
+            check(await pg.locator('#dbody [data-more]').count() == 0, '%s legendary: no options are left unread after opening them' % tag)
             mw = pg.locator('#dbody [data-mw]')
             if await mw.count(): await mw.last.click(); await pg.wait_for_timeout(200)
             sc = await state()

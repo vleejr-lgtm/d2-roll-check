@@ -340,7 +340,7 @@ def write_job_summary(tests, hard_failed, retried, blocked_no_retry, title='Page
 # Scheduling and sharding. Weights are rough seconds for the slowest tests (CI medians). A test with no
 # weight gets DEFAULT_WEIGHT, and a weight for a test that no longer exists is ignored: an outdated table
 # changes how fast a run is, never which tests run.
-SHARD_WEIGHTS = {'e2e_lookup_requests.py': 260, 
+SHARD_WEIGHTS = {
     'e2e_cloud_robust.py': 210, 'e2e_transfer_settle.py': 90, 'e2e_write_state.py': 170, 'e2e_write_state_webkit.py': 80, 'e2e_two_tabs.py': 110, 'e2e_two_tabs_webkit.py': 130, 'e2e_deploy_staging.py': 160, 'e2e_cloud_sync.py': 150, 'e2e_cloud_unit.py': 150,
     'e2e_write_retry.py': 140, 'e2e_cloud_refresh.py': 120, 'e2e_loadouts_init.py': 120, 'e2e_armor_mod_verify.py': 110,
     'e2e_overflow.py': 110, 'e2e_verify_evidence.py': 80, 'e2e_select_apply.py': 80, 'e2e_scan_refresh_backoff.py': 70,
