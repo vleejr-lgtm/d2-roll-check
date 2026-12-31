@@ -1,6 +1,6 @@
 # What the server stores, and for how long
 
-*Describes the live app from build `68e780a9` on.* The app runs on a Cloudflare Worker with a D1 database. "Set to" means that a cleanup is scheduled once a day to remove rows after that time. The app records the result of each run, and we have seen a successful one. We have not checked every run. If a run is missed or fails, rows stay longer.
+*Describes the live app from build `5c31ccec` on.* The app runs on a Cloudflare Worker with a D1 database. "Set to" means that a cleanup is scheduled once a day to remove rows after that time. The app records the result of each run, and we have seen a successful one. We have not checked every run. If a run is missed or fails, rows stay longer.
 
 | Data | What it is | How long | Removed by |
 |---|---|---|---|
