@@ -88,6 +88,9 @@ async def main():
     url = _paths.file_uri('index.html')
     await pg.goto(url); await pg.evaluate("() => { localStorage.clear(); localStorage.setItem('apiKey','k'); localStorage.setItem('applyPerks','1'); }"); await pg.goto(url)
     await pg.evaluate("async () => { await loadDefs(); }")
+    async def options():   # issue 230: mod and masterwork options are read when they are opened
+        if await pg.locator('#dbody [data-more]').count():
+            await pg.locator('#dbody [data-more]').first.click(); await pg.wait_for_selector('#dbody [data-more]', state='detached', timeout=10000)
     stats = lambda: pg.eval_on_selector_all('#dbody .srow', "els => els.map(e => e.innerText.replace(/\\s+/g,' ').trim())")
     sel = lambda: pg.eval_on_selector_all('.pcol', "els => els.map(c => c.querySelector('.phead').textContent + ':' + ([...c.querySelectorAll('.perk-o.sel')].map(b => b.dataset.plug).join(',')))")
     # two lists, tagged rolls: two PvE trait pairs (one backed by both lists), one PvP pair with a listed masterwork
@@ -98,6 +101,7 @@ async def main():
         { p: [101, 111, 121, 131], n: 0, m: 'pve', g: false, s: 0 },
         { p: [101, 111, 121, 132, 163], n: 0, m: 'pvp', g: true, s: 0 } ]]]), trash: new Map(), sources: ['Community', 'Aegis'], notes: [''] }; }""" % W)
     await pg.evaluate(f"() => openDetail(null, {W})"); await pg.wait_for_selector('.rollbtn', timeout=10000); await pg.wait_for_timeout(200)
+    await options()
     print('BUTTONS:', await pg.eval_on_selector_all('.rollbtn', "els => els.map(e => e.innerText.replace(/\\s+/g,' ') + (e.disabled ? ' [disabled]' : ''))"))
     print('MW options (no Blast Radius):', await pg.eval_on_selector_all('.mw-o', "els => els.map(e => e.innerText.replace(/\\s+/g,' '))"))
     await pg.click('.rollbtn[data-roll="pve"]'); await pg.wait_for_timeout(150)
@@ -118,6 +122,7 @@ async def main():
     # PvE-only weapon: PvP button disabled
     await pg.evaluate("() => { state.wl.good.set(%d, state.wl.good.get(%d).filter(e => e.m === 'pve')); }" % (W, W))
     await pg.evaluate(f"() => openDetail(null, {W})"); await pg.wait_for_selector('.rollbtn', timeout=10000); await pg.wait_for_timeout(150)
+    await options()
     print('PvE-only BUTTONS:', await pg.eval_on_selector_all('.rollbtn', "els => els.map(e => e.innerText.replace(/\\s+/g,' ') + (e.disabled ? ' [disabled]' : ''))"))
     await pg.keyboard.press('Escape')
     # your copy: PvE roll. Apply never writes directly (PR 3): it goes through the reviewed Apply god perks flow, which
@@ -130,6 +135,7 @@ async def main():
       state.chars = [{ id: 'h1', name: 'Hunter' }]; state.activeChar = 'h1';
       localStorage.removeItem('myRolls'); return openDetail(window._it, %d); }""" % (W, W))
     await pg.wait_for_selector('.rollbtn', timeout=10000); await pg.wait_for_timeout(150)
+    await options()
     print('COPY header badge:', await pg.inner_text('.dname .badge'))
     await pg.click('.rollbtn[data-roll="pve"]'); await pg.wait_for_timeout(150)
     print('COPY PvE picks:', await sel(), '| Apply enabled:', not await pg.is_disabled('#dApply'))

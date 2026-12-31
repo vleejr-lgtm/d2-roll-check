@@ -805,7 +805,7 @@ async function handleOAuthRedirect(){
 async function loadDefs(){
   if (state.defs) return state.defs;
   setStatus('Loading game data...');
-  const man = await bungie('/Destiny2/Manifest/');
+  const man = await readManifest();
   state.manVer = man.version;
   updateFooter();
   // 05K: the item names are the shared copy (manifestArmor). manifest2 is the older weapons only copy: still used while it is current.
@@ -1411,8 +1411,8 @@ function rollsFor(which){
   const untagged = !tagged.length;
   const colOf = new Map();   // perk name -> column
   for (const c of columns) for (const h of c.pool) { const p = plugs[h]; if (p) colOf.set(normName(p.displayProperties.name), c); }
-  const modBy = new Map(mods.map(h => [normName(plugs[h].displayProperties.name), h]));
-  const mwBy = new Map(mws.map(m => [normName(plugs[m.h] ? plugs[m.h].displayProperties.name : ''), m.h]));
+  const modBy = new Map((mods || []).map(h => [normName(plugs[h].displayProperties.name), h]));
+  const mwBy = new Map((mws || []).map(m => [normName(plugs[m.h] ? plugs[m.h].displayProperties.name : ''), m.h]));
   const groups = new Map();
   for (const e of ents){
     const picks = {}, traits = [];
@@ -1454,19 +1454,22 @@ function previewRoll(roll){
   if (roll.mw && D.data.mwIdx >= 0 && roll.mw !== D.base[D.data.mwIdx]) D.extra[D.data.mwIdx] = roll.mw;
 }
 
-async function loadDetail(hash, item){
-  const def = await ent('DestinyInventoryItemDefinition', hash);
+/* The weapon panel reads many definitions, one request each on a phone (issue 230): refused ones are waited for, not given up
+   (patiently). Mod and masterwork options are read only when the player opens them or asks for a recommended roll. */
+async function loadDetail(hash, item, patient){
+  const one = (t, h) => patiently(() => ent(t, h, patient), patient), many = (t, hs) => entMany(t, hs, patient);
+  const def = await one('DestinyInventoryItemDefinition', hash);
   const cats = (def.sockets && def.sockets.socketCategories) || [];
   const entries = (def.sockets && def.sockets.socketEntries) || [];
   const perkIdx0 = (cats.find(c => c.socketCategoryHash === CAT_PERKS) || {}).socketIndexes || [];
   const intrIdx = (cats.find(c => c.socketCategoryHash === CAT_INTRINSIC) || {}).socketIndexes || [];
   // socket types tell us which socket takes weapon mods and which takes the masterwork
-  const stypes = await entMany('DestinySocketTypeDefinition', entries.map(e => e.socketTypeHash).filter(Boolean));
+  const stypes = await many('DestinySocketTypeDefinition', entries.map(e => e.socketTypeHash).filter(Boolean));
   const accepts = k => ((stypes[(entries[k] || {}).socketTypeHash] || {}).plugWhitelist || []).map(w => w.categoryIdentifier || '').join(' ');
   let modIdx = entries.findIndex((e, k) => /weapon\.mod_|v400\.weapon\.mod/i.test(accepts(k)));
   let mwIdx = entries.findIndex((e, k) => /masterworks\.stat/i.test(accepts(k)));
   const extraIdx = [modIdx, mwIdx].filter(k => k >= 0);
-  const sets = await entMany('DestinyPlugSetDefinition', perkIdx0.concat(extraIdx).flatMap(k => [entries[k].randomizedPlugSetHash, entries[k].reusablePlugSetHash]));
+  const sets = await many('DestinyPlugSetDefinition', perkIdx0.concat(extraIdx).flatMap(k => [entries[k].randomizedPlugSetHash, entries[k].reusablePlugSetHash]));
   const poolOf = (k, perk) => {
     const e = entries[k];
     const ps = sets[e.randomizedPlugSetHash] || sets[e.reusablePlugSetHash];
@@ -1481,18 +1484,18 @@ async function loadDetail(hash, item){
   };
   const rawCols = perkIdx0.map(k => ({ socketIndex: k, pool: poolOf(k, true) }));
   const modPool = modIdx >= 0 ? poolOf(modIdx) : [], mwPool = mwIdx >= 0 ? poolOf(mwIdx) : [];
-  const plugHashes = rawCols.flatMap(c => c.pool).concat(modPool, mwPool).concat(item ? Object.values(item.cur) : entries.map(e => e.singleInitialItemHash))
+  const plugHashes = rawCols.filter(c => c.socketIndex !== modIdx && c.socketIndex !== mwIdx).flatMap(c => c.pool).concat(item ? Object.values(item.cur) : entries.map(e => e.singleInitialItemHash))
     .concat(intrIdx.map(k => entries[k].singleInitialItemHash));
-  const plugs = await entMany('DestinyInventoryItemDefinition', plugHashes);
+  const plugs = await many('DestinyInventoryItemDefinition', plugHashes);
   // no socket type info: fall back to what the copy has in each socket
   if (modIdx < 0 && item) modIdx = +(Object.keys(item.cur).find(k => isModPlug(plugs[item.cur[k]])) ?? -1);
   if (mwIdx < 0 && item) mwIdx = +(Object.keys(item.cur).find(k => isMwPlug(plugs[item.cur[k]])) ?? -1);
   // perk columns: only real perks (barrel, magazine, traits, origin), never mod / masterwork / empty sockets
   const columns = rawCols.filter(c => c.socketIndex !== modIdx && c.socketIndex !== mwIdx)
     .map(c => ({ socketIndex: c.socketIndex, pool: c.pool.filter(h => isPerkPlug(plugs[h])) })).filter(c => c.pool.length);
-  const sg = def.stats && def.stats.statGroupHash ? await ent('DestinyStatGroupDefinition', def.stats.statGroupHash) : null;
+  const sg = def.stats && def.stats.statGroupHash ? await one('DestinyStatGroupDefinition', def.stats.statGroupHash) : null;
   const scaled = sg ? sg.scaledStats : [];
-  const statDefs = await entMany('DestinyStatDefinition', scaled.map(s => s.statHash).concat(plugHashes.flatMap(h => ((plugs[h] || {}).investmentStats || []).map(s => s.statTypeHash))));
+  const statDefs = await many('DestinyStatDefinition', scaled.map(s => s.statHash).concat(plugHashes.flatMap(h => ((plugs[h] || {}).investmentStats || []).map(s => s.statTypeHash))));
   // collapse enhanced/normal versions of a perk into one icon; keep both so the Enhanced toggle can swap them
   let enhAvail = false;
   for (const c of columns){
@@ -1518,27 +1521,73 @@ async function loadDetail(hash, item){
     const t = ((plugs[c.opts[0]] || {}).itemTypeDisplayName || '').replace(/^enhanced\s+/i, '');
     c.label = /origin/i.test(t) ? 'Origin' : /trait/i.test(t) ? 'Perk ' + (++traitN) : (t || 'Perk');
   }
-  // weapon mods: one per name, real mods only
-  const seenMod = new Set();
-  const mods = modPool.filter(h => { const p = plugs[h]; if (!p || !isModPlug(p) || !p.displayProperties.icon || /^(empty|default)/i.test(p.displayProperties.name)) return false;
-    const k = normName(p.displayProperties.name); if (seenMod.has(k)) return false; seenMod.add(k); return true; })
-    .sort((x, y) => (plugs[x].displayProperties.name || '').localeCompare(plugs[y].displayProperties.name || ''));
-  // masterworks: the strongest option per stat (+10 at full masterwork)
-  const mwBest = new Map();
-  for (const h of mwPool){
-    const p = plugs[h]; if (!p || !isMwPlug(p)) continue;
-    const st = (p.investmentStats || []).filter(s => s.value > 0).sort((a, b) => b.value - a.value)[0];
-    if (!st) continue;
-    const prev = mwBest.get(st.statTypeHash);
-    if (!prev || st.value > prev.val) mwBest.set(st.statTypeHash, { h, stat: st.statTypeHash, val: st.value });
-  }
-  const weaponStats = new Set(scaled.map(st => st.statHash));   // only masterworks for stats this weapon actually has (no Blast Radius on a hand cannon)
-  const mws = [...mwBest.values()].filter(m => !weaponStats.size || weaponStats.has(m.stat)).sort((a, b) => ((statDefs[a.stat] || {}).displayProperties || {}).name > ((statDefs[b.stat] || {}).displayProperties || {}).name ? 1 : -1);
   let dmg = '';
-  if (def.defaultDamageTypeHash){ try { dmg = ((await ent('DestinyDamageTypeDefinition', def.defaultDamageTypeHash)).displayProperties || {}).name || ''; } catch {} }
+  if (def.defaultDamageTypeHash){ try { dmg = ((await one('DestinyDamageTypeDefinition', def.defaultDamageTypeHash)).displayProperties || {}).name || ''; } catch {} }
   const ammo = AMMO[(def.equippingBlock || {}).ammoType] || '';
   return { def, columns, plugs, scaled, statDefs, intrinsic: intrIdx.map(k => plugs[entries[k].singleInitialItemHash]).filter(Boolean),
-    modIdx, mods, mwIdx, mws, enhAvail, dmg, ammo };
+    modIdx, mods: modPool.length ? null : [], mwIdx, mws: mwPool.length ? null : [], modPool, mwPool, enhAvail, dmg, ammo };
+}
+// the mod and masterwork options, on demand. Once for a panel: a second ask joins the first
+function loadExtras(){
+  const data = D.data, seq = D.seq, patient = panelWaits(seq, '#dExtraNote');
+  if (data.mods && data.mws) return Promise.resolve(true);
+  if (data.extras) return data.extras;
+  return data.extras = (async () => {
+    const { def, plugs, scaled, statDefs, modPool, mwPool } = data;
+    const more = await entMany('DestinyInventoryItemDefinition', modPool.concat(mwPool), patient);
+    const miss = entFailed(more); if (miss && !Object.keys(more).length) throw miss.first;
+    Object.assign(plugs, more);
+    Object.assign(statDefs, await entMany('DestinyStatDefinition', modPool.concat(mwPool).flatMap(h => ((plugs[h] || {}).investmentStats || []).map(s => s.statTypeHash)).filter(h => !statDefs[h]), patient));
+    // weapon mods: one per name, real mods only
+    const seenMod = new Set();
+    data.mods = modPool.filter(h => { const p = plugs[h]; if (!p || !isModPlug(p) || !p.displayProperties.icon || /^(empty|default)/i.test(p.displayProperties.name)) return false;
+        const k = normName(p.displayProperties.name); if (seenMod.has(k)) return false; seenMod.add(k); return true; })
+      .sort((x, y) => (plugs[x].displayProperties.name || '').localeCompare(plugs[y].displayProperties.name || ''));
+    // masterworks: the strongest option per stat (+10 at full masterwork)
+    const mwBest = new Map();
+    for (const h of mwPool){
+      const p = plugs[h]; if (!p || !isMwPlug(p)) continue;
+      const st = (p.investmentStats || []).filter(s => s.value > 0).sort((a, b) => b.value - a.value)[0];
+      if (!st) continue;
+      const prev = mwBest.get(st.statTypeHash);
+      if (!prev || st.value > prev.val) mwBest.set(st.statTypeHash, { h, stat: st.statTypeHash, val: st.value });
+    }
+    const weaponStats = new Set(scaled.map(st => st.statHash));   // only masterworks for stats this weapon actually has (no Blast Radius on a hand cannon)
+    data.mws = [...mwBest.values()].filter(m => !weaponStats.size || weaponStats.has(m.stat)).sort((a, b) => ((statDefs[a.stat] || {}).displayProperties || {}).name > ((statDefs[b.stat] || {}).displayProperties || {}).name ? 1 : -1);
+    if (D.data !== data || D.seq !== seq) return false;
+    D.rolls = null; redrawKeeping();   // the recommended rolls now name their mod and masterwork too
+    return true;
+  })().catch(e => {
+    data.extras = null;
+    if (!e.gone && D.seq === seq) extraNote('The options could not be read: ' + e.message);
+    return false;
+  });
+}
+// The options can arrive a minute after the panel was drawn: what the player has begun and not saved (the note, tag ticks)
+// and where they were typing outlive the redraw.
+function redrawKeeping(){
+  const note = $('dNote'), typed = note && !$('dNoteSave').disabled ? note.value : null;
+  const ticks = [...$('dbody').querySelectorAll('[data-tagset] input')].map(c => c.checked);
+  const at = document.activeElement && $('dbody').contains(document.activeElement) ? document.activeElement.id : '';
+  const range = note && document.activeElement === note ? [note.selectionStart, note.selectionEnd] : null;
+  renderDetail();
+  if (typed !== null && $('dNote')){ $('dNote').value = typed; $('dNote').oninput(); }
+  $('dbody').querySelectorAll('[data-tagset] input').forEach((c, i) => { if (i < ticks.length && c.checked !== ticks[i]){ c.checked = ticks[i]; c.onchange(); } });
+  if (at && $(at)){ $(at).focus({ preventScroll: true }); if (range) $(at).setSelectionRange(range[0], range[1]); }
+}
+// the one line under the options' place: kept and reused, never a second one
+function extraNote(text){
+  let n = $('dbody').querySelector('#dExtraNote');
+  const at = $('dbody').querySelector('[data-more]') || $('dbody').querySelector('[data-roll]');
+  if (!n && at){ at.insertAdjacentHTML('afterend', '<div class="dim-lbl" id="dExtraNote" role="status"></div>'); n = $('dbody').querySelector('#dExtraNote'); }
+  if (n) n.textContent = text;
+}
+// what a waiting panel says, in the given element
+function panelWaits(seq, where){
+  let got = 0;
+  const say = t => { const n = $('dbody').querySelector(where); if (n && D.seq === seq) n.textContent = t; };
+  return { alive: () => D.seq === seq && !$('detail').classList.contains('hidden'), got: () => { got++; },
+    onWait: s => say('Bungie data is busy (' + got + ' read). It goes on by itself in ' + (s > 10 ? Math.ceil(s / 10) * 10 : s) + ' s.') };
 }
 
 function interp(v, st){
@@ -1564,18 +1613,23 @@ function calcStats(selection){
 }
 
 async function openDetail(item, hash){
+  const seq = D.seq = (D.seq || 0) + 1;   // an older load that is still waiting draws nothing over this one
   D.item = item; D.preview = {}; D.extra = {}; D.data = null; D.roll = null; D.rolls = null; D.whyOpen = [];
   if (item && window.PerkPanel) PerkPanel.reset(item.id);   // a fresh panel unless a change for this copy is running
   $('detail').classList.remove('hidden');
-  $('dbody').innerHTML = '<div class="dloading">Loading perks and stats from Bungie...</div>';
+  $('dbody').innerHTML = '<div class="dloading"><div id="dLoadNote" role="status" aria-live="polite" aria-atomic="true">Loading perks and stats from Bungie...</div><div class="bar" style="margin-top:14px"><button class="ghost" id="dClose2">Close</button></div></div>';
+  $('dClose2').onclick = closeDetail;
   try {
-    D.data = await loadDetail(hash, item);
+    const data = await loadDetail(hash, item, panelWaits(seq, '#dLoadNote'));
+    if (D.seq !== seq) return;
+    D.data = data;
     // starting selection: this copy's current perks, or the default plugs for a weapon you don't own
     D.base = {};
     if (item) Object.assign(D.base, item.cur);
     else (D.data.def.sockets.socketEntries || []).forEach((e, k) => { if (e.singleInitialItemHash) D.base[k] = e.singleInitialItemHash; });
     renderDetail();
   } catch (e){
+    if (D.seq !== seq || e.gone) return;
     $('dbody').innerHTML = '<div class="dloading err">Could not load this weapon: ' + esc(e.message) +
       (/origin/i.test(e.message) ? '<br><span class="dim-lbl">If you just changed your Bungie app settings, Bungie can take a few minutes to update all its servers. Wait a minute and retry.</span>' : '') +
       '<div class="bar" style="margin-top:14px"><button class="primary" id="dRetry">Retry</button><button class="ghost" id="dClose2">Close</button></div></div>';
@@ -1583,7 +1637,8 @@ async function openDetail(item, hash){
     $('dClose2').onclick = closeDetail;
   }
 }
-function closeDetail(){ $('detail').classList.add('hidden'); D.item = null; }
+function closeDetail(){ $('detail').classList.add('hidden'); D.item = null; D.seq = (D.seq || 0) + 1; }
+window.addEventListener('d2rc:account', () => { if (!D.data && !$('detail').classList.contains('hidden')) closeDetail(); });   // a load for the account that just left
 $('detail').addEventListener('click', e => { if (e.target.id === 'detail') closeDetail(); });
 dialogA11y($('detail'));
 invViewSwitch($('grid'));
@@ -1657,14 +1712,16 @@ function renderDetail(){
   }).join('');
   // weapon mods (stats preview only)
   const curMod = modIdx >= 0 ? (modIdx in D.extra ? D.extra[modIdx] : D.base[modIdx]) : 0;
-  const modHtml = modIdx >= 0 && mods.length ? '<div class="dsub"><h4>Mods <small>click to preview stats</small></h4><div class="modgrid">' +
+  const curPlugName = k => { const h = k in D.extra ? D.extra[k] : D.base[k]; return h && plugs[h] ? plugs[h].displayProperties.name : 'none'; };
+  const more = (what, label, k) => '<div class="dsub dmore"><div class="dim-lbl">' + label + ': ' + esc(curPlugName(k)) + '</div><button class="ghost" type="button" data-more="' + what + '">Show ' + what + ' options</button></div>';
+  const modHtml = modIdx >= 0 && !mods ? more('mod', 'Mod', modIdx) : modIdx >= 0 && mods.length ? '<div class="dsub"><h4>Mods <small>click to preview stats</small></h4><div class="modgrid">' +
     mods.map(h => { const p = plugs[h]; const on = curMod && normName(plugName(curMod)) === normName(p.displayProperties.name);
       return '<button class="mod-o' + (on ? ' sel' : '') + '" data-mod="' + h + '" title="' + esc(p.displayProperties.name) + '"><img src="https://www.bungie.net' + esc(p.displayProperties.icon) + '" alt=""></button>'; }).join('') +
     '</div></div>' : '';
   // masterwork list (stats preview only)
   const curMw = mwIdx >= 0 ? (mwIdx in D.extra ? D.extra[mwIdx] : D.base[mwIdx]) : 0;
   const curMwStat = curMw && plugs[curMw] ? ((plugs[curMw].investmentStats || []).filter(s => s.value > 0).sort((a, b) => b.value - a.value)[0] || {}).statTypeHash : 0;
-  const mwHtml = mwIdx >= 0 && mws.length ? '<div class="mwlist"><div class="dim-lbl">Masterwork</div>' +
+  const mwHtml = mwIdx >= 0 && !mws ? more('masterwork', 'Masterwork', mwIdx) : mwIdx >= 0 && mws.length ? '<div class="mwlist"><div class="dim-lbl">Masterwork</div>' +
     '<button class="mw-o' + (!curMwStat ? ' sel' : '') + '" data-mw="0">No Masterwork</button>' +
     mws.map(m => '<button class="mw-o' + (curMwStat === m.stat ? ' sel' : '') + '" data-mw="' + m.h + '"><span>' + esc(((D.data.statDefs[m.stat] || {}).displayProperties || {}).name || 'Stat') + '</span><b>+' + m.val + '</b></button>').join('') +
     '</div>' : '';
@@ -1732,6 +1789,11 @@ function renderDetail(){
         '<div class="dimhelp">Applying perks only works while your character is in orbit, a social space, or offline. Mod and masterwork picks preview stats only. Lock, Pull and Apply need Sign in with Bungie.</div>' +
       '</div></div>' +
     '<div id="dtip" class="dtip hidden"></div>';
+  $('dbody').querySelectorAll('[data-more]').forEach(b => b.onclick = () => {
+    $('dbody').querySelectorAll('[data-more]').forEach(x => x.disabled = true);
+    extraNote('Reading the options...');
+    loadExtras().then(ok => { if (!ok) $('dbody').querySelectorAll('[data-more]').forEach(x => x.disabled = false); });
+  });
   $('dbody').querySelectorAll('[data-evpref]').forEach(cb => cb.onchange = () => {
     const k = cb.dataset.evpref, v = k === 'override' ? (cb.value || null) : (cb.checked ? 1 : null);
     WeaponEval.setPref(k, item.id, v);
@@ -1767,6 +1829,21 @@ function renderDetail(){
     if (+b.dataset.mw){ b.onmouseenter = () => showTip(b, b.dataset.mw); b.onmouseleave = () => tip.classList.add('hidden'); }
   });
   if ($('dEnh')) $('dEnh').onclick = () => { D.enh = !D.enh; ls.set('enhPerks', D.enh ? '1' : '0'); renderDetail(); };
+  // a recommended roll can name a mod or a masterwork: those options are read first, once, when a list entry needs them
+  const needsExtras = k => {   // the lists the clicked button uses (rollsFor)
+    if (D.data.mods && D.data.mws) return false;
+    const names = new Set(columns.flatMap(c => c.pool.map(h => normName(plugName(h)))));
+    const all = ((state.wl && state.wl.good.get(def.hash)) || []).filter(e => e.p.length), tagged = all.filter(e => e.m);
+    return (tagged.length ? tagged.filter(e => e.m === k || e.m === 'both') : all).some(e => e.p.some(h => !names.has(normName(nameOf(h)))));
+  };
+  const showRoll = k => {
+    const list = (D.rolls || (D.rolls = { pve: rollsFor('pve'), pvp: rollsFor('pvp') }))[k]; if (!list.length) return;
+    const idx = D.roll && D.roll.mode === k ? (D.roll.idx + 1) % list.length : 0;
+    const roll = list[idx];
+    previewRoll(roll);
+    D.roll = { mode: k, idx, label: (k === 'pve' ? 'PvE' : 'PvP') + ' roll ' + (idx + 1) + ' of ' + list.length + (roll.srcs.length ? ' · ' + roll.srcs.join(' / ') : '') + (roll.untagged ? ' · untagged' : '') };
+    renderDetail();
+  };
   $('dbody').querySelectorAll('[data-roll]').forEach(b => b.onclick = () => {
     const k = b.dataset.roll;
     if (k === 'mine'){
@@ -1774,14 +1851,20 @@ function renderDetail(){
       for (const h of mine.hashes){ const nk = normName(nameOf(h)); const c = columns.find(c => c.pool.some(x => plugs[x] && normName(plugs[x].displayProperties.name) === nk)); if (c) picks[c.socketIndex] = nk; }
       previewRoll({ picks, mod: 0, mw: 0 });
       D.roll = { mode: 'mine', idx: 0, label: 'My god roll' };
+      renderDetail();
     } else {
-      const list = D.rolls[k]; if (!list.length) return;
-      const idx = D.roll && D.roll.mode === k ? (D.roll.idx + 1) % list.length : 0;
-      const roll = list[idx];
-      previewRoll(roll);
-      D.roll = { mode: k, idx, label: (k === 'pve' ? 'PvE' : 'PvP') + ' roll ' + (idx + 1) + ' of ' + list.length + (roll.srcs.length ? ' · ' + roll.srcs.join(' / ') : '') + (roll.untagged ? ' · untagged' : '') };
+      const wanted = needsExtras(k);
+      showRoll(k);
+      if (!wanted || !D.roll || D.roll.mode !== k) return;
+      // what this click set: a pick, a reset or another roll made while the options are read leaves it alone
+      const seq = D.seq, idx = D.roll.idx, stamp = () => JSON.stringify([D.preview, D.extra, D.roll && D.roll.mode, D.roll && D.roll.idx]), was = stamp();
+      extraNote('Reading the mod and masterwork options...');
+      loadExtras().then(ok => {
+        if (!ok || D.seq !== seq || stamp() !== was) return;
+        const list = (D.rolls || (D.rolls = { pve: rollsFor('pve'), pvp: rollsFor('pvp') }))[k], roll = list[idx];
+        if (roll){ previewRoll(roll); redrawKeeping(); }
+      });
     }
-    renderDetail();
   });
   $('dClose').onclick = closeDetail;
   // a transient preview reset only: perk, mod and masterwork picks and the recommended roll. Never a request, never the

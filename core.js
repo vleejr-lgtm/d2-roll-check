@@ -1143,7 +1143,20 @@ let buildOk = false;
 if (gameData) mayBuildDefs().then(v => { buildOk = v; });
 // The item names every page uses. man = the /Destiny2/Manifest/ answer; opts.wantRaw also returns the downloaded table.
 const loadItemData = (man, opts) => gameData.liteDefs(man, opts);
-async function ent(type, hash){
+/* A read the app server refused as too many (e.rateWait: the seconds it asked for, cloudmode.js) is asked again only after
+   that long, never sooner. patient: { alive, onWait(secondsLeft) }. One pause for everyone who waits, so that the others
+   do not send into it. At most four pauses, then the refusal is passed on. alive() false: nobody wants it any more. */
+let ratePause = 0;
+async function patiently(read, patient){
+  const gone = () => { if (patient.alive && !patient.alive()) throw Object.assign(new Error('Stopped.'), { gone: true }); };
+  for (let n = 0; ; n++){
+    for (;;){ gone(); const left = ratePause - Date.now(); if (left <= 0) break; if (patient.onWait) patient.onWait(Math.ceil(left / 1000)); await sleep(Math.min(1000, left)); }
+    try { return await read(); }
+    catch (e){ if (!e.rateWait || n >= 4) throw e; ratePause = Math.max(ratePause, Date.now() + e.rateWait * 1000); }
+  }
+}
+const readManifest = () => patiently(() => bungie('/Destiny2/Manifest/'), { onWait: s => setStatus('Busy: the game data is asked for again in ' + s + ' s.') });
+async function ent(type, hash, patient){
   const k = type + ':' + hash;
   if (entMem.has(k)) return entMem.get(k);
   const p = (async () => {
@@ -1156,7 +1169,7 @@ async function ent(type, hash){
       if (wait) await sleep(wait);
       tries++;
       try { d = await bungie('/Destiny2/Manifest/' + type + '/' + hash + '/'); lastErr = null; break; }
-      catch (e){ lastErr = e; if ((e.originBlocked && tries >= 2) || !(e.originBlocked || /origin|throttl|busy|unavailable|try again|Could not download/i.test(e.message))) break; }
+      catch (e){ lastErr = e; if ((e.rateWait && patient) || (e.originBlocked && tries >= 2) || !(e.originBlocked || /origin|throttl|busy|unavailable|try again|Could not download/i.test(e.message))) break; }
     }
     if (lastErr) throw lastErr;
     await answered(cacheSet('ent:' + k, { v: state.manVer, d })).catch(() => {});
@@ -1168,10 +1181,10 @@ async function ent(type, hash){
 // 05J: failures are no longer only a console line. entMany still returns what it could read, and entFailed(out) says whether
 // anything asked for is missing (with the first error), so a caller can say so instead of drawing an empty section as success.
 const entMiss = new WeakMap();
-async function entMany(type, hashes){
+async function entMany(type, hashes, patient){
   const out = {}, list = [...new Set(hashes.filter(Boolean))], miss = { n: 0, first: null };
   await primeDefs(type, list);
-  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = await ent(type, h); } catch (e){ miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
+  for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async h => { try { out[h] = patient ? await patiently(() => ent(type, h, patient), patient) : await ent(type, h); if (patient && patient.got) patient.got(); } catch (e){ if (e.gone || (patient && e.rateWait)) throw e; miss.n++; miss.first = miss.first || e; console.warn(type, h, e.message); } }));
   entMiss.set(out, miss);
   return out;
 }
