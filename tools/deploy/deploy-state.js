@@ -89,8 +89,19 @@ function authorization(env, id, want, runner){
     if (!/^\d{1,20}$/.test(a.accepted || '')) no('the authorization does not name the page test run by which this commit was accepted on main');
     if (a.expectLive !== 'none' && !UUID.test(a.expectLive || '')) no('the authorization does not say which version must be live before the deployment');
     if (a.liveBuild !== undefined && !BUILD.test(a.liveBuild)) no('the live build named in the authorization is not a build id');
+    writesOk(env, a, want.writes);
   } else if (!ID.test(a.attempt || '') && !SHA256.test(a.attempt || '')) no('the settle authorization does not name one attempt');
   return a;
+}
+/* In-game writes in production are part of the one-time authorization, never of a command line alone. `writes` in the
+   authorization is absent (writes off) or exactly "on"; `wanted` is what this deployment would send, "on" or "off". Both
+   must say the same, and anything missing or mistyped is refused. Staging has writes on by decision and carries no field. */
+function writesOk(env, a, wanted){
+  if (env !== 'production'){ if (a.writes !== undefined) no('only a production authorization may say anything about in-game writes'); return; }
+  if (a.writes !== undefined && a.writes !== 'on') no('what the authorization says about in-game writes is not understood (it is "on", or nothing)');
+  if (wanted !== 'on' && wanted !== 'off') no('it was not said whether this deployment has in-game writes on or off');
+  if (wanted === 'on' && a.writes !== 'on') no('the authorization does not allow in-game writes, and this configuration has them on. The owner has to authorize writes for this deployment');
+  if (wanted === 'off' && a.writes === 'on') no('the authorization allows in-game writes, but this configuration has them off. They do not match: ask the owner');
 }
 const runnerNow = () => process.env.CLAUDE_CODE_SESSION_ID || 'owner-terminal';
 
@@ -120,7 +131,7 @@ const save = (x, a) => { replace(x.file, a); if (FINISHED.includes(a.state)) fs.
 
 /** Before any work: may this session deploy this build at all? */
 function check(o){
-  prepare(); const a = authorization(o.env, o.id, { action: 'deploy', build: o.build, commit: o.commit }, runnerNow());
+  prepare(); const a = authorization(o.env, o.id, { action: 'deploy', build: o.build, commit: o.commit, writes: o.writes }, runnerNow());
   unused(o.env, o.id); mustBeFree(o.env);
   return { expectLive: a.expectLive, liveBuild: a.liveBuild || '', expiresAt: a.expiresAt };
 }
@@ -146,15 +157,15 @@ function liveFrom(o){
   const d = guard.deploymentRead(fs.readFileSync(o.file, 'utf8')); if (!d.ok) no('what is live could not be read: ' + d.reason);
   return { versionId: d.versionId, deploymentId: d.deploymentId, previousId: d.previousId, createdOn: d.createdOn, tag: o.tag || '' };
 }
-function live(o){ return Object.assign(liveOk(authorization(o.env, o.id, { action: 'deploy', build: o.build, commit: o.commit }, runnerNow()), o.build, liveFrom(o), o.page), { live: liveFrom(o) }); }
+function live(o){ return Object.assign(liveOk(authorization(o.env, o.id, { action: 'deploy', build: o.build, commit: o.commit, writes: o.writes }, runnerNow()), o.build, liveFrom(o), o.page), { live: liveFrom(o) }); }
 
 /** The last step before the upload. Everything is checked again, then the authorization is used up and the attempt is open: one file, one step. */
 function begin(o){
-  prepare(); const a = authorization(o.env, o.id, { action: 'deploy', build: o.build, commit: o.commit }, runnerNow()), l = liveFrom(o);
+  prepare(); const a = authorization(o.env, o.id, { action: 'deploy', build: o.build, commit: o.commit, writes: o.writes }, runnerNow()), l = liveFrom(o);
   unused(o.env, o.id); mustBeFree(o.env); liveOk(a, o.build, l, o.page);
   if (!/^[0-9a-f]{32}$/.test(o.folder || '')) no('bad folder name');
   if (!(o.limit >= 1 && o.limit <= MAX_LIMIT)) no('bad time limit');
-  const t = now(), rec = event({ v: V, id: o.id, environment: o.env, build: o.build, commit: o.commit, runner: a.runner, issuedBy: String(a.issuedBy || ''), expectLive: a.expectLive, accepted: a.accepted, liveBuild: a.liveBuild || '',
+  const t = now(), rec = event({ v: V, id: o.id, environment: o.env, build: o.build, commit: o.commit, writes: a.writes === 'on' ? 'on' : 'off', runner: a.runner, issuedBy: String(a.issuedBy || ''), expectLive: a.expectLive, accepted: a.accepted, liveBuild: a.liveBuild || '',
     previousDeployment: l.none ? '' : l.deploymentId, startedAt: iso(t), folder: o.folder, quietUntil: iso(t + o.limit * 1000 + QUIET), versionId: '', exitCode: null, state: 'sending', served: 'unconfirmed', proof: '', closedBy: '', events: [] }, 'sending');
   if (!create(file('attempts', o.env, o.id), rec)) no('the authorization "' + o.id + '" was used this very moment. Nothing was sent by this run');
   return { attempt: o.id, report: reportFile(o.env, o.id) };

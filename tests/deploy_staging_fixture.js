@@ -55,7 +55,8 @@ function build(parent){
   write(root, 'tools/deploy/deploy-lock.psm1', lock.replace(COUNTS_LINE, () => "function Test-Counts([string]$CommandLine) { return $CommandLine.Replace('\\', '/').ToLowerInvariant().Contains('" + path.basename(parent).toLowerCase() + "') }"));
   write(root, 'tools/deploy/key-fingerprints.json', JSON.stringify({ staging: mark(STAGING_KEY), production: mark(PRODUCTION_KEY) }));
   // the pinned wrangler, installed and ignored, exactly where the wrapper looks for it
-  write(root, 'worker/app/node_modules/wrangler/package.json', JSON.stringify({ name: 'wrangler', version: '9.9.9', bin: { wrangler: 'bin/wrangler.js' } }));
+  write(root, 'worker/app/node_modules/wrangler/package.json', JSON.stringify({ name: 'wrangler', version: '9.9.9', main: 'index.js', bin: { wrangler: 'bin/wrangler.js' } }));
+  write(root, 'worker/app/node_modules/wrangler/index.js', 'module.exports = require(' + JSON.stringify(require.resolve('wrangler', { paths: [path.join(__dirname, '..', 'worker/app')] })) + ');\n');
   write(root, 'worker/app/node_modules/wrangler/bin/wrangler.js', fs.readFileSync(path.join(__dirname, 'fake_wrangler.js'), 'utf8'));
   write(root, 'worker/app/node_modules/dep-x/package.json', JSON.stringify({ name: 'dep-x', version: '1.0.0' }));
   const g = require(path.join(repo, 'tools/deploy/deploy-guard.js'));

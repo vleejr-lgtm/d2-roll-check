@@ -74,7 +74,7 @@ yourself, from a clean checkout of `main`:
 
 Rollback: `production-setup.md` section 9.7. "main is at X: newer changes wait for a release" is information, not a problem.
 
-A 404 from the old GitHub Pages address is expected: it is retired. Do not turn *Deploy site* back on.
+A 404 from the old GitHub Pages address is expected: it is retired and its workflow is removed.
 
 ## Owner checks
 Two things only the owner can fix: Cloudflare Access stops `/admin` and `/api/admin`, and no Bungie key is in the public files. The status
@@ -167,8 +167,8 @@ The daily smoke check saw an uncaught script error on a page (with Bungie answer
 F12 Console, reproduce; fix in a PR and add a test.
 
 ## Required configuration: Maintenance required
-This check covers the legacy repository-level secrets only: `BUNGIE_API_KEY`, `BUNGIE_CLIENT_ID`,
-`DISCORD_HEALTH_WEBHOOK_URL`, `DISCORD_UPDATES_WEBHOOK_URL`. Missing one: add it in Settings, Secrets and
+This check covers the two repository-level webhook secrets only: `DISCORD_HEALTH_WEBHOOK_URL` and
+`DISCORD_UPDATES_WEBHOOK_URL`. Missing one: add it in Settings, Secrets and
 variables, Actions. **`BUNGIE_AUTOMATION_API_KEY` is not a repository secret and is never fixed here** -- it
 lives in the `automation` GitHub Environment (Settings, Environments), with its own distinct finding under
 Bungie API above when it is missing or refused; do not add it as a repository secret to silence that finding,

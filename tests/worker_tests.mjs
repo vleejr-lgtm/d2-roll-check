@@ -48,7 +48,7 @@ const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const src = read('worker/keepalive-worker.js');
 ok(!/bungie\.net|client_secret|grant_type|BUNGIE_CLIENT/i.test(src), 'no Bungie endpoint, secret or token exchange left in the source');
 ok(!/discord(app)?\.com|DISCORD/.test(src), 'the worker never holds or calls a Discord webhook');
-const site = ['core.js', 'index.html', '.github/workflows/pages.yml', '.github/workflows/ops-monitor.yml', 'tools/ops/run.js', 'tools/ops/ops.js'].map(read).join('\n');
+const site = ['core.js', 'index.html', '.github/workflows/ops-monitor.yml', 'tools/ops/run.js', 'tools/ops/ops.js'].map(read).join('\n');
 ok(!/tokenProxy|BUNGIE_TOKEN_PROXY|refreshQuietly|token-worker/.test(site), 'the website, deploy and monitor have no token proxy path left');
 ok(!/refresh_token|\/refresh/.test(read('core.js') + read('index.html')), 'the pages never send, receive or store a refresh token');
 ok(/delete a\.refresh; delete a\.rexp/.test(read('core.js')), 'a leftover refresh token in localStorage is deleted on load');

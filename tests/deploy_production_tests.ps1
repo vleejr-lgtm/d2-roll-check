@@ -209,6 +209,51 @@ Set-History $fx7c @(@{ id = '11111111-1111-4111-8111-111111111111'; tag = 'aaaaa
 $r = Run $fx7c @('-Build', $b7c, '-Deploy', '-AuthorizeDeploy', $b7c, '-ServedBuild', $b7c) 'live-writes-on'
 Check ($r.Code -eq 22 -and $r.Out -match 'IN-GAME WRITES OFF NOT CONFIRMED' -and $r.Out -notmatch 'RESULT:') '7. a deployed version with writes on is exit 22, whatever wrangler.toml says' $r.Out
 
+# ---------- 11. a release with in-game writes on: the configuration, -AuthorizeWrites and the one-time authorization must all say so ----------
+function WritesRun([string]$config, [string]$auth, [string[]]$more, [string]$mode = '') {
+  $x = if ($config -eq 'false') { New-Fixture } else { New-Fixture @{ writesEnabled = $config } }
+  Set-History $x @(@{ id = '11111111-1111-4111-8111-111111111111'; tag = 'aaaaaaaa' })
+  $b = $x.Build
+  $a = @('-Build', $b, '-Deploy', '-AuthorizeDeploy', $b, '-ServedBuild', $b, '-Authorization', (Authorize $x $auth)) + @($more | ForEach-Object { $_ -replace '^BUILD$', $b })
+  $r = Run $x $a $mode
+  [pscustomobject]@{ Code = $r.Code; Out = $r.Out; Deploys = (RealDeploys $x); Fx = $x }
+}
+$on = '{"writes":"on"}'
+$r = WritesRun 'true' $on @('-AuthorizeWrites', 'BUILD') 'live-writes-on'
+Check ($r.Code -eq 0 -and $r.Deploys -eq 1 -and $r.Out -match 'in-game writes on \(read back from Cloudflare\)') '11. authorized in all three places: deployed once, and read back as on' $r.Out
+$refused = @(
+  @{ c = 'true';  a = $on; m = @(); t = 'needs -AuthorizeWrites'; what = 'the authorization alone is not enough: -AuthorizeWrites is missing' },
+  @{ c = 'true';  a = $on; m = @('-AuthorizeWrites', 'deadbeef'); t = 'needs -AuthorizeWrites'; what = '-AuthorizeWrites names another build' },
+  @{ c = 'true';  a = '{}'; m = @('-AuthorizeWrites', 'BUILD'); t = 'does not allow in-game writes'; what = 'the parameter alone is not enough: the authorization says nothing' },
+  @{ c = 'true';  a = '{"writes":"On"}'; m = @('-AuthorizeWrites', 'BUILD'); t = 'not understood'; what = 'a mistyped field in the authorization' },
+  @{ c = 'true';  a = '{"writes":true}'; m = @('-AuthorizeWrites', 'BUILD'); t = 'not understood'; what = 'a field of the wrong type' },
+  @{ c = 'True';  a = $on; m = @('-AuthorizeWrites', 'BUILD'); t = 'not the literal string'; what = 'a mistyped configuration value' },
+  @{ c = 'false'; a = $on; m = @(); t = 'do not match'; what = 'writes authorized but the configuration has them off' },
+  @{ c = 'false'; a = '{}'; m = @('-AuthorizeWrites', 'BUILD'); t = 'nothing to authorize'; what = '-AuthorizeWrites with writes off' })
+foreach ($c in $refused) {
+  $r = WritesRun $c.c $c.a $c.m
+  Check ($r.Code -eq 10 -and $r.Deploys -eq 0 -and $r.Out -match $c.t) ('11. refused, nothing deployed: ' + $c.what) $r.Out
+}
+$r = WritesRun 'true' $on @('-AuthorizeWrites', 'BUILD')
+Check ($r.Code -eq 22 -and $r.Deploys -eq 1 -and $r.Out -match 'IN-GAME WRITES NOT AS AUTHORIZED' -and $r.Out -notmatch 'RESULT:') '11. authorized on but the live version reads back off: exit 22' $r.Out
+$wx = $r.Fx
+$r = Run $wx @('-Rollback', '-RollbackTarget', 'aaaaaaaa', '-AuthorizeWrites', $wx.Build)
+Check ($r.Code -eq 2 -and $r.Out -match 'never turns in-game writes on') '11. -AuthorizeWrites never belongs to a rollback' $r.Out
+$r = Run $wx @('-LiveCheck', '-AuthorizeWrites', $wx.Build)
+Check ($r.Code -eq 2 -and $r.Out -match 'needs -ExpectBuild') '11. a live check expecting writes on has to name the build' $r.Out
+$rb = New-Fixture
+Set-History $rb @(@{ id = '22222222-2222-4222-8222-222222222222'; tag = 'aaaaaaaa'; writes = 'false' }, @{ id = '33333333-3333-4333-8333-333333333333'; tag = 'bbbbbbbb'; writes = 'true' })
+$r = Run $rb @('-Rollback', '-RollbackTarget', 'aaaaaaaa')
+Check ($r.Code -eq 0 -and $r.Out -match 'has in-game writes off' -and $r.Out -match 'rollback 22222222-2222-4222-8222-222222222222') '11. from a live version with writes on, the way back to one with them off is given' $r.Out
+$r = Run $rb @('-LiveCheck')
+Check ($r.Code -eq 22 -and $r.Out -match 'IN-GAME WRITES OFF NOT CONFIRMED') '11. a live check that was not told to expect writes on reports them' $r.Out
+$r = Run $rb @('-LiveCheck', '-ExpectBuild', 'bbbbbbbb', '-AuthorizeWrites', 'bbbbbbbb')
+Check ($r.Code -eq 0 -and $r.Out -match 'in-game writes on') '11. told to expect them for that build, it passes' $r.Out
+$rc = New-Fixture
+Set-History $rc @(@{ id = '22222222-2222-4222-8222-222222222222'; tag = 'aaaaaaaa'; writes = 'true' }, @{ id = '33333333-3333-4333-8333-333333333333'; tag = 'bbbbbbbb'; writes = 'false' })
+$r = Run $rc @('-Rollback', '-RollbackTarget', 'aaaaaaaa')
+Check ($r.Code -eq 10 -and $r.Out -match 'does not have in-game writes off' -and $r.Out -notmatch 'wrangler\.js" rollback') '11. a rollback never goes to a version with writes on' $r.Out
+
 $fx7d = New-Fixture; $b7d = $fx7d.Build
 Set-History $fx7d @(@{ id = '11111111-1111-4111-8111-111111111111'; tag = 'aaaaaaaa' })
 $r = Run $fx7d @('-Build', $b7d, '-Deploy', '-AuthorizeDeploy', $b7d, '-ServedBuild', 'deadbeef')

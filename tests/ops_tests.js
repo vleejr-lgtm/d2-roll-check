@@ -40,7 +40,7 @@ const healthy = (off) => { const H2 = h => H(h + (off || 0)); return {
   site: siteUp(), head: 'abbbbbbb', headFull: LIVE,
   intel: intel(null, off),
   gh: { sync: { state: 'active', runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', created: H2(-2.1), updated: H2(-2) }] }, tests: { runs: [{ event: 'schedule', status: 'completed', conclusion: 'success', attempt: 1, created: H2(-30), updated: H2(-29.8) }] } },
-  config: { BUNGIE_API_KEY: true, BUNGIE_CLIENT_ID: true, DISCORD_HEALTH: true, DISCORD_UPDATES: true }
+  config: { DISCORD_HEALTH: true, DISCORD_UPDATES: true }
 }; };
 
 console.log('the workflow: the state is read or the run stops, and saved only over what was read');
@@ -105,9 +105,9 @@ console.log('health classification');
   d.intel.latest.at = H(-1); ok(by(O.evaluate(d, null, T0), 'published').status === 'operational', 'an hour after a publish: not yet a problem');
   d.site.intelVersion = ''; ok(by(O.evaluate(d, null, T0), 'published').status === 'degraded' && by(O.evaluate(d, null, T0), 'published').origin === 'external', 'data file unreadable: Degraded, external');
   // config and secrets
-  const c = healthy(); c.config.BUNGIE_CLIENT_ID = false;
-  ok(by(O.evaluate(c, null, T0), 'config').status === 'maintenance', 'missing required secret: Maintenance required');
-  c.config.BUNGIE_CLIENT_ID = true; c.config.DISCORD_HEALTH = false;
+  const c = healthy();
+  ok(by(O.evaluate(c, null, T0), 'config').status === 'operational', 'webhooks set and no other secret asked for: Operational');
+  c.config.DISCORD_HEALTH = false;
   ok(by(O.evaluate(c, null, T0), 'config').status === 'degraded', 'missing webhook secret: Degraded only');
   c.config.DISCORD_HEALTH = true; c.secrets = { findings: [{ file: 'x.js', kind: 'GitHub token' }] };
   const cs = by(O.evaluate(c, null, T0), 'secret-scan');
@@ -180,7 +180,7 @@ console.log('the live production Worker: public site, private admin console');
   ok(res.every(r => O.recoveryPlan(r, {}, T0).length === 0 && !O.recoveryPlan(r, {}, T0).held.length), 'no site problem leads to any automatic action');
   ok(res.slice(1).every(r => ['site', 'owner-check'].every(id => { const c = by(r, id); return c.status === 'operational' || c.skipped || /Nothing is deployed or rolled back automatically/.test((c.priv || c).action); })), 'and every alert says so');
   const src = ['ops.js', 'run.js', 'smoke.py'].map(f => fs.readFileSync(path.join(__dirname, '../tools/ops', f), 'utf8')).join('\n');
-  ok(!/github\.io|dispatch-pages|PAGES_RETIRED|Deploy site|repos\/[^ ]*\/pages\b/.test(src) && !/pages\.yml/.test(src.replace("config: ['.github/workflows/pages.yml'", '')), 'no retired hosting address, deploy action or switch is left in the monitor');
+  ok(!/github\.io|dispatch-pages|PAGES_RETIRED|Deploy site|repos\/[^ ]*\/pages\b/.test(src) && !/pages\.yml/.test(src), 'no retired hosting address, deploy action or switch is left in the monitor');
   const wf = fs.readFileSync(path.join(__dirname, '../.github/workflows/ops-monitor.yml'), 'utf8');
   ok(!/wrangler|CLOUDFLARE_|gh workflow run|pages: write|id-token/.test(wf), 'the monitor workflow has no deploy tool, credential or permission');
 }
@@ -574,7 +574,7 @@ console.log('sync self-healing');
       if (/\/labels$/.test(url)) return J({}, 201);
       return J({}, 404);
     };
-    const env = { GITHUB_TOKEN: 'ghs_faketoken0000', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k'.repeat(32), PROD_KEY_PRESENT: 'true', BUNGIE_CLIENT_ID: '1',
+    const env = { GITHUB_TOKEN: 'ghs_faketoken0000', GITHUB_REPOSITORY: 'me/repo', BUNGIE_AUTOMATION_API_KEY: 'k'.repeat(32),
       DISCORD_HEALTH_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/healthTOKEN', DISCORD_UPDATES_WEBHOOK_URL: 'https://discord.com/api/webhooks/222/updatesTOKEN' };
     const logs = []; const log = m => logs.push(m);
     const go = (now, extra) => R.run(Object.assign({ firstRun: true, data, intel: idir, env, fetch: fake, log, now, mode: 'health' }, extra));

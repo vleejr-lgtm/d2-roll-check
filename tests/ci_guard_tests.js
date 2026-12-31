@@ -20,6 +20,7 @@ ok(flows.length >= 5, 'every workflow is checked', flows.map(w => w.f));
 const unpinned = flows.flatMap(w => [...w.t.matchAll(/uses:\s*([^\s#]+)/g)].map(m => m[1]).filter(u => !/^\.\/|@[0-9a-f]{40}$/.test(u)).map(u => w.f + ' ' + u));
 ok(!unpinned.length, 'every action is pinned to a commit', unpinned);
 ok(!bad(/CLOUDFLARE|CF_API|cloudflare\/wrangler-action/i).length, 'no workflow reads a Cloudflare credential or uses a Cloudflare action', bad(/CLOUDFLARE|CF_API|cloudflare\//i));
+ok(!bad(/secrets\.BUNGIE_(API_KEY|CLIENT_ID)\b/).length, 'no workflow reads the secrets only the retired Pages build used', bad(/secrets\.BUNGIE_(API_KEY|CLIENT_ID)\b/));
 ok(!bad(/secrets\s*\[|toJSON\(\s*secrets|secrets:\s*inherit/i).length, 'no workflow reads secrets wholesale or passes them all on');
 ok(!bad(/\bwrangler\s+(deploy|publish|versions|d1|secret|kv|r2|login|pages|delete|rollback|tail|dev)\b/i).length, 'no workflow runs a wrangler command', bad(/\bwrangler\s+[a-z]/i));
 ok(!bad(/npm\s+(run\s+)?deploy\b/i).length, 'no workflow runs a deploy script');
@@ -29,24 +30,9 @@ ok(!/secrets\./.test(tests), 'the page test workflow reads no secret at all');
 ok(/^env:\n(  .*\n)*?  WRANGLER_SEND_METRICS: 'false'/m.test(tests), 'wrangler telemetry is off for the whole page test workflow');
 ok(/persist-credentials: false/.test(tests), 'the job that installs packages keeps no git credential');
 ok(/^permissions:\n  contents: read\n(?!  )/m.test(tests), 'its token can only read');
-const pages = flows.find(w => w.f === 'pages.yml').t;
-const on = pages.slice(pages.indexOf('\non:'), pages.indexOf('\npermissions:'));
-ok(/push:\n\s+branches: \[main\]/.test(on) && !/pull_request|workflow_run|schedule/.test(on), 'the site deploys only from main (or by hand), never from a pull request');
-ok(/refs\/heads\/main/.test(pages), 'and the job itself refuses any other branch');
-ok(/cp \*\.html \*\.css \*\.js manifest\.webmanifest \.nojekyll _site\/\n\s+cp -r icons assets _site\//.test(pages) && !/\b(cloud|worker|tests)\//.test(pages.slice(pages.indexOf('mkdir -p _site'))), 'worker, cloud and test files are not copied to the site');
-
-// 05M M13/M14/M16: the release inventory check cannot be silently removed, moved after the artifact upload,
-// or run with a secret -- it is the one thing standing between a broken/leaked build and a live deploy
-{
-  const buildIdx = pages.indexOf('mkdir -p _site'), invIdx = pages.indexOf('node tools/deploy/site-inventory.js'), uploadIdx = pages.indexOf('upload-pages-artifact');
-  ok(invIdx > -1 && invIdx > buildIdx && invIdx < uploadIdx, 'the release inventory check runs after the build and before the artifact upload', { buildIdx, invIdx, uploadIdx });
-  ok(/node tools\/deploy\/site-inventory\.js _site "\$\{GITHUB_SHA::8\}"/.test(pages), 'the inventory check is given the real deploy build id, not a placeholder');
-  const invStepStart = pages.lastIndexOf('\n      - name:', invIdx), invStepEnd = pages.indexOf('\n      - ', invIdx + 1);
-  const invStep = pages.slice(invStepStart, invStepEnd === -1 ? undefined : invStepEnd);
-  ok(!/\benv:/.test(invStep) && !/secrets\./.test(invStep), 'the inventory check step is given no env block and reads no secret', invStep);
-  const setupNodeIdx = pages.indexOf('actions/setup-node@');
-  ok(setupNodeIdx > -1 && setupNodeIdx < invIdx, 'a pinned setup-node runs before the inventory check (it is a plain node script, not guaranteed by the runner image)');
-}
+// GitHub Pages is retired: production is a Worker the owner deploys by hand. No workflow may publish a site again
+ok(!flows.some(w => w.f === 'pages.yml'), 'the retired GitHub Pages workflow is gone');
+ok(!bad(/actions\/(deploy-pages|upload-pages-artifact|configure-pages)|^\s*pages:\s*write/m).length, 'no workflow publishes a site', bad(/pages/i));
 
 const sec = (flows.find(w => w.f === 'security.yml') || {}).t || '';
 ok(/codeql-action\/analyze@/.test(sec) && /dependency-review-action@/.test(sec) && /npm audit --audit-level=high --package-lock-only/.test(sec), 'CodeQL, dependency review and a lockfile audit run in CI');
@@ -84,7 +70,7 @@ ok(!/CLIENT_SECRET\s*=|TOKEN_KEY_V\d\s*=\s*"|HASH_KEY\s*=\s*"/.test(app), 'no se
   };
   const prod = section('production'), stage = section('staging');
   ok(prod.length > 0, '[env.production] exists in worker/app/wrangler.toml');
-  ok(/^\s*WRITES_ENABLED = "false"/m.test(prod), '[env.production] has live Bungie writes off, unaffected by staging\'s own 05M Phase 1 value');
+  ok(/^\s*WRITES_ENABLED = "true"/m.test(prod), '[env.production] sends changes (owner decision, Dec 2026): the server\'s global write switch, off until set, decides what can be sent (docs/write-control.md)');
   // 05M Phase 1 (owner approval, Dec 21 2026): staging alone, deliberately, now enables live changes --
   // actions.js's own PHASE1_OPS allowlist (checked just below) is what actually limits this to the four
   // approved operations; this assertion only confirms the one reviewed config value.
@@ -115,16 +101,13 @@ const tracked = cp.execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding
 // deliberate enable is now expected to live (staging only, confirmed above, section by section) -- exempted
 // by exact path, never by a loose pattern, so this scan still catches the same text appearing anywhere else.
 const enabling = tracked.filter(f => f !== 'worker/app/wrangler.toml' && (() => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } })());
-ok(tracked.length > 50 && !enabling.length, 'nothing outside wrangler.toml\'s own reviewed staging value turns live changes on', enabling);
+ok(tracked.length > 50 && !enabling.length, 'nothing outside wrangler.toml\'s own reviewed staging and production values turns live changes on', enabling);
 // negative control: stripping the exemption out of a copy of this scan would flag wrangler.toml itself
 const strippedOfExemption = tracked.filter(f => { try { return /WRITES_ENABLED['"]?\s*[:=]\s*['"]?true/i.test(read(f)); } catch { return false; } });
 ok(strippedOfExemption.includes('worker/app/wrangler.toml'), 'negative control: without the exemption, the scan would correctly flag wrangler.toml -- the exemption is load-bearing, not papering over an empty check');
 
 console.log('Bungie key per environment');
-{ const y = code(read(dir + '/pages.yml'));
-  const check = y.indexOf('bash tools/deploy/check-key.sh production'), write = y.indexOf('_site/config.js\n') > -1 ? y.lastIndexOf('> _site/config.js') : y.lastIndexOf('_site/config.js');
-  ok(check > -1 && check < write, 'the Pages deploy checks the production key before it writes config.js', [check, write]);
-  ok(!/D2RC_KEY_TABLE/.test(y), 'no workflow replaces the fingerprint table', null);
+{
   ok(!bad(/D2RC_KEY_TABLE/).length, 'in any workflow', bad(/D2RC_KEY_TABLE/));
   const ids = JSON.parse(read('tools/deploy/key-fingerprints.json'));
   ok(/^[0-9a-f]{12}$/.test(ids.production) && /^[0-9a-f]{12}$/.test(ids.staging) && ids.production !== ids.staging, 'two different fingerprints, no key', null);
@@ -216,13 +199,13 @@ console.log('automation vs. production Bungie key isolation');
   // env.BUNGIE_API_KEY` would defeat every credential-isolation test above, since those tests pass the key
   // explicitly rather than through a real process.env read -- this check reads the real source files
   // themselves (not just the workflow YAML) for exactly that shape, and for any other direct read of the
-  // production key's env var name outside the one documented boolean presence check (PROD_KEY_PRESENT).
+  // production key's env var name.
   for (const name of ['tools/intel/sync.js', 'tools/ops/run.js']){
     const src = code(read(name));
     ok(!/BUNGIE_AUTOMATION_API_KEY\s*\|\|/.test(src) && !/\|\|\s*\S*BUNGIE_API_KEY/.test(src),
       name + ': no "automation key || production key" fallback shape exists', name);
     const bareEnvRead = [...src.matchAll(/\benv\.BUNGIE_API_KEY\b/g)];
-    ok(bareEnvRead.length === 0, name + ': env.BUNGIE_API_KEY (the real production credential) is never read directly -- only PROD_KEY_PRESENT, a boolean computed by the workflow, not the key itself', bareEnvRead.length);
+    ok(bareEnvRead.length === 0, name + ': env.BUNGIE_API_KEY (the real production credential) is never read', bareEnvRead.length);
   }
   // Dec 19/20 2026 owner-reported wording fix: no source file may describe BUNGIE_AUTOMATION_API_KEY as a
   // repository secret anywhere -- it lives only in the automation GitHub Environment.
@@ -233,8 +216,7 @@ console.log('automation vs. production Bungie key isolation');
     ok(mis.length === 0, name + ': the automation key is never described as a repository secret anywhere near its own mention, except to say it is not one', mis.map(m => m[0]));
   }
   // Item 1/6 of the Dec 19 2026 corrective pass: a pull_request run executes the PR branch's own copy of these
-  // workflow files, so the automation key must never be readable by a dry-run job, and the production key must
-  // never be read anywhere in these two files except as a boolean presence check.
+  // workflow files, so the automation key must never be readable by a dry-run job. The retired Pages key is read by no workflow.
   for (const name of ['roll-intelligence-sync.yml', 'ops-monitor.yml']){
     const w = flows.find(x => x.f === name).t;
     const jobs = w.slice(w.indexOf('\njobs:\n')).split(/\n  (?=[A-Za-z0-9_-]+:\n)/).filter(j => /runs-on:/.test(j));
@@ -242,8 +224,6 @@ console.log('automation vs. production Bungie key isolation');
     const realJobs = jobs.filter(j => /if:\s*github\.event_name != 'pull_request'/.test(j));
     ok(prJobs.length === 1 && realJobs.length === 1, name + ': exactly one PR-triggered job and one real job found', { prJobs: prJobs.length, realJobs: realJobs.length });
     ok(!/secrets\.BUNGIE_AUTOMATION_API_KEY/.test(prJobs[0]), name + ': the pull_request job never reads the real automation key secret', prJobs[0].slice(0, 200));
-    const bareProdKey = [...w.matchAll(/secrets\.BUNGIE_API_KEY(?!\s*!=\s*'')/g)];
-    ok(bareProdKey.length === 0, name + ': secrets.BUNGIE_API_KEY (the production browser key) is never read here except inside a != \'\' presence check', bareProdKey.length);
     ok(/environment:\s*automation/.test(realJobs[0]), name + ": the real job is scoped to the \"automation\" environment (owner must configure its deployment-branch policy to main only -- the YAML reference alone is not the control)", realJobs[0].slice(0, 300));
   }
 }
@@ -277,8 +257,11 @@ console.log('production deploy wrapper: no OTHER script bypasses the key-free bu
   if (tracked.includes(APPROVED_PRODUCTION_DEPLOYER)){
     const dp = read(APPROVED_PRODUCTION_DEPLOYER);
     ok(/Test-KeyFree\b/.test(dp) && /checkNoBrowserKey/.test(dp), APPROVED_PRODUCTION_DEPLOYER + ' checks the build is genuinely key-free (checkNoBrowserKey) before any dry run, every time', dp.includes('checkNoBrowserKey'));
-    ok(/Test-WritesDisabled\b/.test(dp) && (dp.match(/Test-WritesDisabled\b/g) || []).length >= 3, APPROVED_PRODUCTION_DEPLOYER + ' preflights WRITES_ENABLED == "false" at least twice (before verification, and again immediately before the real upload)', (dp.match(/Test-WritesDisabled\b/g) || []).length);
-    ok(/WRITES_ENABLED\\s\*=\\s\*"\(\[\^"\]\*\)"/.test(dp) || /WRITES_ENABLED\s*=\s*"\(\[\^"\]\*\)"/.test(dp), APPROVED_PRODUCTION_DEPLOYER + " reads WRITES_ENABLED's own value rather than only checking for the string's presence", dp.includes('WRITES_ENABLED'));
+    ok((dp.match(/= Test-Writes\r?$/gm) || []).length >= 3, APPROVED_PRODUCTION_DEPLOYER + ' preflights the writes setting before the authorization check, before verification and again immediately before the real upload', (dp.match(/= Test-Writes\r?$/gm) || []).length);
+    const guardSrc = read('tools/deploy/deploy-guard.js');
+    ok(/if \(v !== 'false' && v !== 'true'\) return \{ ok: false/.test(guardSrc) && /\$AuthorizeWrites -cne \$Build/.test(dp), APPROVED_PRODUCTION_DEPLOYER + ' accepts only the literal "false", or "true" with -AuthorizeWrites naming the build');
+    ok(dp.includes("'--writes', (Get-ConfiguredWrites).Writes") && /function writesOk\(env, a, wanted\)/.test(read('tools/deploy/deploy-state.js')), 'writes on also needs the one-time authorization to say so: the wrapper passes what it would deploy to deploy-state.js');
+    ok(dp.includes("Invoke-Guard @('writes', '--root', $root)") && /unstable_readConfig\(\{ config: file, env: 'production' \}/.test(guardSrc) && /said\.length !== 1 \|\| said\[0\]\[1\] !== v/.test(guardSrc), APPROVED_PRODUCTION_DEPLOYER + " reads what wrangler itself would deploy, and the file's own text has to say the same");
     ok(/Unprotect-D2RCSecret/.test(dp) === false, APPROVED_PRODUCTION_DEPLOYER + ' never looks up the staging DPAPI key -- a gatewayReads build has none to retrieve', dp.includes('Unprotect-D2RCSecret'));
     ok(/function Get-RollbackCandidate/.test(dp) && /\$live\.Rows\)\.Count\s+-lt\s+2/.test(dp), APPROVED_PRODUCTION_DEPLOYER + ' requires at least TWO deployments before rollback can even consider a target -- one deployment (the current state) is never enough to call a fallback', dp.includes('function Get-RollbackCandidate'));
     ok(/RollbackTarget/.test(dp) && /no -RollbackTarget was named/.test(dp) && /A deployment count or a bare version tag never/.test(dp), APPROVED_PRODUCTION_DEPLOYER + ' never auto-qualifies a rollback target from a deployment count or a bare version tag -- it refuses and lists candidates unless the owner names one explicitly with -RollbackTarget', dp.includes('no -RollbackTarget was named'));

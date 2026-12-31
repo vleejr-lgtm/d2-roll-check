@@ -1,8 +1,7 @@
 # Roll intelligence sync: keeps the god roll data current with no manual upkeep.
 # Every six hours (and on demand) tools/intel/sync.js checks the Bungie manifest and the approved wishlists in
 # intel/sources.json, rebuilds the per weapon picks with the app's own parser and roll engine, and publishes a new
-# versioned snapshot to the intel-data branch only when the validated data changed. A publish triggers the Pages deploy,
-# which copies the latest snapshot into the site.
+# versioned snapshot to the intel-data branch only when the validated data changed. The app reads that branch.
 #
 # Safety: the last good data stays live on any failure; downloads are checked (schema, size, sudden drops) before use;
 # snapshots are checksummed and kept for rollback (run this workflow with "rollback" set). A failing run or a stale
@@ -100,7 +99,6 @@ jobs:
     permissions:
       contents: write   # push the intel-data branch
       issues: write     # failure / stale source alerts
-      actions: write    # start the Pages deploy after a publish
     env:
       GH_TOKEN: ${{ github.token }}
       DRY: 'false'
@@ -145,7 +143,7 @@ jobs:
         id: sync
         continue-on-error: true
         env:
-          # Separate from the production browser key pages.yml writes into config.js: never a fallback to it.
+          # Separate from the production site's Bungie key: never a fallback to it.
           BUNGIE_AUTOMATION_API_KEY: ${{ secrets.BUNGIE_AUTOMATION_API_KEY }}
           FORCE: ${{ inputs.force }}
           ROLLBACK: ${{ inputs.rollback }}
@@ -177,27 +175,6 @@ jobs:
           git -c user.name="roll-intelligence-bot" -c user.email="actions@users.noreply.github.com" add -A
           git -c user.name="roll-intelligence-bot" -c user.email="actions@users.noreply.github.com" commit -q -m "Roll intelligence $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:intel-data
-
-      # only the revision already live in production is redeployed (pinned by expected_sha); when main has a newer,
-      # not yet deployed commit its own push deploy picks up the new data, so nothing is started here
-      - name: Deploy the site with the new data
-        if: steps.sync.outputs.published == 'true' && env.DRY != 'true'
-        env:
-          # Owner decision Dec 19 2026: GitHub Pages is intentionally retired and owner-disabled for the
-          # production hosting migration -- not an outage to recover from. Flip to '0' only once Pages
-          # (or its replacement) is meant to be live and serving again.
-          # The operations monitor has no Pages deploy path any more. This whole step goes with the Pages cleanup.
-          PAGES_RETIRED: '1'
-        run: |
-          set -euo pipefail
-          if [[ "${PAGES_RETIRED}" == "1" ]]; then echo "GitHub Pages is intentionally retired (owner decision, production hosting migration in progress): never dispatching a deploy"; exit 0; fi
-          api="repos/${GITHUB_REPOSITORY}/actions/workflows/pages.yml/runs"
-          head=$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" -q .sha)
-          live=$(gh api "${api}?branch=main&status=success&per_page=1" -q '.workflow_runs[0].head_sha // ""')
-          busy=$(( $(gh api "${api}?status=queued&per_page=1" -q .total_count) + $(gh api "${api}?status=in_progress&per_page=1" -q .total_count) ))
-          if [[ ! "$head" =~ ^[0-9a-f]{40}$ || "$head" != "$live" ]]; then echo "main ($head) is not the deployed revision ($live): its own deploy publishes the data"; exit 0; fi
-          if (( busy > 0 )); then echo "a deploy is already queued or running"; exit 0; fi
-          gh workflow run pages.yml --ref main -f expected_sha="$head"
 
       - name: Raise an alert (failed run or stale source)
         if: env.DRY != 'true' && (steps.sync.outcome == 'failure' || steps.sync.outputs.stale != '')
