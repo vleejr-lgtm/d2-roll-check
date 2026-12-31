@@ -23,7 +23,10 @@
   else root.InvModel = make({
     store: { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => localStorage.setItem(k, v), del: k => { try { localStorage.removeItem(k); } catch {} } },
     owner: () => { try { return localStorage.getItem('acctOwner') || ''; } catch { return ''; } },
-    now: () => Date.now()
+    now: () => Date.now(),
+    // the copy of the evidence list that all tabs share (core.js, IndexedDB): entries proven or refused leave it too
+    forget: (owner, ids, mint) => { if (typeof evForget === 'function') evForget(owner, ids, mint); },
+    wipe: () => { if (typeof evWipe === 'function') evWipe(); }
   });
 })(typeof window !== 'undefined' ? window : this, function createInvModel(env){
   const KEY = 'invLedger', HIGH_KEY = 'invMint', PENDING_MS = 180000, BASE_MS = 300000, FLOOR_MS = 3600000, STRANGER_MS = 30000;
@@ -191,11 +194,20 @@
   const saveChanges = list => list.length > 1000 ? putHigh({ chg: [], blind: env.now() + FLOOR_MS }) : putHigh({ chg: list });
   const newest = () => Math.max(floor(), partMint, seen && seen.owner === env.owner() ? seen.mint : 0);
   // before a write leaves: judged and remembered. Returns { n, ev, mint }, or null for a write that moves or locks nothing
-  function starting(op, body){
+  // shared: the account's list as all tabs have it (core.js, read in the transaction that takes the change's mark). What one
+  // tab writes to localStorage reaches another late, so this tab's own list alone could miss a change and call an old answer
+  // proof. uid names the entry in both. The result's share is what the database keeps from now on. It also carries the time of
+  // the newest answer behind it (one that proved and removed an entry included): a tab that has not seen an answer that new
+  // has nothing to compare with, or it would miss the change that entry stood for.
+  const entryId = c => c.u || c.n;
+  function starting(op, body, shared, uid){
     const b = body || {}, id = String(b.itemId || ''), all = op === 'EquipLoadout', owner = env.owner();
     if (!owner || (!all && (!OPS[op] || !id || id === '0'))) return null;
-    const list = changes(), k = kindOf(op), out = { n: list.reduce((n, c) => Math.max(n, c.n + 1), env.now()), ev: 'none', mint: newest() };
-    if (!all && !(Math.max(blindHere, rawHigh().blind || 0) > env.now())){
+    const list = changes(), have = new Set(list.map(entryId));
+    for (const c of (shared && Array.isArray(shared.list) ? shared.list : [])) if (c && env.now() - c.at < FLOOR_MS && !have.has(entryId(c))) list.push(c);
+    const theirs = shared && shared.mint && env.now() - shared.at < FLOOR_MS ? shared.mint : 0;
+    const k = kindOf(op), out = { n: list.reduce((n, c) => Math.max(n, c.n + 1), env.now()), ev: 'none', mint: Math.max(newest(), theirs) };
+    if (!all && !(Math.max(blindHere, rawHigh().blind || 0, shared && shared.blind || 0) > env.now())){
       if (list.some(c => c.k === k && c.i === id && wanted(op, b, c.v))) out.ev = 'repeat';
       else if (list.some(c => c.k === k && c.i === '*')) out.ev = 'slot';
       else if (seen && seen.owner === owner && seen.mint && seen.mint === out.mint && seen.mint === floor()){
@@ -205,10 +217,18 @@
     }
     // op and body as sent, so any later answer can be asked about this change
     const c = { n: out.n, i: all ? '*' : id, k, v: all ? '' : leaves(op, b), at: env.now(), ev: out.ev, m: out.mint, op, c: String(b.characterId || ''), t: !!b.transferToVault };
-    if (!saveChanges(list.concat(c))){ out.ev = 'none'; goBlind(); }   // later changes must not count on this one being known
+    if (uid) c.u = out.u = uid;
+    const next = list.concat(c);
+    if (!saveChanges(next)){ out.ev = 'none'; goBlind(); }   // later changes must not count on this one being known
+    const blind = Math.max(next.length > 1000 ? env.now() + FLOOR_MS : 0, shared && shared.blind > env.now() ? shared.blind : 0);
+    out.share = { list: next.length > 1000 ? [] : next, mint: out.mint, at: theirs && out.mint === theirs ? shared.at : env.now() };
+    if (blind) out.share.blind = blind;
+    out.owner = owner;
     return out;
   }
-  const dropped = t => { if (t) saveChanges(changes().filter(c => c.n !== t.n)); };   // refused: it changed nothing
+  const forget = (owner, ids, mint) => { if (env.forget && ids.length) env.forget(owner, ids, mint || 0); };
+  // refused: it changed nothing
+  const dropped = t => { if (!t) return; saveChanges(changes().filter(c => entryId(c) !== (t.u || t.n))); forget(t.owner || env.owner(), [t.u || t.n]); };
   // every profile answer of this account, before anything is drawn from it
   function noted(p, membershipId){
     if (!p || p.d2ccView || !mine(membershipId)) return;
@@ -222,7 +242,7 @@
     const at = places(p);
     for (const c of list) if (c.ev === 'new' && m > c.m && look(p, c.op, { itemId: c.i, characterId: c.c, transferToVault: c.t, state: c.v }, at))
       keepers = keepers.filter(o => !(o.i === c.i && o.k === c.k && o.n <= c.n));   // proven: this answer contains it and what came before
-    if (keepers.length !== list.length) saveChanges(keepers);
+    if (keepers.length !== list.length){ saveChanges(keepers); forget(owner, list.filter(c => !keepers.includes(c)).map(entryId), m); }
   }
   // what could prove this write, with the newest answer seen by now: kept on its card
   const evidence = t => t ? { ev: t.ev, mint: newest() } : { ev: 'none', mint: newest() };
@@ -404,7 +424,7 @@
   }
   function clear(){
     const blind = blindAfter(rawHigh());
-    base = null; seen = null; partMint = 0; settled.clear(); env.store.del(KEY); env.store.del(HIGH_KEY);
+    base = null; seen = null; partMint = 0; settled.clear(); env.store.del(KEY); env.store.del(HIGH_KEY); if (env.wipe) env.wipe();
     if (blind) try { env.store.set(HIGH_KEY, JSON.stringify({ owner: '', mint: 0, at: 0, blind })); } catch { blindHere = blind; }
   }
   const count = () => live(load(), env.now()).length;
@@ -413,7 +433,7 @@
 
   return {
     view, observe, accept, verified, expire, nextExpiry, latest, open, waiting, pending, moved, claimRead, clear, count, unsettled, enabled,
-    starting, dropped, noted, evidence, look,
+    starting, dropped, noted, evidence, look, blind: goBlind,
     forget: () => { base = null; settled.clear(); },
     on: fn => { listeners.push(fn); },
     busy: d => { busyCount = Math.max(0, busyCount + d); return busyCount; },

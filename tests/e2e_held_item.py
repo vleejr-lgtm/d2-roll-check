@@ -80,7 +80,7 @@ async def main():
                 if SHOTS: await (q or pg).screenshot(path=os.path.join(SHOTS, '%s_%s.png' % (n, size[0])))
             said = lambda: pg.evaluate("document.getElementById('status').textContent")
             notice = lambda q=None: (q or pg).evaluate("(() => { const e = document.getElementById('holdNotice'); return e && !e.hidden ? e.firstChild.textContent : ''; })()")
-            clean = lambda: pg.evaluate("(async () => { await writeHold.clear(); ['invLedger','invMint','stream'].forEach(k => localStorage.removeItem(k)); setStatus(''); })()")
+            clean = lambda: pg.evaluate("(async () => { await writeHold.clear(); ['invLedger','invMint','stream'].forEach(k => localStorage.removeItem(k)); await evWipe(); setStatus(''); })()")
 
             for page, sel, ids in PAGES:
                 await go(page, sel); x = await pg.evaluate(LOOK, sel)
@@ -126,7 +126,7 @@ async def main():
                     x = {i['id']: i for i in await pg.evaluate(LOOK, sel)}
                     check(x[other]['line'] == 'dashed' and x[other]['n'] == 0 and x[held[0]]['line'] == 'solid' and x[held[0]]['n'] == 1, t + 'waiting is dashed without the mark, blocked is solid with it', (x[other], x[held[0]]))
                     await pg.evaluate("document.querySelector('.held:not(.cheld)').scrollIntoView({ block: 'center' })"); await pg.wait_for_timeout(200); await shot(page.split('.')[0] + ('_' + mode if mode else ''))
-                    await pg.evaluate("['invLedger','invMint','stream'].forEach(k => localStorage.removeItem(k)); localStorage.removeItem('writeHold:1:1|i:%s')" % W1[4])
+                    await pg.evaluate("['invLedger','invMint','stream'].forEach(k => localStorage.removeItem(k)); localStorage.removeItem('writeHold:1:1|i:%s'); evWipe()" % W1[4])
                     over = await pg.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"); check(over <= 0, t + 'no sideways scroll', over)
 
             # the picker that brings vault items to a slot

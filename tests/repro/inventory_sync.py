@@ -67,13 +67,13 @@ async def work(pg, app, ask):
     bungie = lambda **k: ask('profile ' + json.dumps(profile(**k)))
     async def open_page(name='vault.html', ready=V, clean=True):
         # a pending change survives navigation (it is meant to): the one a previous scenario left is removed before loading
-        if clean: await pg.evaluate("localStorage.removeItem('invLedger'); localStorage.removeItem('invMint')")   # a new scenario rewinds the fake mint times
+        if clean: await pg.evaluate("localStorage.removeItem('invLedger'); localStorage.removeItem('invMint'); typeof evWipe === 'function' && evWipe()")   # a new scenario rewinds the fake mint times
         await pg.goto(app + '/' + name); await until(pg, ready)
         await until(pg, "window.D2RC_CLOUD && D2RC_CLOUD.session && D2RC_CLOUD.session.signedIn && !state.scanning")
         await pg.evaluate("setGameChanges('100:100001', true, 'user')"); await until(pg, "gameChangesOn('100:100001') === true")
         await pg.wait_for_timeout(300)
         if clean:
-            await pg.evaluate("['stream','invLedger'].forEach(k=>localStorage.removeItem(k)); sessionStorage.removeItem('invReceipts'); writeHold.clear()")
+            await pg.evaluate("['stream','invLedger'].forEach(k=>localStorage.removeItem(k)); sessionStorage.removeItem('invReceipts'); writeHold.clear(); evWipe()")
             await reload(); del posts[:]
     async def reload():
         await pg.evaluate("(async()=>{ while (state.scanning) await new Promise(r=>setTimeout(r,100)); await scan({force:true, manual:true}); })()")

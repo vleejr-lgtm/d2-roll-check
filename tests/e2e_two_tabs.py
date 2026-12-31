@@ -7,7 +7,9 @@ WebKit. Every part carries a control, so a pass means the thing it watches could
      picked in the same session): nothing more is sent for the first account, nothing at all for the second, and the page
      says that nothing was sent. Control: without the switch the second attempt is sent.
   C. Verified: tab two equips one weapon and then the other, tab one equips the first again. An answer that could be from
-     in between proves nothing. Control: a tab that cannot see the other one's changes does say Verified.
+     in between proves nothing, also when tab one has not been told of tab two's changes in localStorage: the list in the
+     database has them. A change that an answer did prove does not stand in the way of a later Verified. Control: a tab
+     that sees neither does say Verified.
 Playwright's WebKit is not Safari on a phone. Needs: npm ci in worker/app."""
 import asyncio, json, os, re, subprocess, time
 from playwright.async_api import async_playwright
@@ -33,7 +35,7 @@ SETUP = """() => { window.sent = []; const f = window.fetch;
   window.fetch = (u, i) => { const p = String(u && u.url || u); if (!p.includes('/api/actions/')) return f(u, i); if (window.lost === undefined) { sent.push(['server', performance.timeOrigin + performance.now()]); return f(u, i).then(r => { window.back = (window.back || 0) + 1; return r; }); }
     sent.push([JSON.parse(i.body).itemId, performance.timeOrigin + performance.now()]); return new Promise((_, no) => setTimeout(() => no(new TypeError('lost')), window.lost)); };
   const get = writeHold.get; writeHold.get = k => window.blind ? null : get.call(writeHold, k);
-  const take = markTake; markTake = async (k, r) => { const had = await take(k, r); return window.blind === 2 ? null : had; };
+  const take = markTake; markTake = async (k, r, ...more) => { const had = await take(k, r, ...more); return window.blind === 2 ? null : had; };
   clearTimeout(followT); followPlan = () => {};
   window.one = id => bungieAction('/Destiny2/Actions/Items/SetLockState/', { membershipType: 3, state: true, itemId: id, characterId: '100501' })
     .then(() => 'ok', e => e.held ? 'held' : e.ambiguous ? 'unknown' : 'other ' + e.message); }"""
@@ -82,7 +84,7 @@ async def work(pw, engine, app, ask):
             except Exception as e:
                 if 'context was destroyed' not in str(e) and 'navigat' not in str(e): raise
         raise Exception('the page keeps loading again')
-    clean = "() => { ['stream', 'invLedger', 'invMint'].forEach(k => localStorage.removeItem(k)); writeHold.clear(); sent.length = 0; window.back = 0; window.lost = undefined; window.blind = 0; }"
+    clean = "() => { ['stream', 'invLedger', 'invMint'].forEach(k => localStorage.removeItem(k)); writeHold.clear(); sent.length = 0; window.back = 0; window.lost = undefined; window.blind = 0; return evWipe(); }"
     ask('profile ' + json.dumps(profile(10)))
     for o in ('200:200001', '100:100002'): ask("sql INSERT INTO game_changes (owner, bnet_id, allow, updated_at) VALUES ('%s', '%s', 1, 1)" % (o, o.split(':')[0]))   # part B: the other accounts have changes switched on too
     landed = await sign_in('100'); check('reason' not in landed, E + 'signed in through the worker', landed)
@@ -167,14 +169,17 @@ async def work(pw, engine, app, ask):
         await a.evaluate(clean); await b.evaluate(clean)
         for p in (a, b): await p.evaluate("InvModel.clear(); 0")
         await asyncio.sleep(0.15); await a.evaluate(full)
-        # the control sees its own list only, as it was before the other tab did anything
+        # blind: tab one sees its own list only, as it was before the other tab did anything. 'storage': so does its localStorage,
+        # as when the other tab's writes arrive late; the list in the database is still read. True (the control): neither
         if blind: await a.evaluate("() => { const o = Storage.prototype.getItem, had = o.call(localStorage, 'invMint'); window.__o = o; Storage.prototype.getItem = function (k){ return k === 'invMint' ? had : o.call(this, k); }; }")
+        if blind is True: await a.evaluate("() => { const s = InvModel.starting; window.__s = s; InvModel.starting = (op, body, shared, uid) => s(op, body, null, uid); }")
         said = [await b.evaluate(eq(AW)), await b.evaluate(eq(BD))]
         await asyncio.sleep(wait / 1000); since = await a.evaluate('Date.now()'); said.append(await a.evaluate(eq(AW)))
         # newer than anything seen, but it can be from between the other tab's two changes
-        ask('profile ' + json.dumps(profile(mint + 50, worn=AW))); await a.evaluate(full); await asyncio.sleep(0.05)
+        ask('profile ' + json.dumps(profile(mint + 50, worn=AW))); await a.evaluate(full); await asyncio.sleep(1 if blind else 0.05)   # blind: the card is given time to settle
         card = await a.evaluate(CARD)
         if blind: await a.evaluate("Storage.prototype.getItem = window.__o; 0")
+        if blind is True: await a.evaluate("InvModel.starting = window.__s; 0")
         return said, card, card.get('t', 0) >= since
     for wait in (1000, 100, 20, 0):
         wrong = rounds = gone = 0; bad = []
@@ -186,6 +191,26 @@ async def work(pw, engine, app, ask):
         check(not bad and rounds == 5, E + 'C all equips of five rounds were sent, tab one %d ms after tab two (card saved over by the other tab: %d)' % (wait, gone), (rounds, bad[:2]))
         if wait >= 100: check(wrong == 0, E + 'C %d ms after the other tab: never Verified from an answer that may be from in between (5 rounds)' % wait, wrong)
         else: print('       %sC %d ms after the other tab (measured, not judged): Verified too early in %d of 5' % (E, wait, wrong), flush=True)
+    wrong = rounds = gone = 0; bad = []
+    while rounds < 5 and gone < 5:
+        said, card, mine = await turn(0, blind='storage')
+        if said != ['sent'] * 3: bad.append(said)
+        if not mine: gone += 1; continue
+        rounds += 1; wrong += card.get('status') == 'verified'
+    check(not bad and rounds == 5 and wrong == 0, E + "C tab one is not told of tab two's changes in localStorage: the list in the database stops Verified (5 rounds)", (rounds, wrong, bad[:2]))
+    # what an answer proved leaves the shared list: tab two equips, tab one reads it, and tab one's own equips are Verified
+    for _ in range(4):
+        mint += 100; ask('profile ' + json.dumps(profile(mint)))
+        await a.evaluate(clean); await b.evaluate(clean)
+        for p in (a, b): await p.evaluate("InvModel.clear(); 0")
+        await asyncio.sleep(0.15); await a.evaluate(full); await b.evaluate(full)
+        said = [await b.evaluate(eq(AW))]; await asyncio.sleep(1)
+        ask('profile ' + json.dumps(profile(mint + 10, worn=AW))); await a.evaluate(full); await asyncio.sleep(0.05)
+        said.append(await a.evaluate(eq(BD))); ask('profile ' + json.dumps(profile(mint + 20))); await a.evaluate(full); await asyncio.sleep(0.05)
+        said.append(await a.evaluate(eq(AW))); ask('profile ' + json.dumps(profile(mint + 30, worn=AW))); await a.evaluate(full); await asyncio.sleep(0.05)
+        card = await a.evaluate(CARD)
+        if card: break   # the other tab saved the card list over it: again
+    check(said == ['sent'] * 3 and card.get('status') == 'verified', E + 'C control: after an answer proved the other tab\'s equip, the same equip here is Verified', (said, card))
     for _ in range(4):
         said, card, mine = await turn(100, blind=True)
         if mine: break

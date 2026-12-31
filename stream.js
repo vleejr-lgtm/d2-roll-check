@@ -57,7 +57,10 @@
     all.unshift(Object.assign({ t: Date.now(), kind: 'txn', txnId, status: 'pending' }, patch));
     save(all); renderStream(); renderTxnFloat(); return txnId;
   }
-  function txnDismiss(txnId){ save(load().filter(e => !(e.kind === 'txn' && e.txnId === txnId))); renderStream(); renderTxnFloat(); }
+  function txnDismiss(txnId){
+    const all = load(); if (all.some(e => e.kind === 'txn' && e.txnId === txnId && e.status === 'pending')) keepStop(txnId);   // taken away by the player: not to be put back and sent
+    save(all.filter(e => !(e.kind === 'txn' && e.txnId === txnId))); renderStream(); renderTxnFloat();
+  }
   // core.js's reconcileTxns() -- riding on every ordinary GET read, never a request of its own -- needs every
   // still-open card's exact expected Bungie body to check it against a later read. Only non-final cards for
   // this account; `final` marks one already settled so a stale sweep can skip past it without re-deriving
@@ -72,15 +75,34 @@
   }
   window.txnPending = txnPending;
   // The player's Cancel on a change that is still waiting (core.js settleWait); nothing has been sent for it. Kept on the
-  // card, so any tab can cancel. A card that was there and is gone counts as cancelled too: nobody could stop that change any
-  // more. One that never could be saved (full storage) does not.
-  const txnStopped = new Set(), txnThere = new Set();
+  // card, so any tab can cancel, and under a key of its own: every tab saves the whole list, and one with an older copy can
+  // save over a card (issue 226). A card that is only gone like that is put back, with its Cancel, and the change goes on.
+  // A card the player dismissed counts as cancelled, and so does every change older than a Clear of the Activity list (also
+  // one that tab's older copy of the list did not hold); so does one that cannot be put back (another account, full storage).
+  // One that never could be saved does not.
+  const txnStopped = new Set(), txnThere = new Map(), STOP = 'txnStop:';
+  const txnOwner = () => { try { return localStorage.getItem('acctOwner') || ''; } catch { return ''; } };
+  const stopKept = id => { try { return localStorage.getItem(STOP + id) !== null; } catch { return false; } };
+  function keepStop(id){
+    txnStopped.add(id);
+    try {
+      for (let n = localStorage.length - 1; n >= 0; n--){ const k = localStorage.key(n); if (k && k.startsWith(STOP) && !(Date.now() - localStorage.getItem(k) < 3600000)) localStorage.removeItem(k); }
+      localStorage.setItem(STOP + id, String(Date.now()));
+    } catch { /* full storage: this tab still knows, and the card says it */ }
+  }
+  const clearedSince = t => { try { return Number(localStorage.getItem(STOP + 'all')) >= t; } catch { return false; } };
   window.txnCancelled = id => {
-    if (!id) return false; if (txnStopped.has(id)) return true;
-    const e = load().find(x => x.kind === 'txn' && x.txnId === id);
-    if (e) txnThere.add(id); return e ? !!e.stop : txnThere.has(id);
+    if (!id) return false; if (txnStopped.has(id) || stopKept(id)) return true;
+    const all = load(), e = all.find(x => x.kind === 'txn' && x.txnId === id);
+    if (e){ txnThere.set(id, { owner: txnOwner(), card: e }); return !!e.stop || clearedSince(e.t); }
+    const was = txnThere.get(id); if (!was) return false; if (clearedSince(was.card.t)) return true;
+    if (!mine() || was.owner !== txnOwner()) return true;
+    try { save([was.card].concat(all)); } catch { return true; }
+    if (!load().some(x => x.txnId === id)) return true;   // nobody could stop this change any more
+    renderStream(); renderTxnFloat(); return false;
   };
-  const txnStop = id => { txnStopped.add(id); txnCard(id, { stop: 1 }); };
+  const txnStop = id => { keepStop(id); txnCard(id, { stop: 1 }); };
+  const txnCleared = () => keepStop('all');
   const TXN_OP = { transfer: 'Move', lock: 'Lock', unlock: 'Unlock', pull: 'Postmaster pull', equip: 'Equip' };
   // accepted: Bungie's own write call answered success, nothing more. verified: a later complete answer proved the change
   // (core.js reconcileTxns). shown: an unknown outcome whose state Bungie shows now, which is not proof that this request
@@ -523,7 +545,7 @@
   addEventListener('resize', () => { const pinned = document.body.classList.contains('streampinned'); if (noPin() && pinned) setPinned(true, true); else if (!noPin() && !pinned && ls.get('streamPinned') === '1') setPinned(true, true); });
   document.addEventListener('pointerdown', e => { const st = $('stream'); if (!noPin() || st.classList.contains('hidden') || document.body.classList.contains('streampinned')) return; const t = e.target; if (st.contains(t) || (t.closest && (t.closest('#btnStream') || t.closest('#snBurger') || t.closest('.rollpop, .uic, .pk-root, .modal, .pmpanel, #noticeStack, .toast, .cpop')))) return; st.classList.add('hidden'); }, true);
   document.addEventListener('keydown', e => { const st = $('stream'); if (e.key === 'Escape' && noPin() && !st.classList.contains('hidden') && !document.querySelector('.pk-root, .uic, #rollPop:not(.hidden), #pmPanel:not(.hidden), #loEditor:not(.hidden)')){ st.classList.add('hidden'); const b = $('btnStream'); if (b) b.focus(); } });
-  $('streamClear').onclick = () => { save([]); renderStream(); };
+  $('streamClear').onclick = () => { txnCleared(); save([]); renderStream(); };
   $('streamMute').checked = ls.get('streamMute') === '1';
   $('streamMute').onchange = () => ls.set('streamMute', $('streamMute').checked ? '1' : '0');
   setInterval(() => { renderStream(); renderTxnFloat(); }, 30e3);

@@ -78,7 +78,7 @@ async def main():
             q = page or pg
             reset(); bungie(mint, **k)
             await q.goto(BASE + 'vault.html'); await q.wait_for_selector('.vit', timeout=15000)
-            await q.evaluate("['stream','invLedger','invMint','invModel'].forEach(k => localStorage.removeItem(k)); writeHold.clear()")
+            await q.evaluate("['stream','invLedger','invMint','invModel'].forEach(k => localStorage.removeItem(k)); writeHold.clear(); evWipe()")
             await q.reload(); await q.wait_for_selector('.vit', timeout=15000)
             await q.wait_for_function("!state.scanning && gameChangesOn()"); await q.wait_for_timeout(250)
             # this test makes its own reads: the page's own timers must not add any
@@ -188,6 +188,24 @@ async def main():
         await act(raw % ('TransferItem', 'AW', ", itemReferenceHash:1, stackSize:1, transferToVault:true")); await act(raw % ('TransferItem', 'AW', ", itemReferenceHash:1, stackSize:1, transferToVault:false"))
         await store('AW'); bungie(20, where={'AW': 'vault'}); await full()
         check(await st('AW') == 'accepted', 'V5 moved to the vault a moment ago without a card: a repeat', await cards())
+
+        # an in-game loadout equip writes no item mark; it goes into the shared list on its own
+        loadout = "bungieAction('/Destiny2/Actions/Loadouts/EquipLoadout/', {loadoutIndex:0, characterId:'c1', membershipType:3})"
+        for wipe, want in (('', 'accepted'), ('evWipe()', 'verified')):
+            await fresh(10); old = await pg.evaluate("localStorage.getItem('invMint')"); r = await act(loadout)
+            await pg.evaluate("v => localStorage.setItem('invMint', v)", old)   # as a tab that has not been told of it
+            if wipe: await pg.evaluate(wipe)
+            await equip('AW'); bungie(20, worn='AW'); await full()
+            check(r == 'sent' and await st('AW') == want, 'V5 loadout equip missing from localStorage: the shared list keeps Verified away' if not wipe else 'V5 control: without the shared list it would say Verified', (r, await cards()))
+
+        # the wait for the database before a loadout equip: an old click is not sent, and nothing goes under another account
+        SEND = loadout + ".then(() => 'sent', e => e.message)"
+        await fresh(10); W['writes'].clear()
+        r = await pg.evaluate("(async () => { const take = evTake, now = Date.now; evTake = async (o, j) => { await take(o, j); Date.now = () => now() + 46000; }; try { return await %s; } finally { Date.now = now; evTake = take; } })()" % SEND)
+        check(r != 'sent' and W['writes'] == [] and '"*"' not in await pg.evaluate("localStorage.getItem('invMint') || ''"), 'V5 a loadout equip that waited too long for the database is not sent, and leaves no entry', (r, W['writes']))
+        await fresh(10); W['writes'].clear()
+        r = await pg.evaluate("(async () => { const take = evTake, me = localStorage.getItem('acctOwner'), had = localStorage.getItem('invMint'); evTake = async (o, j) => { localStorage.setItem('acctOwner', '9:9'); await take(o, j); }; try { const x = await %s; return [x, localStorage.getItem('invMint') === had]; } finally { evTake = take; localStorage.setItem('acctOwner', me); } })()" % SEND)
+        check(r[0] != 'sent' and r[1] and W['writes'] == [], 'V5 the account changes while a loadout equip waits: nothing sent, nothing recorded under the other account', (r, W['writes']))
 
         print('V6 replaced and unknown')
         await fresh(10); await lock('AW'); await lock('AW', False)

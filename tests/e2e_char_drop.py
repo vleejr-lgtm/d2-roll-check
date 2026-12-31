@@ -47,7 +47,7 @@ async def main():
         ctx = await b.new_context(viewport={'width': 1440, 'height': 1300}); await ctx.add_init_script(_paths.PLAYER_ON); await ctx.route('**/*bungie.net/**', route); await ctx.add_init_script(INIT)
         pg = await ctx.new_page(); perr = []; pg.on('pageerror', lambda e: perr.append(str(e)))
         async def fresh(mode):
-            await pg.goto(BASE + 'character.html'); await pg.evaluate("m => { ['invLedger','invMint','stream'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('charMode', m); }", mode)
+            await pg.goto(BASE + 'character.html'); await pg.evaluate("m => { ['invLedger','invMint','stream'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('charMode', m); return evWipe(); }", mode)
             await pg.reload(); await pg.wait_for_selector('.ctile[data-item="K1"]', timeout=20000); await pg.wait_for_function('!state.scanning && gameChangesOn()'); await pg.wait_for_timeout(500)
             await pg.evaluate("setStatus('')"); W['writes'].clear(); W['fail'] = None
         T = lambda i: '.ctile[data-item="%s"]' % i

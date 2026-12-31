@@ -339,6 +339,28 @@ const still = (w, id) => w.m.waiting(id) && w.m.unsettled() === 1;
   check(eq(w, '1').ev === 'none', 'evidence: another tab has seen a newer answer: this one\'s is no starting point');
   tab.starting('TransferItem', B('1', C1, { transferToVault: true })); see(w, 30, { 1: C1 });
   check(toV(w, '1').ev === 'repeat', 'evidence: another tab\'s change counts');
+  // the list all tabs share (IndexedDB): what localStorage has not delivered yet still counts
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' }); const stale = w.mem.get('invMint');
+  const first = w.m.starting('EquipItem', B('1', C1), null, 'u1'); w.mem.set('invMint', stale);
+  const late = w.m.starting('EquipItem', B('1', C1), first.share, 'u2');
+  check(first.ev === 'new' && late.ev === 'repeat' && late.share.list.map(c => c.u).join() === 'u1,u2', 'evidence: an entry only the shared list has counts, and stays in both', late);
+  w.mem.set('invMint', stale); check(w.m.starting('EquipItem', B('1', C1), null, 'u3').ev === 'new', 'evidence: control, without the shared list the same tab would call it proof');
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' }); const loadout = w.m.starting('EquipLoadout', { characterId: C1 }, null, 'u4'); w.mem.delete('invMint'); see(w, 12, { 1: C1, 2: C1 + '*' });
+  check(w.m.starting('EquipItem', B('1', C1), loadout.share, 'u5').ev === 'slot', 'evidence: a loadout equip in the shared list keeps places unproven');
+  // what is proven or refused leaves the shared list too
+  w = world(); const gone = []; w.m.env.forget = (o, ids) => gone.push(o, ...ids); see(w, 10, { 1: C1, 2: C1 + '*' });
+  w.m.dropped(w.m.starting('SetLockState', B('1', C1, { state: true }), null, 'u6')); w.m.starting('EquipItem', B('1', C1), null, 'u7'); see(w, 12, { 1: C1 + '*', 2: C1 });
+  check(gone.join() === '100:100001,u6,100:100001,u7', 'evidence: refused and proven entries are taken out of the shared list', gone);
+  w = world(); see(w, 10, { 1: C1 }); check(w.m.starting('EquipItem', B('1', C1), { list: [], blind: w.now + 1 }, 'u8').ev === 'none', 'evidence: a blind time in the shared record counts');
+  w = world(); let wiped = 0; w.m.env.wipe = () => wiped++; w.m.clear(); check(wiped === 1, 'evidence: sign out takes the shared list along');
+  // a proof in one tab takes the entry out of the shared list, and leaves the time of the answer that proved it
+  w = world(); see(w, 10, { 1: C1, 2: C1 + '*' }); const before = w.mem.get('invMint'); let db = null;
+  w.m.env.forget = (o, ids, mint) => { db = { list: db.list.filter(c => !ids.includes(c.u)), mint: Math.max(db.mint, mint), at: w.now }; };
+  db = w.m.starting('EquipItem', B('1', C1), null, 'x1').share; see(w, 20, { 1: C1 + '*', 2: C1 }); db = w.m.starting('EquipItem', B('2', C1), db, 'y1').share;
+  const behind = make({ store: { get: k => k === 'invMint' ? before : w.mem.get(k) || null, set: () => {}, del: () => {} }, owner: () => w.owner, now: () => w.now });
+  behind.noted(answer(10, { 1: C1, 2: C1 + '*' }), M); const blindly = behind.starting('EquipItem', B('1', C1), null, 'x2'), told = behind.starting('EquipItem', B('1', C1), db, 'x3');
+  check(db.list.map(c => c.u).join() === 'y1' && db.mint === Date.parse(T(20)) && blindly.ev === 'new' && told.ev === 'none' && told.mint === Date.parse(T(20)),
+    'evidence: after another tab\'s proof a tab that has not seen that answer proves nothing (control: without the shared record it would)', [db, blindly.ev, told.ev]);
   // answers without a time, partial ones, other accounts
   w = world(); see(w, null, { 1: C1 }); check(eq(w, '1').ev === 'none', 'evidence: an answer without a time is no starting point');
   w = world(); see(w, 10, { 1: C1 }); const part = answer(20, { 1: C1 }); delete part.characterEquipment; w.m.noted(part, M);

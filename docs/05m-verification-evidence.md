@@ -38,6 +38,16 @@ several items: locks can still be Verified, places cannot. If a change cannot be
 is Verified for an hour. After a sign out or account switch with changes still open, no ids are kept, only a
 time: nothing is Verified for up to an hour. Cards saved before this change are never Verified.
 
+**Two tabs.** What one tab writes to `localStorage` can reach another late. So the same list is also kept in IndexedDB
+(`evChg:<owner>`), with the time of the newest answer behind it, and each change is judged inside the transaction that takes
+its write mark, against both copies: a tab that has not seen an answer that new proves nothing. An
+in-game loadout equip takes no mark and is recorded in its own transaction. Proven and refused entries leave both copies;
+sign out and account switch delete it. If the database cannot say, no item change is sent (as before), and after a
+loadout equip nothing is Verified for an hour. No request and no server work is added.
+
+This covers changes made through this app in this browser only. A change made in Destiny itself, in another app or on
+another device is not in the list. Nor is a newer answer that only another tab has read and that proved nothing there.
+
 ## Holds are lifted only by Review
 
 - No read lifts a hold, whatever it shows. This covers equips, locks, moves, Postmaster pulls, perks and mods.

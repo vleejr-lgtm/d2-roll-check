@@ -62,7 +62,7 @@ async def work(pw, engine, app, ask):
         await p.evaluate("setGameChanges('%s', true, 'user')" % ME); await until(p, "gameChangesOn('%s') === true" % ME)
         return p
     pg = await tab()
-    ids = iter(list(ID) * 4)
+    ids = iter(list(ID) * 6)
     # Bungie catches up when the test says so (lag 0), never by the clock: a slow machine changes nothing
     LATE, LONG, SHORT = 6000000, "[0, .5, .5, 1, 2, 4, 6, 8]", "[0, .5, .5, .5, .5, .5, .5, .5]"   # seconds between the eight reads
     async def fresh(lag=LATE, waits=LONG):
@@ -116,6 +116,21 @@ async def work(pw, engine, app, ask):
     i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(two, "document.querySelector('#txnFloat [data-txncancel]')")
     await two.evaluate("document.querySelector('#txnFloat [data-txncancel]').click()"); b = await end(pg); ask('lag 0'); await asyncio.sleep(1)
     check('Cancelled' in b and len(sent()) == 1, E + '2 Cancel in another tab stops it', (b, sent()))
+    # every tab saves the whole card list, so one with an older copy can save over a waiting card (issue 226): no one cancelled
+    i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS)
+    await two.evaluate("localStorage.setItem('stream', '[]')"); await until(pg, CARDS + '.length'); ask('lag 0'); b = await end(pg); c = (await pg.evaluate(CARDS))
+    check(b == 'sent' and len(sent()) == 2 and [x['status'] for x in c[:1]] == ['accepted'], E + '2 a waiting card saved over by the other tab: put back, the change is sent once', (b, sent(), c))
+    i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(two, "document.querySelector('#txnFloat [data-txncancel]')")
+    await two.evaluate("(() => { document.querySelector('#txnFloat [data-txncancel]').click(); localStorage.setItem('stream', '[]'); })()"); b = await end(pg); ask('lag 0'); await asyncio.sleep(1)
+    check('Cancelled' in b and len(sent()) == 1, E + '2 Cancel, then the card is saved over: still cancelled', (b, sent()))
+    # the Activity list's own Clear removes the card too, and that one is the player's: nothing is sent
+    CLEAR = "document.getElementById('streamClear').click()"
+    for where, who in (('the same tab', None), ('the other tab', two), ('a tab whose older list lacks the card', two)):
+        i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS)
+        if 'older' in where: await two.evaluate("(() => { localStorage.setItem('stream', '[]'); %s; })()" % CLEAR)
+        else: await (who or pg).evaluate(CLEAR)
+        b = await end(pg); ask('lag 0'); await asyncio.sleep(1)
+        check('Cancelled' in b and len(sent()) == 1, E + '2 Clear in %s: a waiting change is not sent' % where, (b, sent()))
 
     i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS); ask('next write network'); ask('lag 0'); b = await end(pg)
     n = len(await answered(2)); again, other = await pg.evaluate(back(i)), await two.evaluate(back(i)); await asyncio.sleep(0.3)
@@ -169,7 +184,7 @@ async def work(pw, engine, app, ask):
         i = await fresh(); ask('next write code:36/3'); await begin(pg, out(i)); await answered(1); await asyncio.sleep(0.5); await pg.evaluate(JUMP); b = await end(pg); await pg.evaluate(NOW)
         check('too much time has passed' in b and not b.startswith('UNKNOWN') and sent() == [] and len(answers) == 1 and await pg.evaluate(HOLDS) == 0, E + '5 or after Bungie was too busy: not sent again', (b, sent(), answers))
         # the same while the mark is being saved in the database: for a change that waited, and for one that did not have to
-        TAKE = "window.__take = window.__take || markTake; markTake = async (k, r) => { const had = await window.__take(k, r); %s; return had; }; 0" % JUMP
+        TAKE = "window.__take = window.__take || markTake; markTake = async (k, r, ...more) => { const had = await window.__take(k, r, ...more); %s; return had; }; 0" % JUMP
         i = await fresh(); await pg.evaluate(out(i)); await begin(pg, back(i)); await until(pg, WAITS); await pg.evaluate(TAKE); ask('lag 0'); b = await end(pg); await pg.evaluate(NOW)
         j = next(ids); c = await pg.evaluate(out(j)); await pg.evaluate("markTake = window.__take; 0"); await pg.evaluate(NOW)
         check('waited too long' in b and 'waited too long' in c and len(sent()) == 1 and await pg.evaluate(HOLDS) == 0 and await pg.evaluate("Promise.all([markGet('%s|i:%s'), markGet('%s|i:%s')]).then(m => m.every(x => !x))" % (ME, i, ME, j)), E + '5 or while the mark is saved: not sent, and nothing stays blocked', (b, c, sent()))
