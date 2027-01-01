@@ -1086,11 +1086,15 @@ const gameWorker = (() => {
       if (!p) return;
       const bad = () => { waiting.delete(m.id); clearTimeout(p.timer); p.rej(new Error('The game data worker answered in an unknown shape')); rest(); };
       if (m.part !== undefined){ if (!GameDataLib.readPairs(p.parts, m.part)) bad(); return; }
-      if (m.ok && p.op === 'answer' && !GameDataLib.readPairs(p.parts, m.pairs)){ bad(); return; }
+      // a long build says how far it is: each word restarts the time limit
+      if (m.progress !== undefined){ clearTimeout(p.timer); p.timer = p.limit(); if (p.progress) p.progress(+m.progress || 0); return; }
+      if (m.ok && (p.op === 'answer' || p.op === 'lean') && !GameDataLib.readPairs(p.parts, m.pairs)){ bad(); return; }
       waiting.delete(m.id); clearTimeout(p.timer);
       if (m.stats) stats = m.stats;
       if (!m.ok) p.rej(new Error(m.error));
       else if (p.op === 'answer') p.res(Object.fromEntries(p.parts));
+      else if (p.op === 'lean') p.res(Object.assign(Object.fromEntries(p.parts), m.have ? { __have: true } : {}));
+      else if (p.op === 'leanBuild') p.res(m.result && typeof m.result === 'object' ? m.result : {});
       else p.res(m.one && typeof m.one === 'object' && !Array.isArray(m.one) ? m.one : null);
       rest();
     };
@@ -1099,13 +1103,14 @@ const gameWorker = (() => {
   return {
     dead: () => dead || typeof Worker !== 'function', running: () => !!w, stats: () => stats,
     reset(){ stop(); failAll(new Error('Game data was reset')); },
-    call(msg){
+    call(msg, progress){
       return new Promise((res, rej) => {
         try {
           if (!w) start();
           const id = ++seq;
           clearTimeout(idle);
-          waiting.set(id, { res, rej, op: msg.op, parts: new Map(), timer: setTimeout(() => { waiting.delete(id); stop(); failAll(new Error('The game data worker did not answer')); rej(new Error('The game data worker did not answer')); }, 200000) });
+          const limit = () => setTimeout(() => { waiting.delete(id); stop(); failAll(new Error('The game data worker did not answer')); rej(new Error('The game data worker did not answer')); }, 200000);
+          waiting.set(id, { res, rej, op: msg.op, parts: new Map(), progress, limit, timer: limit() });
           w.postMessage(Object.assign({ id }, msg));
         } catch (e){ dead = true; stop(); rej(e); }
       });
@@ -1143,6 +1148,82 @@ let buildOk = false;
 if (gameData) mayBuildDefs().then(v => { buildOk = v; });
 // The item names every page uses. man = the /Destiny2/Manifest/ answer; opts.wantRaw also returns the downloaded table.
 const loadItemData = (man, opts) => gameData.liteDefs(man, opts);
+
+/* Issue 230: what Loadouts and the Optimizer need of each plug (name, icon, kind, energy, stats). Asking Bungie for them
+   one by one is hundreds of requests against a limit of 120 a minute, so the item table is downloaded once per game
+   update and a lean copy kept (gamedata.js). On a phone or a metered connection only after the player says yes. */
+const PLUG_KEY = 'plugData';   // localStorage 'no': never download here, keep asking Bungie for each plug
+const PLUG_MIN = (location.hostname === '127.0.0.1' && +window.D2RC_PLUG_MIN) || 40;   // fewer unknown plugs: ask for each (tests set it)
+let plugLater = false, plugAsking = null, plugFailed = '';   // "Not now" and a failed download hold for this visit
+function plugDataNever(){ try { return localStorage.getItem(PLUG_KEY) === 'no'; } catch { return true; } }
+function plugDataAgain(){ plugLater = false; plugFailed = ''; try { localStorage.removeItem(PLUG_KEY); } catch {} }
+// ask first? Yes on mobile data or data saver; where the browser does not say (Safari, desktop), yes on a phone or tablet
+function plugDataMetered(){
+  const c = navigator.connection || {};
+  if (c.saveData || c.type === 'cellular' || /(^|-)(2g|3g)$/.test(c.effectiveType || '')) return true;
+  if (c.type === 'wifi' || c.type === 'ethernet') return false;
+  return !!((navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent)));
+}
+// one question for everything on the page that is waiting for it -> 'get' | 'later' | 'never'
+function askPlugData(){
+  return plugAsking || (plugAsking = new Promise(res => {
+    const box = document.createElement('div');
+    box.id = 'plugAsk'; box.className = 'plug-ask'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Game data download');
+    box.innerHTML = '<span><b>Download Destiny game data?</b> About 11 MB, once per game update. Without it, names and mods load slowly, over several minutes.</span>' +
+      '<button class="primary" type="button" id="plugGet">Download</button><button class="ghost" type="button" id="plugLater">Not now</button><button class="ghost" type="button" id="plugNever">Never</button>';
+    const done = choice => {
+      box.remove(); plugAsking = null;
+      if (choice === 'later') plugLater = true;
+      if (choice === 'never'){ try { localStorage.setItem(PLUG_KEY, 'no'); } catch {} }
+      res(choice);
+    };
+    box.addEventListener('click', e => { const id = e.target && e.target.id; if (id === 'plugGet') done('get'); else if (id === 'plugLater') done('later'); else if (id === 'plugNever') done('never'); });
+    (document.querySelector('main') || document.body).prepend(box);
+  }));
+}
+/* -> { defs: { hash: definition or lean record }, lost, table }. Saved whole definitions first, then the lean table, then
+   Bungie for each that is left, as before. Lean records are never saved as definitions. lost: at least one could not be
+   read (a retired one is not "lost"). table: 'used', 'ready', 'no' (the player's say), 'storage', 'failed', 'off', ''.
+   patient: as for entMany; patient.table(read) is told how far a download is. force: try again after a failed one. */
+async function plugDefs(hashes, patient, force, noDownload){
+  const T = 'DestinyInventoryItemDefinition', defs = {};
+  const list = [...new Set(hashes.filter(Boolean))].map(String);
+  const gone = () => { if (patient && patient.alive && !patient.alive()) throw Object.assign(new Error('Stopped.'), { gone: true }); };
+  let want = list.filter(h => !entMem.has(T + ':' + h) && !entMem.has(T + ':' + +h));
+  if (want.length){
+    const recs = await answered(cacheGetMany(want.map(h => 'ent:' + T + ':' + h))).catch(() => []);
+    want = want.filter((h, i) => { const c = recs && recs[i]; if (c && c.v === state.manVer){ defs[h] = c.d; return false; } return true; });
+  }
+  let table = '';
+  if (want.length && gameData){
+    let got = await gameData.lean(want);
+    gone();
+    if (force) plugFailed = '';
+    if (!got.have && plugFailed) table = plugFailed;   // not asked or downloaded again and again; Try again does
+    else if (!got.have && !noDownload && want.length >= PLUG_MIN && !localDefsOff() && (window.D2RC_CONFIG || {}).localDefs !== false){
+      let choice = 'get';
+      if (plugDataNever() || plugLater) choice = 'no';
+      else if (plugDataMetered()){ const asked = askPlugData(); if (patient && patient.asking) patient.asking(); choice = await asked; }
+      gone();
+      if (choice === 'get'){
+        table = await gameData.buildLean(read => { if (patient && patient.table) patient.table(read); }, force);
+        if (table === 'ready') got = await gameData.lean(want);
+        else plugFailed = table;
+        gone();
+      } else table = 'no';
+    } else if (got.have) table = 'used';
+    for (const h of Object.keys(got.answer)) defs[h] = got.answer[h];
+  }
+  const rest = list.filter(h => !defs[h]);
+  let lost = false;
+  if (rest.length){
+    const more = await entMany(T, rest, patient);
+    const miss = entFailed(more); lost = !!(miss && miss.lost);
+    Object.assign(defs, more);
+  }
+  return { defs, lost, table };
+}
 /* A read the app server refused as too many (e.rateWait: the seconds it asked for, cloudmode.js) is asked again only after
    that long, never sooner. patient: { alive, onWait(secondsLeft) }. One pause for everyone who waits, so that the others
    do not send into it. At most four pauses, then the refusal is passed on. alive() false: nobody wants it any more. */

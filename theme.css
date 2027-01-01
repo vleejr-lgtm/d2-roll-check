@@ -2006,3 +2006,7 @@ html.acct-open body > header{z-index:1001}
 .gcbar[data-gc=checking] .gcswitch i,.gcbar[data-gc=turning] .gcswitch i{transform:translateX(10px); background:var(--faint)}
 .gcbar[data-gc=checking] .gcswitch,.gcbar[data-gc=turning] .gcswitch{border-style:dashed}
 .has-shell header .acct-menu .gc-menu[aria-disabled=true]{cursor:default}
+
+/* issue 230: the question before the one game data download (core.js askPlugData) */
+.plug-ask{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; margin:8px 0; border:1px solid var(--line2); border-radius:var(--radius); background:var(--panel)}
+.plug-ask > span{flex:1 1 220px; min-width:0}

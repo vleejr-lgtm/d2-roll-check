@@ -23,6 +23,7 @@ const data = self.GameDataLib.create({
   get, put,
   fetch: (url, what, init) => fetch(url, init),
   locks: (self.navigator && self.navigator.locks) || null,
+  room: async () => { try { const e = await self.navigator.storage.estimate(); return e.quota ? e.quota - e.usage : null; } catch { return null; } },
   digest: async buf => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(b => b.toString(16).padStart(2, '0')).join(''),
   config: () => env.config,
   saveData: () => env.saveData,
@@ -43,6 +44,17 @@ self.onmessage = async ev => {
   try {
     env = { config: q.config, saveData: q.saveData, mayBuild: q.mayBuild };
     data.noteManifest({ version: q.man.version, jsonWorldComponentContentPaths: { en: q.man.paths } });
+    if (q.op === 'leanBuild'){
+      const state = await data.leanBuild(read => self.postMessage({ id: q.id, progress: read }), q.force);
+      self.postMessage({ id: q.id, ok: true, result: { state }, stats: data.stats() });
+      return;
+    }
+    if (q.op === 'lean'){
+      const got = await data.leanAnswer(q.hashes), pairs = self.GameDataLib.toPairs(got.answer);
+      while (pairs.length > PART) self.postMessage({ id: q.id, part: pairs.splice(0, PART) });
+      self.postMessage({ id: q.id, ok: true, pairs, have: got.have, stats: data.stats() });
+      return;
+    }
     if (q.op === 'peek'){
       const one = await data.peek(q.type, q.hashes[0]);
       self.postMessage({ id: q.id, ok: true, one: one === undefined ? null : one, stats: data.stats() });

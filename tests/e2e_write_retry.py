@@ -502,7 +502,7 @@ async def main():
             # genuine throttle is retried with its stated wait; wording alone on a refusal is not a throttle
             await clean(wpg); W['fail'] = {1: (36, 'Throttled', 2)}; t0 = time.time()
             r = await wpg.evaluate(SEND, [LOCK[0], LOCK[1], None]); took = time.time() - t0
-            check(r == ['ok'] and n() == 2 and took >= 2, E + ': genuine throttle code 36 is retried after its stated wait (%.2fs, %d requests)' % (took, n()))
+            check(r == ['ok'] and n() == 2 and took >= 2, E + ': genuine throttle code 36 is retried after its stated wait (%.2fs, %d requests)%s' % (took, n(), '' if r == ['ok'] else ' answered ' + str(r[:4])[:200]))
             r = await send(page=wpg, fail=(1601, 'There are no item slots available.', 0))
             check(n() == 1 and r[:3] == ['error', 1601, False], E + ': code 1601 (wording only) is a plain refusal, never retried as a throttle (%d requests)' % n())
 

@@ -14,7 +14,7 @@
   const COSMETIC = /shader|ornament|transmog|memento|emblem|tracker|ghost projection|universal ornament/i;
   const PAGE = 10;
   const O = { sec: {}, s: null, owner: '', items: null, itemsAt: 0, read: null, full: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {},
-    loading: '', loadErr: '', run: null, result: null, resultSig: '', resultAt: 0, resultGen: 0, page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', withGear: false, drag: null, sugg: [],
+    loading: '', loadErr: '', modsReady: false, again: null, lost: false, nRead: 0, run: null, result: null, resultSig: '', resultAt: 0, resultGen: 0, page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', withGear: false, drag: null, sugg: [],
     autoOnce: false, resolving: null, resQ: '', saved: null, saving: false, perf: {}, setInfo: null };
   const opt = () => O;
   const owner = () => (typeof ls === 'object' && ls.get('acctOwner')) || '';
@@ -56,8 +56,12 @@
     return { t, c, now, net, add, acc, span(k, ms){ t[k] = Math.round(ms); }, mark(k){ if (!(('at_' + k) in t)) t['at_' + k] = Math.round(now()); },
       report(){ const o = Object.assign({}, t, c); o.cacheWarm = !!(c.defsWanted != null && !c.defsNet); return o; } };
   })();
-  // armor definitions are one request each on a phone, 120 a minute (issue 230): a refused one is waited for and said so
-  const waits = alive => ({ alive, onWait: s => { O.loading = 'Bungie data is busy. The armor reading goes on by itself in ' + (s > 10 ? Math.ceil(s / 10) * 10 : s) + ' s.'; drawStatus(); } });
+  // armor definitions come from saved ones or the lean plug table (core.js plugDefs, issue 230); without it they are one
+  // request each, 120 a minute, and a refused one is waited for and said so. The count shown only rises.
+  const waits = alive => ({ alive,
+    got: () => { O.nRead++; O.loading = 'Reading armor data (' + O.nRead + ' definitions read)...'; drawStatus(); },
+    table: read => { if (alive && !alive()) return; O.loading = 'Getting Destiny game data (once per game update): ' + Math.round(read / 1048576) + ' MB read...'; drawStatus(); },
+    onWait: s => { O.loading = 'Bungie data is busy (' + O.nRead + ' definitions read). The armor reading goes on by itself in ' + (s > 10 ? Math.ceil(s / 10) * 10 : s) + ' s.'; drawStatus(); } });
   let reading = 0;   // the latest inventory read's ingest: an older one stops waiting
   async function fullDefs(hashes, label, patient){
     const _t0 = PF.now(), _n0 = PF.net();
@@ -68,21 +72,21 @@
     PF.add('defsWanted', want.length);
     const real = [];
     for (const h of want){ if (isCosmeticHash(h)) O.full[h] = { hash: h, plug: { plugCategoryIdentifier: 'shader' }, displayProperties: { name: (state.defs[h] || {}).n || '' } }; else real.push(h); }
-    await primeDefs('DestinyInventoryItemDefinition', real);   // 05K: the whole list at once, so trimmed local data can answer it
-    for (let i = 0; i < real.length; i += 48){
-      if (label){ O.loading = label + ' (' + Math.min(real.length, i + 48) + ' of ' + real.length + ')'; drawStatus(); }
-      // only the inventory read says it is waiting (its message is cleared when it ends); other callers wait silently
-      const t = patient ? null : acctTicket();
-      const got = await entMany('DestinyInventoryItemDefinition', real.slice(i, i + 48), patient || { alive: () => ticketLive(t) });
-      for (const h in got) if (got[h]) O.full[h] = Object.assign({ hash: +h }, got[h]);
-    }
+    if (!real.length) return;
+    if (label){ O.loading = label + '...'; drawStatus(); }
+    // only the inventory read says it is waiting (its message is cleared when it ends); other callers wait silently
+    const t = patient ? null : acctTicket();
+    const got = await plugDefs(real, patient || { alive: () => ticketLive(t) });
+    for (const h in got.defs) if (got.defs[h]) O.full[h] = Object.assign({ hash: +h }, got.defs[h]);
+    if (got.lost && patient) O.lost = true;
   }
   const catOf = h => (((O.full[h] || {}).plug || {}).plugCategoryIdentifier) || '';
   // p: the page's profile answer with 304 and 310; t: its account ticket
   async function ingest(p, snap, t){
     const _ti = PF.now();
     if (!p || !p.itemComponents || !p.itemComponents.stats){ O.items = null; return; }
-    O.loading = 'Reading armor plug definitions...'; O.loadErr = ''; drawStatus();
+    O.loading = 'Reading armor plug definitions...'; O.loadErr = ''; O.lost = false; if (!O.nRead || O.modsReady) O.nRead = 0; drawStatus();
+    O.again = () => ingest(p, snap, t);   // the Try again button
     const mine = ++reading, patient = waits(() => mine === reading && ticketLive(t));
     try {
       const ic = p.itemComponents, so = (ic.sockets || {}).data || {}, rp = (ic.reusablePlugs || {}).data || {};
@@ -109,6 +113,9 @@
       O.loading = 'Reading your armor mods...'; drawStatus();
       await discoverMods(p, armor, patient);
       if (!ticketLive(t)) return;
+      // a search without every stat mod would answer with less than you can build: none until all are read
+      if (O.lost) throw new Error('Some armor or mod definitions could not be read');
+      O.modsReady = true;
       O.loading = ''; equippedAll(); draw();
       if (O.from && O.from.modsPending) fromMods();
       maybeAuto();
@@ -117,13 +124,14 @@
       // results from an older read: Auto optimize searches again (debounced); manual mode keeps them marked
       // "Inventory read again" and resultCheck refuses to apply them
       if (O.result && O.resultAt !== O.itemsAt && settings().autoRun) autoSchedule();
-    } catch (e){ if (e.gone || mine !== reading) return; O.loading = ''; O.loadErr = e.message; draw(); }
+    } catch (e){ if (e.gone || mine !== reading) return; O.loading = ''; O.loadErr = e.message; O.modsReady = false; draw(); }
   }
   /* The stat and slot mods you own: the armor's mod sockets name their plug set (item definition socket entries whose
      default plug is a general or slot mod socket), and component 305's plug sets list what this account has. */
   async function discoverMods(p, armor, patient){
     const byHash = {}; for (const r of armor) if (!byHash[r.slot]) byHash[r.slot] = r.hash;
     const defs = await entMany('DestinyInventoryItemDefinition', Object.values(byHash), patient);
+    const miss = entFailed(defs); if (miss && miss.lost) O.lost = true;   // without them the mod list would be short or empty
     const sets = new Set(), init = [];
     for (const h in defs){ for (const e of (((defs[h] || {}).sockets || {}).socketEntries || [])) if (e && e.singleInitialItemHash) init.push(e.singleInitialItemHash); }
     await fullDefs(init, '', patient);
@@ -166,6 +174,7 @@
     const s = settings();
     clearTimeout(autoT);
     if (!O.items){ if (!(o && o.auto)) setStatus('Armor stats are not read yet.', true); return; }
+    if (!O.modsReady){ if (!(o && o.auto)) setStatus(O.loadErr ? 'Your stat mods could not all be read. Use Try again first.' : 'Still reading your stat mods.', true); return; }
     const req = request(s), mine = { started: Date.now(), frac: 0, nodes: 0, workers: 0, auto: !!(o && o.auto) }, own = owner(), cls = s.cls, sg = sig(s), at = O.itemsAt, fp = itemsFp(), ch = charKey(cls);
     O.run = mine; O.autoWait = false; O.result = null; O.cmp = []; O.open = {}; O.page = PAGE; O.sugg = []; O.saved = null; draw();
     clearInterval(timer); timer = setInterval(drawProgress, 100);
@@ -203,7 +212,7 @@
   function cancel(){ if (!O.run){ clearTimeout(autoT); return; } stopRun('cancelled'); O.result = { status: 'cancelled', sets: [] }; draw(); }
   const busy = () => !!O.run;
   // ready = the armor read, mod definitions and the source build's required mods are all in: a search can start
-  const ready = () => !!(O.items && !O.loading && typeof auth === 'object' && auth.valid() && view() === 'optimizer' && !(O.from && O.from.modsPending));
+  const ready = () => !!(O.items && O.modsReady && !O.loading && typeof auth === 'object' && auth.valid() && view() === 'optimizer' && !(O.from && O.from.modsPending));
   const fresh = () => !!(O.result && O.result.status !== 'cancelled' && O.resultSig === sig(settings()) && O.resultAt === O.itemsAt && O.resultChar === charKey(settings().cls));
   // the character whose equipped gear and fragments a search used (05G: a same class switch makes results out of date)
   function charKey(cls){ const c = charOf(cls); return c ? c.id : ''; }
@@ -266,7 +275,7 @@
     const head = '<div class="lohead"><span class="dim-lbl">Finds the best armor you own for your stat goals. Read only: nothing is moved, equipped or changed in game.</span></div>';
     if (!ok) return head + '<div class="shsignin"><b>Sign in to optimize the armor you own.</b><button class="primary" type="button" onclick="document.getElementById(\'btnAuth\').click()">Sign in with Bungie</button></div>';
     if (!state.snap) return head + '<div class="lo-empty" id="opLoad">' + (state.scanErr ? 'Could not read your characters: ' + esc(state.scanErr) : 'Reading your characters and armor...') + '</div>';
-    if (!O.items) return head + '<div class="lo-empty"><span id="opLoad">' + esc(O.loading || (O.loadErr ? 'Could not read armor stats: ' + O.loadErr : 'Reading armor stats (one larger read: stats, sockets and tuning options)...')) + '</span></div>';
+    if (!O.items) return head + '<div class="lo-empty"><span id="opLoad">' + esc(O.loading || (O.loadErr ? 'Could not read armor stats: ' + O.loadErr : 'Reading armor stats (one larger read: stats, sockets and tuning options)...')) + '</span>' + (O.loadErr && O.again ? ' <button class="ghost" type="button" id="opRetry">Try again</button>' : '') + '</div>';
     const s = settings();
     return head + '<div class="op-layout"><aside class="op-ctl" id="opCtl" aria-label="Optimizer settings">' + controlsHtml(s) + '</aside><section class="op-res" id="opRes" aria-label="Results">' + barHtml(s) + resultsHtml(s) + '</section></div>';
   }
@@ -525,12 +534,12 @@
     const r = O.run, stale = O.result && O.resultSig && O.resultSig !== sig(s);
     const notes = B().requestNotes(s, { modTable: O.modTable, items: O.items });
     const n = O.items.filter(it => it.cls === s.cls).length;
-    return '<div class="op-bar" id="opBar"><div class="op-bar-a"><button class="primary" type="button" id="opGo"' + (r ? ' disabled' : '') + '>' + (r ? 'Optimizing...' : 'Optimize') + '</button>' +
+    return '<div class="op-bar" id="opBar"><div class="op-bar-a"><button class="primary" type="button" id="opGo"' + (r || !O.modsReady ? ' disabled' : '') + (O.modsReady ? '' : ' title="Waiting for your stat mods"') + '>' + (r ? 'Optimizing...' : 'Optimize') + '</button>' +
       '<button class="ghost" type="button" id="opCancel"' + (r ? '' : ' disabled') + '>Cancel</button>' +
       '<label class="dim-lbl op-autorun" title="On: a search starts on its own shortly after you change a setting. Off: only the Optimize button searches."><input type="checkbox" id="opAutoRun"' + (s.autoRun ? ' checked' : '') + '> Auto optimize</label><span class="op-sum" id="opSum">' + esc(summary(s)) + '</span></div>' +
       (r ? '<div class="op-prog"><progress id="opProg" max="100" value="' + Math.round(r.frac * 100) + '" aria-label="Search progress"></progress><span id="opTime">0.0 s</span><span class="dim-lbl" id="opWork">starting</span></div>' : '') +
       // only the action row and progress stay sticky; the read details and notes scroll with the page (05F hotfix)
-      '</div><div class="op-barx" id="opBarMeta"><div class="dim-lbl op-meta">' + n + ' ' + CLS[s.cls] + ' armor pieces in the read of ' + new Date(O.itemsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (O.loading ? ' · <span id="opLoad">' + esc(O.loading) + '</span>' : '') + (stale && !r ? ' · <b class="op-warn">Settings changed since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize to update them') + '. They cannot be applied until then</b>' : '') +
+      '</div><div class="op-barx" id="opBarMeta">' + (O.loadErr ? '<div class="dim-lbl" role="status"><b class="op-warn">Not everything could be read: ' + esc(O.loadErr) + '. Optimize is off until it is.</b> <button class="ghost" type="button" id="opRetry">Try again</button></div>' : '') + '<div class="dim-lbl op-meta">' + n + ' ' + CLS[s.cls] + ' armor pieces in the read of ' + new Date(O.itemsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (O.loading ? ' · <span id="opLoad">' + esc(O.loading) + '</span>' : '') + (stale && !r ? ' · <b class="op-warn">Settings changed since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize to update them') + '. They cannot be applied until then</b>' : '') +
         (O.result && O.resultGen && O.resultChar !== charKey(s.cls) && !r ? ' · <b class="op-warn" id="opStaleChar">Another character is selected since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize') + '. They cannot be applied until then</b>' : '') +
         (O.result && O.resultAt && O.itemsAt !== O.resultAt && !r ? ' · <b class="op-warn" id="opStaleInv">Inventory read again since these results: ' + (s.autoRun ? 'searching again shortly' : 'press Optimize') + '. They cannot be applied until then</b>' : '') + '</div>' +
       (notes.length ? '<ul class="li-list op-notes">' + notes.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>';
@@ -1038,6 +1047,7 @@
     if ((x = q('#opModPick'))){ openModPicker(x); return; }
     if ((x = q('[data-opmv]'))){ const [st, d] = x.dataset.opmv.split(':'); commit(B().moveStat(settings(), st, +d)); const b = document.querySelector('[data-opmv="' + st + ':' + d + '"]'); if (b && !b.disabled) b.focus(); return; }
     if (q('#opGo')){ go(); return; }
+    if (q('#opRetry')){ if (O.again) O.again(); return; }
     if ((x = q('[data-opresolve]'))){ O.resolving = +x.dataset.opresolve; O.resQ = ''; draw(); const r = document.getElementById('opResolver'); if (r) r.scrollIntoView({ block: 'nearest' }); return; }
     if ((x = q('[data-oppick]'))){ const f = O.from; if (!f) return; const v = x.dataset.oppick, i = +v.slice(0, v.indexOf(':')), id = v.slice(v.indexOf(':') + 1); if (id) f.picks[i] = id; else delete f.picks[i]; O.resolving = id ? null : i; draw(); return; }
     if (q('#opResClose')){ O.resolving = null; draw(); return; }
@@ -1237,7 +1247,7 @@
   function clear(){
     if (O.run){ try { AO().cancel('account changed'); } catch {} }
     clearInterval(timer); clearTimeout(autoT);
-    Object.assign(O, { s: null, owner: '', items: null, itemsAt: 0, read: null, plugged: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {}, loading: '', loadErr: '', run: null, result: null, resultSig: '', resultChar: '', page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', sugg: [], autoOnce: false, autoWait: false, resolving: null, resQ: '', saved: null, saving: false, resultGen: 0 });
+    Object.assign(O, { modsReady: false, again: null, lost: false, nRead: 0, s: null, owner: '', items: null, itemsAt: 0, read: null, plugged: {}, mods: [], modDefs: {}, modTable: null, modNote: '', frags: {}, equippedSets: {}, loading: '', loadErr: '', run: null, result: null, resultSig: '', resultChar: '', page: PAGE, open: {}, cmp: [], cmpWith: null, from: null, pick: null, pickQ: '', sugg: [], autoOnce: false, autoWait: false, resolving: null, resQ: '', saved: null, saving: false, resultGen: 0 });
   }
 
   /* ---------- Build Creator: a build's stats through the same engine ----------
