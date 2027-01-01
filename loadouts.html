@@ -653,54 +653,69 @@ async function loadDefs(){
   const g = await loadItemData(man);
   state.defs = g.data; state.sets = g.sets;
 }
-// full plug definitions (category identifiers sort subclass plugs and armor mods) for the plugs this read shows.
-// Each is one request on a phone and Bungie's public limit is 120 a minute (issue 230): refused ones are waited for,
-// in slices so what has arrived is kept, and until all are here nothing is shown or saved as if it were complete.
-const putPlugs = got => { for (const h in got){ const d = got[h] || {}; state.plugDefs[h] = { n: (d.displayProperties || {}).name || '', i: (d.displayProperties || {}).icon || '', c: (d.plug || {}).plugCategoryIdentifier || '', t: d.itemTypeDisplayName || '' }; } };
+// what the page needs of each plug this read shows (name, icon, kind: they sort subclass plugs and armor mods). Names
+// come at once from the item list; the kind from saved definitions or the lean plug table, else from Bungie one by one,
+// where refused ones are waited for (issue 230). Until all kinds are here nothing is shown or saved as if complete.
+const plugRow = d => ({ n: (d.displayProperties || {}).name || '', i: (d.displayProperties || {}).icon || '', c: (d.plug || {}).plugCategoryIdentifier || '', t: d.itemTypeDisplayName || '' });
+const putPlugs = got => { for (const h in got) state.plugDefs[h] = plugRow(got[h] || {}); };
+const plugKnown = h => !!state.plugDefs[h] && state.plugDefs[h].c != null;
+function nameNow(hashes){ for (const h of hashes) if (!state.plugDefs[h]){ const l = (state.defs || {})[h]; if (l && l.n) state.plugDefs[h] = { n: l.n, i: l.i || '', t: l.t || '', c: null }; } }
 function plugHashesOf(snap){
   const hs = new Set();
   for (const cid in snap.equipped) for (const slot in snap.equipped[cid]) for (const h of snap.sockets[snap.equipped[cid][slot]] || []) if (h) hs.add(h);
   for (const cid in snap.game) for (const g of snap.game[cid]) for (const x of g.items) for (const h of x.plugs) if (h) hs.add(h);
   return [...hs];
 }
-// {st: 'loading' | 'ready' | 'missing', got, all, wait} for the read on screen
-let plugRead = { snap: null, st: 'ready', got: 0, all: 0, wait: 0 };
-const plugsLoading = () => plugRead.snap === state.snap && plugRead.st === 'loading';
-async function loadPlugDefs(snap){
-  const t = acctTicket();
-  const all = plugHashesOf(snap), want = all.filter(h => !state.plugDefs[h]).slice(0, 600);
-  const run = plugRead = { snap, st: want.length ? 'loading' : 'ready', got: all.length - want.length, all: all.length, wait: 0 };
-  if (!want.length) return;
-  const live = () => plugRead === run && state.snap === snap && ticketLive(t);
-  const patient = { alive: live, got: () => { run.got++; run.wait = 0; drawPlugNote(); },
+// one read at a time for the same set of plugs: a re-read of an unchanged inventory joins it, so its count never goes back
+let plugRun = null;
+const plugsShort = () => !!state.snap && plugHashesOf(state.snap).some(h => !plugKnown(h));
+const plugsLoading = () => !!plugRun && plugRun.on && plugsShort();
+function loadPlugDefs(snap, force){
+  const all = plugHashesOf(snap);
+  nameNow(all);
+  const want = all.filter(h => !plugKnown(h));
+  if (!want.length) return Promise.resolve();
+  const key = want.slice().sort().join();
+  if (plugRun && plugRun.on && plugRun.key === key) return plugRun.p;
+  const t = acctTicket(), run = plugRun = { key, on: true, got: all.length - want.length, all: all.length, wait: 0, mb: 0, table: '' };
+  const live = () => plugRun === run && ticketLive(t);
+  const patient = { alive: live, got: () => { run.got = Math.min(run.all, run.got + 1); run.wait = 0; drawPlugNote(); },
+    table: read => { run.mb = Math.round(read / 1048576); drawPlugNote(); },
     onWait: s => { if (!run.wait) render(); run.wait = s > 10 ? Math.ceil(s / 10) * 10 : s; drawPlugNote(); } };
-  let failed = false;
-  try {
-    for (let i = 0; i < want.length && live(); i += 40){
-      const got = await entMany('DestinyInventoryItemDefinition', want.slice(i, i + 40), patient);
-      putPlugs(got);
-      const miss = entFailed(got); if (miss && miss.lost) failed = true;   // a retired definition is an answer, anything else is not
-    }
-  } catch (e){ if (e.gone) return; failed = true; console.warn('plug definitions', e.message); }
-  if (!live()) return;
-  run.st = failed ? 'missing' : 'ready';
+  run.p = (async () => {
+    try {
+      const got = await plugDefs(want, patient, force);
+      if (!live()) return;
+      run.table = got.table;
+      putPlugs(got.defs);
+      // not answered and not lost: a retired definition, which is an answer (no kind)
+      if (!got.lost) for (const h of want) if (!plugKnown(h)) state.plugDefs[h] = { n: nameOf(h), i: '', t: '', c: '' };
+    } catch (e){ if (e.gone) return; console.warn('plug definitions', e.message); }
+    finally { run.on = false; }
+  })();
+  return run.p;
 }
-const plugNoteText = () => plugRead.st === 'loading'
-  ? 'Reading names and mods from Bungie (' + plugRead.got + ' of ' + plugRead.all + '). ' + (plugRead.wait ? 'Bungie data is busy: it goes on by itself in ' + plugRead.wait + ' s.' : 'Some details are missing until this ends.')
-  : 'Some names and mods could not be read from Bungie, so this list is not complete.';
+function plugNoteText(){
+  const r = plugRun;
+  if (!plugsLoading()) return 'Some names and mods could not be read from Bungie, so this list is not complete.';
+  if (r.mb && r.got <= r.all) return 'Getting Destiny game data (once per game update): ' + r.mb + ' MB read. Mods appear when it is done.';
+  return 'Reading names and mods from Bungie (' + r.got + ' of ' + r.all + '). ' + (r.wait ? 'Bungie data is busy: it goes on by itself in ' + r.wait + ' s.' : 'Some details are missing until this ends.');
+}
 function plugNote(){
-  if (plugRead.snap !== state.snap || plugRead.st === 'ready') return '';
+  if (!plugsShort() || !plugRun) return '';
+  const skipped = plugDataNever() || plugLater;
   return '<div class="dim-lbl" id="loPlugNote" role="status">' + esc(plugNoteText()) + '</div>' +
-    (plugRead.st === 'missing' ? '<button class="ghost" id="loPlugRetry" type="button">Try again</button>' : '');
+    (!plugRun.on ? '<button class="ghost" id="loPlugRetry" type="button">Try again</button>' : '') +
+    (skipped ? '<button class="ghost" id="loPlugGet" type="button">Download the game data instead (about 11 MB)</button>' : '');
 }
 function drawPlugNote(){ const n = $('loPlugNote'); if (n) n.textContent = plugNoteText(); }
-// a build made from the read while names are missing would be stored without them, for good
-const plugsShort = () => plugRead.snap === state.snap && plugRead.st !== 'ready';
+// a build made from the read while kinds are missing would be stored without them, for good
 function plugsNotYet(){
   if (!plugsShort()) return false;
   setStatus(plugsLoading() ? 'Still reading names and mods from Bungie. Try again when that ends.' : 'Not saved: some names and mods could not be read. Use Try again under Equipped now first.', true);
   return true;
 }
+function readAgain(){ const s = state.snap; if (!s) return; plugRun = null; loadPlugDefs(s, true).then(() => { if (state.snap) render(); }); render(); }
 async function loadGameDefs(snap){
   const pick = k => [...new Set(Object.values(snap.game).flat().map(g => g[k]).filter(Boolean))];
   const one = async (type, k, key) => { const hs = pick(k).filter(h => !state.gameDefs[key][h]); if (!hs.length) return; try { const got = await entMany(type, hs); for (const h of Object.keys(got)) if (GameDataLib.isHash(h) && !state.gameDefs[key][h]) state.gameDefs[key][h] = got[h]; } catch {} };   // loadGameManifest fills the same map: whichever answers second never replaces what is there
@@ -715,7 +730,7 @@ async function loadStatDefs(snap){
 }
 const statName = h => ((state.statDefs[h] || {}).displayProperties || {}).name || StatView.norm(h).name;
 const plugCat = h => (state.plugDefs[h] || {}).c || '';
-const readCat = h => state.plugDefs[h] ? state.plugDefs[h].c : null;   // null: not read (loadouts.js modsFrom)
+const readCat = h => plugKnown(h) ? state.plugDefs[h].c : null;   // null: not read (loadouts.js modsFrom)
 
 /* 05L (iPhone finding): on a phone the shell header slides away while you scroll down and returns when you scroll up (CSS in theme.css,
    class lo-hdr-c). Nothing in the page flow changes, so the content never jumps; the character tabs are sticky and stay in reach. */
@@ -809,6 +824,7 @@ async function scan(opts = {}){
     resumePendingShare();
     // plug names and kinds (subclass aspects, fragments, armor mods) load after the first draw, then redraw in place
     loadPlugDefs(snap).then(() => { if (state.snap === snap && ticketLive(t)){ render(); if (state.draft) drawEditor(); } });
+    render();   // the names from the item list, and what is still being read
     // armor records, mods and fragments for the optimizer and stat breakdowns (Task 05D), after the first draw
     if (p.itemComponents && p.itemComponents.stats) OptView.ingest(p, snap, t).then(() => { if (state.snap === snap && ticketLive(t)){ render(); if (state.draft) drawEditor(); } });
   } catch (e){
@@ -1250,7 +1266,8 @@ document.addEventListener('click', async e => {
   const t = e.target;
   const tab = t.closest('[data-loc]'); if (tab){ const was = state.sel; state.sel = tab.dataset.loc; ls.set('loChar', state.sel); state.openSlot = null; state.gmenu = null; if (was !== state.sel) try { OptView.charChanged(); } catch {} render(); return; }
   const gs = t.closest('[data-gslot]'); if (gs){ const i = +gs.dataset.gslot; state.openSlot = state.openSlot && state.openSlot.i === i && state.openSlot.cid === state.sel ? null : { cid: state.sel, i }; renderGame(); return; }
-  if (t.closest('#loPlugRetry')){ const s = state.snap, k = acctTicket(); if (s) loadPlugDefs(s).then(() => { if (state.snap === s && ticketLive(k)) render(); }); render(); return; }
+  if (t.closest('#loPlugRetry')){ readAgain(); return; }
+  if (t.closest('#loPlugGet')){ plugDataAgain(); readAgain(); return; }
   if (t.closest('#loSaveEq')){ if (plugsNotYet()) return; const c = selChar0(); openEditor(L.fromEquipped(state.snap, c.id, { plugCategoryOf: readCat, statName, account: state.acct }), null); return; }
   const gsave = t.closest('[data-gsave]'); if (gsave){ if (plugsNotYet()) return; const c = selChar0(); try { openEditor(L.fromGameSlot(state.snap, c.id, +gsave.dataset.gsave, { plugCategoryOf: readCat, account: state.acct, name: gameName(state.snap.game[c.id][+gsave.dataset.gsave]) }), null); } catch (err){ setStatus(err.message, true); } return; }
   const ap = t.closest('[data-loap]');
@@ -2048,11 +2065,9 @@ function hashesOf(lo){
 }
 // plug names and kinds (aspect, fragment...) for what an import or export shows; cached in IndexedDB by entMany
 async function ensurePlugs(hashes){
-  const want = [...new Set(hashes)].filter(h => h && !state.plugDefs[h]).slice(0, 400);
+  const want = [...new Set(hashes)].filter(h => h && !plugKnown(h)).slice(0, 400);
   if (!want.length) return false;
-  try { const got = await entMany('DestinyInventoryItemDefinition', want);
-    for (const h in got){ const d = got[h] || {}; state.plugDefs[h] = { n: (d.displayProperties || {}).name || '', i: (d.displayProperties || {}).icon || '', c: (d.plug || {}).plugCategoryIdentifier || '', t: d.itemTypeDisplayName || '' }; }
-    return true; } catch { return false; }
+  try { const got = await plugDefs(want); putPlugs(got.defs); return true; } catch { return false; }
 }
 function download(name, text){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.rel = 'noopener';

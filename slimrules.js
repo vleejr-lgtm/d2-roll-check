@@ -14,6 +14,17 @@ const GROUP = { cosmetic: 'plugs-cosmetic', weapon: 'plugs-weapon', subclass: 'p
   artifice: 'plugs-armor', general: 'plugs-armor', slot: 'plugs-armor', activity: 'plugs-armor', stats: 'plugs-armor', intrinsic: 'plugs-armor' };
 
 const isObj = o => !!o && typeof o === 'object' && !Array.isArray(o);
+/* The lean record of a plug (issue 230): only what Loadouts, the Optimizer and the mod and stat rules read. It is kept on
+   its own, never as a definition: anything that needs a whole one (sockets, Apply, the Studio's editors) still reads it. */
+function lean(def){
+  const dp = def.displayProperties || {}, p = def.plug || {};
+  const out = { hash: def.hash, displayProperties: { name: dp.name || '', icon: dp.icon || '', description: dp.description || '' }, itemTypeDisplayName: def.itemTypeDisplayName || '',
+    plug: { plugCategoryIdentifier: p.plugCategoryIdentifier || '' }, investmentStats: def.investmentStats || [] };
+  if (p.energyCost) out.plug.energyCost = p.energyCost;
+  if (p.energyCapacity) out.plug.energyCapacity = p.energyCapacity;
+  if (def.perks && def.perks.length) out.perks = def.perks;
+  return out;
+}
 const isPlug = d => isObj(d) && isObj(d.plug);
 const isHashKey = (h, d) => /^\d{1,10}$/.test(h) && +h <= 0xffffffff && (d.hash == null || String(d.hash) === h);
 // real definitions have no field of these names; a copy never takes one (JSON.parse can make them own keys)
@@ -74,7 +85,7 @@ function splitter(onEntry, limits){
   };
 }
 
-const api = { DROP, GROUP, slim, groupOf, isPlug, isHashKey, splitter };
+const api = { DROP, GROUP, slim, lean, groupOf, isPlug, isHashKey, splitter };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else root.SlimRules = api;
 })(typeof self !== 'undefined' ? self : this);

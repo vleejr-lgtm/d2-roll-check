@@ -41,7 +41,7 @@ const MAX_CHUNK = 64 * 1024 * 1024;
 const LOCAL_GROUPS = ['plugs-armor', 'plugs-weapon', 'plugs-subclass', 'plugs-cosmetic', 'plugs-other'];
 const LOCAL_MAX = { plugs: 60000, text: 200e6 };
 // every storage key this module may write: public game data only, never a build, tag, note, setting or sync record
-const isPublicKey = k => /^(?:manifestArmor|manifest2|defRelease|defLocal|defLocalFail|defTable:[A-Za-z]+|defLocalChunk:[a-z-]+|defChunk:[a-z-]+)$/.test(k);
+const isPublicKey = k => /^(?:manifestArmor|manifest2|plugLean|plugLeanFail|defRelease|defLocal|defLocalFail|defTable:[A-Za-z]+|defLocalChunk:[a-z-]+|defChunk:[a-z-]+)$/.test(k);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const plain = o => !!o && typeof o === 'object' && !Array.isArray(o);
 
@@ -55,18 +55,19 @@ const byHash = pairs => Object.fromEntries(pairs.filter(([h]) => isHash(h)));
 const mergeByHash = (...maps) => byHash([].concat(...maps.map(m => Object.entries(m || {}))));
 
 const MAX_HASHES = 50000;
+const LEAN_V = 1, LEAN_MIN_ROOM = 60 * 1024 * 1024, LEAN_RETRY = 3600 * 1000;
 /* What the worker accepts. -> the request with only the expected fields, or null. */
 function readRequest(q){
-  if (!plain(q) || !Number.isSafeInteger(q.id) || (q.op !== 'answer' && q.op !== 'peek')) return null;
+  if (!plain(q) || !Number.isSafeInteger(q.id) || !['answer', 'peek', 'lean', 'leanBuild'].includes(q.op)) return null;
   const known = t => t === ITEM || own(BULK, t);
   if (typeof q.type !== 'string' || !known(q.type)) return null;
-  if (!Array.isArray(q.hashes) || !q.hashes.length || q.hashes.length > MAX_HASHES || !q.hashes.every(isHash)) return null;
+  if (!Array.isArray(q.hashes) || (!q.hashes.length && q.op !== 'leanBuild') || q.hashes.length > MAX_HASHES || !q.hashes.every(isHash)) return null;
   const m = q.man;
   if (!plain(m) || typeof m.version !== 'string' || !plain(m.paths)) return null;
   const paths = Object.entries(m.paths);
   if (!paths.every(([t, p]) => known(t) && typeof p === 'string' && TABLE_PATH.test(p))) return null;
   const c = plain(q.config) ? q.config : {};
-  return { id: q.id, op: q.op, type: q.type, hashes: q.hashes.slice(), man: { version: m.version, paths: Object.fromEntries(paths) },
+  return { id: q.id, op: q.op, type: q.type, hashes: q.hashes.slice(), force: q.force === true, man: { version: m.version, paths: Object.fromEntries(paths) },
     config: { dataBase: typeof c.dataBase === 'string' ? c.dataBase : undefined, localDefs: c.localDefs === false ? false : undefined },
     saveData: !!q.saveData, mayBuild: !!q.mayBuild };
 }
@@ -375,6 +376,80 @@ function create(io){
     return Object.fromEntries(out);
   }
 
+  /* ===================== lean plug table (issue 230) ===================== */
+  // One record, { v, path, count, table }: it is written only after the whole item table arrived and passed the checks,
+  // and it replaces the record before it in that one write. A record of another item table is never answered from.
+  const leanOk = (r, path) => plain(r) && r.v === LEAN_V && r.path === path && plain(r.table) && Number.isInteger(r.count) && r.count > 0;
+  async function leanRecord(){
+    const path = man && man.paths[ITEM];
+    if (!path || !TABLE_PATH.test(path) || (io.config() || {}).localDefs === false) return null;
+    const m = tables.get('lean');
+    if (m && m.path === path) return m;
+    const r = await io.get('plugLean');
+    if (!leanOk(r, path)) return null;
+    tables.set('lean', r);
+    return r;
+  }
+  // { have, answer: {hash: record} } for the hashes the table holds. Never downloads.
+  async function leanAnswer(want){
+    const rec = await leanRecord();
+    if (!rec) return { have: false, answer: {} };
+    const out = new Map();
+    pick(rec.table, want, out);
+    return { have: true, answer: Object.fromEntries(out) };
+  }
+  // downloads the item table once for all tabs and keeps the lean rows. -> 'ready' | 'storage' | 'failed' | 'off'.
+  // progress(characters read) only rises. force: the player asked again after a failure.
+  async function leanBuild(progress, force){
+    const path = man && man.paths[ITEM];
+    if (!path || !TABLE_PATH.test(path) || (io.config() || {}).localDefs === false || !io.rules) return 'off';
+    return once('lean:' + path, () => locked('lean', async () => {
+      if (await leanRecord()) return 'ready';
+      const bad = await io.get('plugLeanFail');
+      // a failure waits an hour. A start with no end (the page was left, or the browser closed it for memory) may be tried
+      // twice more, so leaving a page mid download costs nothing and a browser that cannot cope is not asked for ever
+      const recent = plain(bad) && bad.path === path && Date.now() - bad.at < LEAN_RETRY;
+      if (!force && recent && (bad.why || bad.starts >= 3)) return bad.why === 'storage' ? 'storage' : 'failed';
+      await io.put('plugLeanFail', { path, at: Date.now(), starts: (recent && bad.starts || 0) + 1 });
+      let why = 'failed';
+      try {
+        if (io.room){ const room = await io.room(); if (room !== null && room < LEAN_MIN_ROOM){ why = 'storage'; throw new Error('Not enough storage'); } }
+        const S = io.rules.slim, table = {}, max = Object.assign({}, LOCAL_MAX, io.limits);
+        let count = 0, held = 0, read = 0, said = 0;
+        const split = S.splitter((h, text) => {
+          if (text.indexOf('"plug"') < 0) return;
+          const d = JSON.parse(text);
+          if (!S.isPlug(d)) return;
+          if (!S.isHashKey(h, d)) throw new Error('Item key ' + h + ' is not its definition hash');
+          const row = S.lean(Object.assign({}, d, { hash: +h }));
+          held += text.length;
+          if (count >= max.plugs || held > max.text) throw new Error('The item table holds more than this browser will keep');
+          table[h] = row; count++;
+        });
+        const reader = await stream(path);
+        for (;;){
+          const { done, value } = await reader.read(); if (done) break;
+          split.push(value); read += value.length;
+          if (progress && read - said >= 4e6){ said = read; progress(read); }
+        }
+        split.end();
+        if (!count) throw new Error('No plug definitions in the item table');
+        const prev = await io.get('plugLean');
+        if (prev && prev.count > 1000 && count < prev.count / 2) throw new Error('The item table holds far fewer plugs than before');
+        const rec = { v: LEAN_V, path, count, table };
+        if (await io.put('plugLean', rec) === false){ why = 'storage'; throw new Error('Not enough storage'); }
+        tables.set('lean', rec);
+        await io.put('plugLeanFail', null);
+        note('lean', { count });
+        return 'ready';
+      } catch (e){
+        await io.put('plugLeanFail', { path, at: Date.now(), why });   // the record before it stays where it is
+        warn('Plug table could not be built', e);
+        return why;
+      }
+    }));
+  }
+
   /* ===================== 3. optional slim plug data ===================== */
   let release = null;     // { version, promise }
   function dataBase(){
@@ -461,6 +536,7 @@ function create(io){
   async function clearLocal(){
     if (io.remote) io.remote.reset();
     await locked('item', async () => { await dropLocal(); await io.put('defLocalFail', null); });
+    await locked('lean', async () => { tables.delete('lean'); await io.put('plugLean', null); await io.put('plugLeanFail', null); });
     failed.clear();
   }
   // Settings, Re-download: forget the saved tables and chunks. Public data only; nothing of the player's is touched.
@@ -474,7 +550,26 @@ function create(io){
     await io.put('defRelease', null);
   }
 
-  return { noteManifest, liteDefs, covers, prime, answer, peek, clear, clearLocal, stats: () => Object.assign({}, stats) };
+  // the page's side of the lean table: asked of the worker when there is one, the only place it is built
+  async function lean(hashes){
+    const w = remote();
+    if (!man || !w) return { have: false, answer: {} };
+    const path = man.paths[ITEM];
+    if (!path || !TABLE_PATH.test(path)) return { have: false, answer: {} };
+    try {
+      const got = await w.call(message('lean', ITEM, hashes.length ? hashes : [0]));
+      const have = !!got.__have; delete got.__have;
+      return { have, answer: got };
+    } catch (e){ warn('Game data worker unavailable', e); return { have: false, answer: {} }; }
+  }
+  async function buildLean(progress, force){
+    const w = remote();
+    if (!man || !w) return 'off';
+    try { return (await w.call(Object.assign(message('leanBuild', ITEM, []), { force: !!force }), progress)).state || 'failed'; }
+    catch (e){ warn('Game data worker unavailable', e); return 'failed'; }
+  }
+
+  return { noteManifest, liteDefs, covers, prime, answer, peek, clear, clearLocal, lean, buildLean, leanAnswer, leanBuild, stats: () => Object.assign({}, stats) };
 }
 
 const api = { create, liteRow, isPublicKey, LOCAL_GROUPS, isHash, mergeByHash, readRequest, toPairs, readPairs, MAX_HASHES, BULK, TABLE_PATH, DATA_FORMAT, DATA_SCHEMA, LOCAL_MIN };
