@@ -1154,9 +1154,9 @@ const loadItemData = (man, opts) => gameData.liteDefs(man, opts);
    update and a lean copy kept (gamedata.js). On a phone or a metered connection only after the player says yes. */
 const PLUG_KEY = 'plugData';   // localStorage 'no': never download here, keep asking Bungie for each plug
 const PLUG_MIN = (location.hostname === '127.0.0.1' && +window.D2RC_PLUG_MIN) || 40;   // fewer unknown plugs: ask for each (tests set it)
-let plugLater = false, plugAsking = null;   // "Not now" holds for this visit
+let plugLater = false, plugAsking = null, plugFailed = '';   // "Not now" and a failed download hold for this visit
 function plugDataNever(){ try { return localStorage.getItem(PLUG_KEY) === 'no'; } catch { return true; } }
-function plugDataAgain(){ plugLater = false; try { localStorage.removeItem(PLUG_KEY); } catch {} }
+function plugDataAgain(){ plugLater = false; plugFailed = ''; try { localStorage.removeItem(PLUG_KEY); } catch {} }
 // ask first? Yes on mobile data or data saver; where the browser does not say (Safari, desktop), yes on a phone or tablet
 function plugDataMetered(){
   const c = navigator.connection || {};
@@ -1186,7 +1186,7 @@ function askPlugData(){
    Bungie for each that is left, as before. Lean records are never saved as definitions. lost: at least one could not be
    read (a retired one is not "lost"). table: 'used', 'ready', 'no' (the player's say), 'storage', 'failed', 'off', ''.
    patient: as for entMany; patient.table(read) is told how far a download is. force: try again after a failed one. */
-async function plugDefs(hashes, patient, force){
+async function plugDefs(hashes, patient, force, noDownload){
   const T = 'DestinyInventoryItemDefinition', defs = {};
   const list = [...new Set(hashes.filter(Boolean))].map(String);
   const gone = () => { if (patient && patient.alive && !patient.alive()) throw Object.assign(new Error('Stopped.'), { gone: true }); };
@@ -1199,14 +1199,17 @@ async function plugDefs(hashes, patient, force){
   if (want.length && gameData){
     let got = await gameData.lean(want);
     gone();
-    if (!got.have && want.length >= PLUG_MIN && !localDefsOff()){
+    if (force) plugFailed = '';
+    if (!got.have && plugFailed) table = plugFailed;   // not asked or downloaded again and again; Try again does
+    else if (!got.have && !noDownload && want.length >= PLUG_MIN && !localDefsOff() && (window.D2RC_CONFIG || {}).localDefs !== false){
       let choice = 'get';
       if (plugDataNever() || plugLater) choice = 'no';
-      else if (plugDataMetered()) choice = await askPlugData();
+      else if (plugDataMetered()){ const asked = askPlugData(); if (patient && patient.asking) patient.asking(); choice = await asked; }
       gone();
       if (choice === 'get'){
         table = await gameData.buildLean(read => { if (patient && patient.table) patient.table(read); }, force);
         if (table === 'ready') got = await gameData.lean(want);
+        else plugFailed = table;
         gone();
       } else table = 'no';
     } else if (got.have) table = 'used';

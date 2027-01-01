@@ -679,9 +679,9 @@ function loadPlugDefs(snap, force){
   if (plugRun && plugRun.on && plugRun.key === key) return plugRun.p;
   const t = acctTicket(), run = plugRun = { key, on: true, got: all.length - want.length, all: all.length, wait: 0, mb: 0, table: '' };
   const live = () => plugRun === run && ticketLive(t);
-  const patient = { alive: live, got: () => { run.got = Math.min(run.all, run.got + 1); run.wait = 0; drawPlugNote(); },
-    table: read => { run.mb = Math.round(read / 1048576); drawPlugNote(); },
-    onWait: s => { if (!run.wait) render(); run.wait = s > 10 ? Math.ceil(s / 10) * 10 : s; drawPlugNote(); } };
+  const patient = { alive: live, asking: () => { if (live()) drawPlugNote(); }, got: () => { run.got = Math.min(run.all, run.got + 1); run.wait = 0; run.mb = 0; drawPlugNote(); },
+    table: read => { if (!live()) return; run.mb = Math.round(read / 1048576); drawPlugNote(); },
+    onWait: s => { if (!run.wait) render(); run.mb = 0; run.wait = s > 10 ? Math.ceil(s / 10) * 10 : s; drawPlugNote(); } };
   run.p = (async () => {
     try {
       const got = await plugDefs(want, patient, force);
@@ -698,7 +698,8 @@ function loadPlugDefs(snap, force){
 function plugNoteText(){
   const r = plugRun;
   if (!plugsLoading()) return 'Some names and mods could not be read from Bungie, so this list is not complete.';
-  if (r.mb && r.got <= r.all) return 'Getting Destiny game data (once per game update): ' + r.mb + ' MB read. Mods appear when it is done.';
+  if ($('plugAsk')) return 'Waiting for your answer above: Download, Not now or Never.';
+  if (r.mb) return 'Getting Destiny game data (once per game update): ' + r.mb + ' MB read. Mods appear when it is done.';
   return 'Reading names and mods from Bungie (' + r.got + ' of ' + r.all + '). ' + (r.wait ? 'Bungie data is busy: it goes on by itself in ' + r.wait + ' s.' : 'Some details are missing until this ends.');
 }
 function plugNote(){
@@ -865,7 +866,7 @@ function ownedPlugs(p){
 async function resortBuilds(list){
   const hs = list.flatMap(b => (b.subclass && b.subclass.other) || []);
   if (!hs.length) return;
-  await ensurePlugs(hs);
+  await ensurePlugs(hs, true);   // inside the scan's time limit: never the question or the download
   for (const b of list) L.resortSubclass(b.subclass, plugCat);
 }
 // the signed-in account's saved builds (IndexedDB loadouts:<owner>); a late answer for another account is dropped
@@ -2064,10 +2065,10 @@ function hashesOf(lo){
   return out.concat(lo.mods || []);
 }
 // plug names and kinds (aspect, fragment...) for what an import or export shows; cached in IndexedDB by entMany
-async function ensurePlugs(hashes){
+async function ensurePlugs(hashes, noDownload){
   const want = [...new Set(hashes)].filter(h => h && !plugKnown(h)).slice(0, 400);
   if (!want.length) return false;
-  try { const got = await plugDefs(want); putPlugs(got.defs); return true; } catch { return false; }
+  try { const got = await plugDefs(want, undefined, false, noDownload); putPlugs(got.defs); return true; } catch { return false; }
 }
 function download(name, text){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.rel = 'noopener';

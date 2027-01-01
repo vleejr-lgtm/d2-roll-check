@@ -117,6 +117,7 @@ async def main():
         check('11 MB' in await pg.inner_text('#plugAsk') and seen['table'] == 0 and not IN_TABLE(seen['single']), 'asked first; nothing fetched yet')
         check('Armor mods: loading' in t and '0 armor mods' not in t and await pg.is_disabled('#loSaveEq'), 'meanwhile nothing is shown or saved as complete')
         check(await pg.evaluate("Object.values(state.plugDefs).some(d => d.n && d.c == null)"), 'names come from the item list at once')
+        check('Waiting for your answer' in await pg.inner_text('#loPlugNote'), 'and it says it is waiting for the answer')
         await pg.click('#plugGet'); await pg.wait_for_function(DONE, timeout=40000)
         check(seen['table'] == 1 and not IN_TABLE(seen['single']) and await pg.locator('#plugAsk').count() == 0, 'Download: once, nothing one by one')
         await ctx.close()
@@ -128,6 +129,13 @@ async def main():
             await pg.reload(); await pg.wait_for_function("state.snap && !state.scanning && !plugsShort()", timeout=40000)
             check(await pg.locator('#plugAsk').count() == 0 and await pg.evaluate("localStorage.getItem('plugData')") == ('no' if choice == 'plugNever' else None), '%s: remembered as chosen' % choice)
             await ctx.close()
+
+        seen = fresh(cut=True); ctx = await context(b, seen, phone=True); pg = await open_page(ctx, BASE, perr=perr)
+        await pg.wait_for_selector('#plugAsk', timeout=20000); await pg.click('#plugGet')
+        await pg.wait_for_function(DONE, timeout=40000)
+        await pg.evaluate("plugDefs(Array.from({length: 60}, (_, i) => 990000 + i))"); await asyncio.sleep(0.5)
+        check(await pg.locator('#plugAsk').count() == 0 and seen['table'] == 1 and strip(await pg.evaluate(EQ)) == strip(base_eq), 'a failed download is not asked or tried again; read one by one, complete (%d)' % seen['table'])
+        await ctx.close()
 
         print('D. two tabs', flush=True)
         seen = fresh(slow=2); ctx = await context(b, seen)

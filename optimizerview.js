@@ -60,7 +60,7 @@
   // request each, 120 a minute, and a refused one is waited for and said so. The count shown only rises.
   const waits = alive => ({ alive,
     got: () => { O.nRead++; O.loading = 'Reading armor data (' + O.nRead + ' definitions read)...'; drawStatus(); },
-    table: read => { O.loading = 'Getting Destiny game data (once per game update): ' + Math.round(read / 1048576) + ' MB read...'; drawStatus(); },
+    table: read => { if (alive && !alive()) return; O.loading = 'Getting Destiny game data (once per game update): ' + Math.round(read / 1048576) + ' MB read...'; drawStatus(); },
     onWait: s => { O.loading = 'Bungie data is busy (' + O.nRead + ' definitions read). The armor reading goes on by itself in ' + (s > 10 ? Math.ceil(s / 10) * 10 : s) + ' s.'; drawStatus(); } });
   let reading = 0;   // the latest inventory read's ingest: an older one stops waiting
   async function fullDefs(hashes, label, patient){
@@ -85,7 +85,7 @@
   async function ingest(p, snap, t){
     const _ti = PF.now();
     if (!p || !p.itemComponents || !p.itemComponents.stats){ O.items = null; return; }
-    O.loading = 'Reading armor plug definitions...'; O.loadErr = ''; O.lost = false; O.nRead = 0; drawStatus();
+    O.loading = 'Reading armor plug definitions...'; O.loadErr = ''; O.lost = false; if (!O.nRead || O.modsReady) O.nRead = 0; drawStatus();
     O.again = () => ingest(p, snap, t);   // the Try again button
     const mine = ++reading, patient = waits(() => mine === reading && ticketLive(t));
     try {
@@ -131,6 +131,7 @@
   async function discoverMods(p, armor, patient){
     const byHash = {}; for (const r of armor) if (!byHash[r.slot]) byHash[r.slot] = r.hash;
     const defs = await entMany('DestinyInventoryItemDefinition', Object.values(byHash), patient);
+    const miss = entFailed(defs); if (miss && miss.lost) O.lost = true;   // without them the mod list would be short or empty
     const sets = new Set(), init = [];
     for (const h in defs){ for (const e of (((defs[h] || {}).sockets || {}).socketEntries || [])) if (e && e.singleInitialItemHash) init.push(e.singleInitialItemHash); }
     await fullDefs(init, '', patient);

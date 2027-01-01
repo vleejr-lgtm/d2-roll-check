@@ -107,11 +107,11 @@ function create(io){
   };
   // one tab downloads, the others wait and then find it saved. A browser without Web Locks, or a holder that never
   // finishes, only costs a second download: the wait is bounded.
-  async function locked(name, fn){
+  async function locked(name, fn, wait){
     if (!io.locks) return fn();
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     let started = false;
-    const tm = ctl ? setTimeout(() => ctl.abort(), io.lockWait || 90000) : 0;
+    const tm = ctl ? setTimeout(() => ctl.abort(), io.lockWait || wait || 90000) : 0;
     try { return await io.locks.request('d2rc-data:' + name, ctl ? { signal: ctl.signal } : {}, () => { started = true; clearTimeout(tm); return fn(); }); }
     catch (e){ if (started) throw e; return fn(); }
     finally { clearTimeout(tm); }
@@ -400,7 +400,12 @@ function create(io){
   }
   // downloads the item table once for all tabs and keeps the lean rows. -> 'ready' | 'storage' | 'failed' | 'off'.
   // progress(characters read) only rises. force: the player asked again after a failure.
+  const leanSay = new Set();   // everyone waiting on the build hears how far it is (each one's time limit restarts)
   async function leanBuild(progress, force){
+    if (progress) leanSay.add(progress);
+    try { return await leanBuild1(force); } finally { leanSay.delete(progress); }
+  }
+  async function leanBuild1(force){
     const path = man && man.paths[ITEM];
     if (!path || !TABLE_PATH.test(path) || (io.config() || {}).localDefs === false || !io.rules) return 'off';
     return once('lean:' + path, () => locked('lean', async () => {
@@ -430,7 +435,7 @@ function create(io){
         for (;;){
           const { done, value } = await reader.read(); if (done) break;
           split.push(value); read += value.length;
-          if (progress && read - said >= 4e6){ said = read; progress(read); }
+          if (read - said >= 4e6){ said = read; for (const say of leanSay) say(read); }
         }
         split.end();
         if (!count) throw new Error('No plug definitions in the item table');
@@ -447,7 +452,7 @@ function create(io){
         warn('Plug table could not be built', e);
         return why;
       }
-    }));
+    }, 600000));   // another tab may take minutes on a slow line: wait for it rather than download too
   }
 
   /* ===================== 3. optional slim plug data ===================== */

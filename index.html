@@ -2695,7 +2695,7 @@ async function syncLocalDefs(){
   const siteOff = SITE_CFG.localDefs === false;
   $('localDefsOn').checked = !siteOff && !localDefsOff();
   $('localDefsOn').disabled = siteOff;
-  const have = await cacheGet('defLocal'), able = await mayBuildDefs(), failed = !have && await cacheGet('defLocalFail');
+  const have = await cacheGet('defLocal') || await cacheGet('plugLean'), able = await mayBuildDefs(), failed = !have && await cacheGet('defLocalFail');
   $('localDefsClear').disabled = !have;
   $('localDefsState').textContent = siteOff ? (have ? 'Turned off for this site. The saved copy is not used.' : 'Turned off for this site.') :
     have ? 'A copy is saved.' : localDefsOff() ? 'Off. No copy is saved.' : !able ? 'Not used on this browser or device.' :
