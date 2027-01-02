@@ -107,6 +107,20 @@ function optionState(socketIndex, key, item, sel, nameOf){
   return { onCopy, owned: onCopy === 'yes', current: !!item && same(item.cur[socketIndex]), selected: same(sel) };
 }
 
+/* What one option (a perk name) is on one copy, from Bungie's own data for it.
+   copy: { cur: { socket: hash }, reuse: { socket: [{ h, can }] } or null when Bungie sent no reusable plugs for the copy };
+   null when there is no copy. state: 'available' the copy has it and can select it, 'listed' it has it but cannot now,
+   'no' it does not have it, 'unknown' nothing says either way, 'none' there is no copy. Never 'no' without the data. */
+function copyState(socketIndex, key, copy, nameOf){
+  const same = h => !!h && !!key && normName(nameOf(h)) === key;
+  if (!copy) return { installed: false, state: 'none' };
+  const installed = same(copy.cur[socketIndex]);
+  const found = ((copy.reuse || {})[socketIndex] || []).filter(p => same(p.h));
+  const state = found.some(p => p.can) ? 'available' : installed ? 'available' : found.length ? 'listed'
+    : copy.reuse && (copy.reuse[socketIndex] || copy.cur[socketIndex]) ? 'no' : 'unknown';
+  return { installed, state };
+}
+
 /* ===================== the roll card's rows (one copy as Bungie reports it) ===================== */
 /* src: { sockets, reuse, vendor } from components 305 and 310; P(hash) -> { h, n, i, t, desc, enh, cat } or null;
    entries: the weapon definition's socket entries (empty until it is read). Row kinds: frame, perk (the copy can switch),
@@ -126,7 +140,7 @@ function rows(src, P, entries){
   return out;
 }
 
-const api = { CAT_PERKS, CAT_INTRINSIC, normName, isPerkPlug, isModPlug, isMwPlug, SKIP_PLUG, liteCat, socketPlan, pool, fallbackSockets, columns, optionState, rows };
+const api = { CAT_PERKS, CAT_INTRINSIC, normName, isPerkPlug, isModPlug, isMwPlug, SKIP_PLUG, liteCat, socketPlan, pool, fallbackSockets, columns, optionState, copyState, rows };
 if (typeof module === 'object' && module.exports) module.exports = api;
 else root.ItemModel = api;
 })(typeof self !== 'undefined' ? self : this);
