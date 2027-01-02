@@ -1,0 +1,24 @@
+{
+ "schema": 1,
+ "version": "20261228-2236-28ea66",
+ "at": "2026-12-28T22:36:01.125Z",
+ "file": "v/20261228-2236-28ea66/intel.json",
+ "sha": "02dd15616032",
+ "bytes": 2265923,
+ "counts": {
+  "weapons": 1913,
+  "curated": 1617,
+  "provisional": 95,
+  "none": 201,
+  "recs": 40232,
+  "invalid": 13,
+  "dupes": 180164,
+  "exotic": 146
+ },
+ "engine": {
+  "v": "2.0.0",
+  "mech": "mech-2026.11.1",
+  "rules": "rules-2026.11.1"
+ },
+ "manifest": "245114.26.10.13.2000-1-bnet.66137"
+}
