@@ -898,7 +898,7 @@
      Used by the Postmaster panel and the Vault page. Reads the one item with components 300 (instance), 304 (stats)
      and 305 (sockets), then names the plugs and stats from the manifest. Cached per item for the life of the page. */
   const rollCache = new Map();
-  const SKIP_PLUG = /shader|skins|tracker|memento|transmat|ornament|crafting\.|v400\.empty|\.empty|deprecated|weapon_frame_default|enhancements\.universal/i;
+  const { SKIP_PLUG, liteCat: LITE_CAT } = ItemModel;   // what a socket and a plug are (itemmodel.js, shared with the detail view)
   const NOBAR = new Set([4284893193, 3871231066, 447667954, 2961396640, 1931675084, 2715839340, 925767036]);
   const POWER_STAT_H = 1935470627;
   const rpop = document.createElement('div'); rpop.className = 'rollpop hidden'; rpop.id = 'rollPop'; document.body.appendChild(rpop); if (typeof watchItemPanel === 'function') watchItemPanel(rpop);
@@ -953,25 +953,13 @@
     lastRead = null;   // M21: a switched or signed-out account never shows the previous account's read age
     try { renderStream(); } catch {}
   });
-  const LITE_CAT = t => /shader/i.test(t) ? 'shader' : /ornament/i.test(t) ? 'ornament' : /tracker/i.test(t) ? 'tracker' : /memento/i.test(t) ? 'memento' : /transmat/i.test(t) ? 'transmat'
-    : /intrinsic/i.test(t) ? 'intrinsics' : /masterwork/i.test(t) ? 'masterwork' : /origin/i.test(t) ? 'origin' : /catalyst/i.test(t) ? 'catalyst' : '';
   const RAR_NAME = { 6: 'Exotic', 5: 'Legendary', 4: 'Rare', 3: 'Uncommon', 2: 'Common' };
   async function ensureStatNames(keys){
     const miss = keys.filter(h => !(h in statNames));
     if (miss.length){ try { const d = await entMany('DestinyStatDefinition', miss); for (const h of miss){ statNames[h] = ((d[h] || {}).displayProperties || {}).name || ''; statDefsS[h] = d[h]; } } catch { for (const h of miss) statNames[h] = statNames[h] || ''; } }
   }
   function buildRoll(id, hash, src, P, entries, head){
-    const { sockets, reuse, stats, ins } = src, rows = [];
-    sockets.forEach((x, ix) => {
-      if (!x.plugHash || x.isVisible === false) return;
-      const act = P(x.plugHash); if (!act || SKIP_PLUG.test(act.cat)) return;
-      const opts = (reuse[ix] || []).map(o => Object.assign(P(o.plugItemHash) || {}, { can: !src.vendor && o.canInsert !== false && o.enabled !== false })).filter(o => o.n && !SKIP_PLUG.test(o.cat || ''));
-      const kind = /intrinsic/i.test(act.cat) ? 'frame' : opts.length > 1 ? 'perk' : 'mod';
-      const set = (entries[ix] || {}).reusablePlugSetHash || 0;
-      const editable = !src.vendor && kind === 'mod' && !!set && !/masterwork|intrinsic|origin|catalyst|tracker/i.test(act.cat);
-      if (/^(Empty|Default) /i.test(act.n) && !editable) return;
-      rows.push({ ix, act, opts: kind === 'perk' ? opts : [], kind, set: editable ? set : 0, empty: /^Empty /i.test(act.n) });
-    });
+    const { stats, ins } = src, rows = ItemModel.rows(src, P, entries);
     const st = Object.values(stats).filter(x => x.statHash !== POWER_STAT_H).map(x => ({ h: x.statHash, n: statNames[x.statHash] || '', v: x.value })).filter(x => x.n);
     return { id, hash, charId: src.charId, vendor: !!src.vendor, split: src.split || null, name: head.name, icon: head.icon, type: head.type, power: /subclass/i.test(head.type || '') || !ins.primaryStat ? 0 : ins.primaryStat.value, tier: ins.gearTier || 0, rows, stats: st };
   }
