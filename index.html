@@ -204,6 +204,7 @@
 <script src="applyloadout.js?v=__BUILD__"></script>
 <script src="gameloadouts.js?v=__BUILD__"></script>
 <script src="gamedata.js?v=__BUILD__"></script>
+<script src="itemmodel.js?v=__BUILD__"></script>
 <script src="inventory.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
@@ -1383,22 +1384,10 @@ function saveMyRoll(name, hashes){
 /* entMany: core.js */
 
 // ---- weapon detail view ----
-const CAT_PERKS = 4241085061, CAT_INTRINSIC = 3956125808;
+const { CAT_PERKS, CAT_INTRINSIC, isModPlug, isMwPlug } = ItemModel;   // what a socket and a plug are (itemmodel.js, shared with the roll card)
 const D = { item: null, data: null, preview: {}, base: {}, extra: {}, enh: ls.get('enhPerks') === '1' };   // extra: mod/masterwork picks, stats preview only (never applied in game)
 const plugName = h => (D.data && D.data.plugs[h] && D.data.plugs[h].displayProperties.name) || nameOf(h);
 
-// Which sockets are what: the "weapon perks" category can also hold empty, enhancement and masterwork
-// sockets, so each socket is classified by what its socket type accepts and what its plugs are.
-const NOT_PERK_CAT = /masterwork|shader|ornament|tracker|memento|weapon\.mod|v400\.weapon\.mod|enhancement|crafting|deepsight|catalyst|empty|transmog|weapon_level|level_tier/i;
-const NOT_PERK_TYPE = /masterwork|tracker|memento|ornament|shader|catalyst|weapon mod|^mod$/i;
-const isPerkPlug = p => {
-  if (!p || !p.displayProperties || !p.displayProperties.icon) return false;
-  const n = p.displayProperties.name || '', t = p.itemTypeDisplayName || '', pc = (p.plug && p.plug.plugCategoryIdentifier) || '';
-  return !!n && !/^(empty|default|no )/i.test(n) && !NOT_PERK_CAT.test(pc) && !NOT_PERK_TYPE.test(t);
-};
-const plugCat = p => (p && p.plug && p.plug.plugCategoryIdentifier) || '';
-const isModPlug = p => /weapon\.mod_|v400\.weapon\.mod/i.test(plugCat(p)) || /^weapon mod/i.test((p && p.itemTypeDisplayName) || '');
-const isMwPlug = p => /masterworks\.stat|masterwork/i.test(plugCat(p)) && !/tracker|catalyst/i.test(plugCat(p));
 const AMMO = { 1: 'Primary', 2: 'Special', 3: 'Heavy' };
 
 // Recommended rolls for one mode, collapsed by trait pair (lists repeat the same pair with many barrel/mag combos).
@@ -1494,31 +1483,13 @@ function laterPlugs(entries, cats, rawCols, trackers){
 async function loadDetail(hash, item, patient){
   const one = (t, h) => patiently(() => ent(t, h, patient), patient), many = (t, hs) => entMany(t, hs, patient);
   const def = await one('DestinyInventoryItemDefinition', hash);
-  const cats = (def.sockets && def.sockets.socketCategories) || [];
   const entries = (def.sockets && def.sockets.socketEntries) || [];
-  const perkIdx0 = (cats.find(c => c.socketCategoryHash === CAT_PERKS) || {}).socketIndexes || [];
-  const intrIdx = (cats.find(c => c.socketCategoryHash === CAT_INTRINSIC) || {}).socketIndexes || [];
-  // socket types tell us which socket takes weapon mods and which takes the masterwork
   const stypes = await many('DestinySocketTypeDefinition', entries.map(e => e.socketTypeHash).filter(Boolean));
-  const accepts = k => ((stypes[(entries[k] || {}).socketTypeHash] || {}).plugWhitelist || []).map(w => w.categoryIdentifier || '').join(' ');
-  let modIdx = entries.findIndex((e, k) => /weapon\.mod_|v400\.weapon\.mod/i.test(accepts(k)));
-  let mwIdx = entries.findIndex((e, k) => /masterworks\.stat/i.test(accepts(k)));
+  const plan = ItemModel.socketPlan(def, stypes), { cats, intrIdx, trackers } = plan, perkIdx0 = plan.perkIdx;
+  let { modIdx, mwIdx } = plan;
   const extraIdx = [modIdx, mwIdx].filter(k => k >= 0);
-  // a kill tracker socket sits among the perks and never becomes a column: its options are not read
-  const trackers = new Set(perkIdx0.filter(k => { const a = accepts(k).split(' '); return a.some(c => /masterworks\.trackers/.test(c)) && a.every(c => /masterworks\.trackers|mod_empty/.test(c)); }));
   const sets = await many('DestinyPlugSetDefinition', perkIdx0.concat(extraIdx).flatMap(k => [entries[k].randomizedPlugSetHash, entries[k].reusablePlugSetHash]));
-  const poolOf = (k, perk) => {
-    const e = entries[k];
-    const ps = sets[e.randomizedPlugSetHash] || sets[e.reusablePlugSetHash];
-    let pool = ps ? ps.reusablePlugItems.filter(p => !perk || p.currentlyCanRoll !== false).map(p => p.plugItemHash)
-      : (e.reusablePlugItems || []).map(p => p.plugItemHash);
-    if (!pool.length && e.singleInitialItemHash) pool = [e.singleInitialItemHash];
-    if (item){   // make sure this copy's own plugs are in the list
-      for (const h of (item.owned[k] || [])) if (!pool.includes(h)) pool.push(h);
-      if (item.cur[k] && !pool.includes(item.cur[k])) pool.push(item.cur[k]);
-    }
-    return [...new Set(pool)];
-  };
+  const poolOf = (k, perk) => ItemModel.pool(entries[k], sets, perk, item, k);
   const rawCols = perkIdx0.filter(k => !trackers.has(k)).map(k => ({ socketIndex: k, pool: poolOf(k, true) }));
   const modPool = modIdx >= 0 ? poolOf(modIdx) : [], mwPool = mwIdx >= 0 ? poolOf(mwIdx) : [];
   const plugHashes = rawCols.filter(c => c.socketIndex !== modIdx && c.socketIndex !== mwIdx).flatMap(c => c.pool).concat(item ? Object.values(item.cur) : entries.map(e => e.singleInitialItemHash))
@@ -1529,40 +1500,12 @@ async function loadDetail(hash, item, patient){
   const plugs = await many('DestinyInventoryItemDefinition', plugHashes.filter(h => !stubs[h] && !hidden[h]));
   Object.assign(plugs, stubs);
   for (const h in hidden){ const stub = liteDef(h), twin = plugs[hidden[h]]; if (stub && twin) plugs[h] = Object.assign(stub, { plug: twin.plug }); }
-  // no socket type info: fall back to what the copy has in each socket
-  if (modIdx < 0 && item) modIdx = +(Object.keys(item.cur).find(k => isModPlug(plugs[item.cur[k]])) ?? -1);
-  if (mwIdx < 0 && item) mwIdx = +(Object.keys(item.cur).find(k => isMwPlug(plugs[item.cur[k]])) ?? -1);
-  // perk columns: only real perks (barrel, magazine, traits, origin), never mod / masterwork / empty sockets
-  const columns = rawCols.filter(c => c.socketIndex !== modIdx && c.socketIndex !== mwIdx)
-    .map(c => ({ socketIndex: c.socketIndex, pool: c.pool.filter(h => isPerkPlug(plugs[h])) })).filter(c => c.pool.length);
+  ({ modIdx, mwIdx } = ItemModel.fallbackSockets(modIdx, mwIdx, item, plugs));
+  // perk columns: only real perks (never mod / masterwork / empty sockets), enhanced and normal as one option
   const sg = def.stats && def.stats.statGroupHash ? await one('DestinyStatGroupDefinition', def.stats.statGroupHash) : null;
   const scaled = sg ? sg.scaledStats : [];
   const statDefs = await many('DestinyStatDefinition', scaled.map(s => s.statHash).concat(plugHashes.flatMap(h => ((plugs[h] || {}).investmentStats || []).map(s => s.statTypeHash))));
-  // collapse enhanced/normal versions of a perk into one icon; keep both so the Enhanced toggle can swap them
-  let enhAvail = false;
-  for (const c of columns){
-    const byName = new Map();
-    for (const h of c.pool){
-      const p = plugs[h]; if (!p) continue;
-      const k = normName(p.displayProperties.name);
-      const enh = /enhanced/i.test(p.itemTypeDisplayName || '');
-      const mineHas = item && ((item.owned[c.socketIndex] || []).includes(h) || item.cur[c.socketIndex] === h);
-      const v = byName.get(k) || { normal: 0, enhanced: 0, pick: 0, mine: false };
-      if (enh) v.enhanced = v.enhanced || h; else v.normal = v.normal || h;
-      if (!v.pick || (mineHas && !v.mine) || (!v.mine && v.pick === v.enhanced && !enh)) { v.pick = h; v.mine = v.mine || !!mineHas; }
-      byName.set(k, v);
-    }
-    const vs = [...byName.values()];
-    c.opts = vs.map(v => v.pick);
-    c.optsEnh = vs.map(v => (v.mine ? v.pick : v.enhanced || v.pick));
-    if (vs.some(v => v.enhanced && v.normal)) enhAvail = true;
-  }
-  // column headers: Barrel / Magazine / Perk 1 / Perk 2 / Origin (or the weapon's own names, e.g. Bowstring, Blade)
-  let traitN = 0;
-  for (const c of columns){
-    const t = ((plugs[c.opts[0]] || {}).itemTypeDisplayName || '').replace(/^enhanced\s+/i, '');
-    c.label = /origin/i.test(t) ? 'Origin' : /trait/i.test(t) ? 'Perk ' + (++traitN) : (t || 'Perk');
-  }
+  const { columns, enhAvail } = ItemModel.columns(rawCols, plugs, item, modIdx, mwIdx);
   let dmg = '';
   if (def.defaultDamageTypeHash){ try { dmg = ((await one('DestinyDamageTypeDefinition', def.defaultDamageTypeHash)).displayProperties || {}).name || ''; } catch {} }
   const ammo = AMMO[(def.equippingBlock || {}).ammoType] || '';
@@ -1779,8 +1722,7 @@ function renderDetail(){
     return '<div class="pcol"><div class="phead">' + esc(c.label) + '</div>' + opts.map(h => {
       const p = plugs[h]; if (!p) return '';
       const k = normName(p.displayProperties.name);
-      const owned = item && ((item.owned[c.socketIndex] || []).some(x => normName(plugName(x)) === k) || normName(plugName(item.cur[c.socketIndex])) === k);
-      const selected = normName(plugName(sel[c.socketIndex])) === k;
+      const { owned, selected } = ItemModel.optionState(c.socketIndex, k, item, sel[c.socketIndex], plugName);
       const pc = picks.get(k) || 0;
       const isPick = pc && maxPick && pc >= maxPick * 0.25;
       const enh = /enhanced/i.test(p.itemTypeDisplayName || '');
