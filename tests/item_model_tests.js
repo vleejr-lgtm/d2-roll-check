@@ -71,6 +71,19 @@ const fs = require('fs'), path = require('path'), dir = path.join(__dirname, '..
 const pages = fs.readdirSync(dir).filter(f => f.endsWith('.html')).filter(f => /<script src="stream\.js/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
 const late = pages.filter(f => { const t = fs.readFileSync(path.join(dir, f), 'utf8'), m = t.indexOf('<script src="itemmodel.js?v=__BUILD__">'); return m < 0 || m > t.indexOf('<script src="core.js') || m > t.indexOf('<script src="stream.js'); });
 check(pages.length >= 10 && !late.length, 'itemmodel.js is loaded before core.js and stream.js on every page with the roll card (' + pages.length + ' pages) ' + late);
+// the shared view (itemeditor.js) sits between the model and the pages' own scripts on the same pages
+const noView = pages.filter(f => { const t = fs.readFileSync(path.join(dir, f), 'utf8'), m = t.indexOf('<script src="itemmodel.js?v=__BUILD__">'), v = t.indexOf('<script src="itemeditor.js?v=__BUILD__">'); return v < m || v < 0 || v > t.indexOf('<script src="core.js'); });
+check(!noView.length, 'itemeditor.js is loaded after itemmodel.js and before core.js on every one of them ' + noView);
+{ // copyState: what one perk is on one copy, never "not on it" without Bungie's data
+  const nameOf = h => ({ 1: 'Outlaw', 2: 'Rampage', 3: 'Kill Clip', 4: 'Enhanced Outlaw' })[h] || '';
+  const st = (copy, key) => M.copyState(3, M.normName(key), copy, nameOf);
+  const copy = { cur: { 3: 1 }, reuse: { 3: [{ h: 4, can: true }, { h: 2, can: false }] } };
+  check(st(copy, 'Outlaw').installed && st(copy, 'Outlaw').state === 'available', 'copyState: installed perk, either version of it');
+  check(st(copy, 'Rampage').state === 'listed' && !st(copy, 'Rampage').installed, 'copyState: on the copy but not selectable');
+  check(st(copy, 'Kill Clip').state === 'no', 'copyState: not on the copy when its data says so');
+  check(st({ cur: { 3: 1 }, reuse: null }, 'Kill Clip').state === 'unknown' && st({ cur: { 3: 1 }, reuse: null }, 'Outlaw').installed, 'copyState: no reusable plug data is unknown, the installed perk is still known');
+  check(st(null, 'Outlaw').state === 'none', 'copyState: no copy');
+}
 
 console.log(failed ? failed + ' failed' : 'all item model checks passed');
 process.exit(failed ? 1 : 0);

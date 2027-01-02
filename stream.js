@@ -911,7 +911,7 @@
   window.rollCapture = function(p){
     const ic = (p && p.itemComponents) || {};
     if (!ic.sockets || !ic.sockets.data) return;
-    profIC = { sockets: ic.sockets.data, reuse: (ic.reusablePlugs || {}).data || {}, stats: (ic.stats || {}).data || {}, inst: (ic.instances || {}).data || {} };
+    profIC = { at: Date.now(), sockets: ic.sockets.data, reuse: (ic.reusablePlugs || {}).data || {}, stats: (ic.stats || {}).data || {}, inst: (ic.instances || {}).data || {} };
     for (const k of ['characterInventories', 'characterEquipment']){ const d = (p[k] || {}).data || {}; for (const cid in d) for (const it of d[cid].items || []) if (it.itemInstanceId) profChar[it.itemInstanceId] = cid; }
     rollCache.clear();
     // stat names for every stat on every item, in the background, so the first card doesn't wait for them
@@ -929,7 +929,7 @@
       const sockets = (prev.sockets || []).map((x, k) => Object.assign({}, x, { plugHash: live.sockets[k] ? live.sockets[k].h : x.plugHash, isEnabled: live.sockets[k] ? live.sockets[k].enabled : x.isEnabled }));
       const reuse = {}; for (const k in live.reusable) reuse[k] = live.reusable[k].map(p => ({ plugItemHash: p.h, canInsert: p.canInsert, enabled: p.enabled }));
       if (profIC){ profIC.sockets[id] = { sockets }; profIC.reuse[id] = { plugs: reuse }; }
-      const s0 = srcs.get(id); if (s0){ s0.sockets = sockets; s0.reuse = reuse; if (live.charId) s0.charId = live.charId; }
+      const s0 = srcs.get(id); if (s0){ s0.sockets = sockets; s0.reuse = reuse; if (live.charId) s0.charId = live.charId; s0.at = Date.now(); }
     } else if (profIC) delete profIC.sockets[id];
     const boxes = [...document.querySelectorAll('[data-rollbox="' + CSS.escape(id) + '"]')];
     const hash = (state.gear && state.gear.get(id) || {}).hash || (boxes[0] && boxes[0].dataset.rh);
@@ -961,7 +961,19 @@
   function buildRoll(id, hash, src, P, entries, head){
     const { stats, ins } = src, rows = ItemModel.rows(src, P, entries);
     const st = Object.values(stats).filter(x => x.statHash !== POWER_STAT_H).map(x => ({ h: x.statHash, n: statNames[x.statHash] || '', v: x.value })).filter(x => x.n);
-    return { id, hash, charId: src.charId, vendor: !!src.vendor, split: src.split || null, name: head.name, icon: head.icon, type: head.type, power: /subclass/i.test(head.type || '') || !ins.primaryStat ? 0 : ins.primaryStat.value, tier: ins.gearTier || 0, rows, stats: st };
+    return { id, hash, charId: src.charId, vendor: !!src.vendor, split: src.split || null, name: head.name, icon: head.icon, type: head.type, power: /subclass/i.test(head.type || '') || !ins.primaryStat ? 0 : ins.primaryStat.value, tier: ins.gearTier || 0, rows, stats: st, copy: copyOf(src), names: namesOf(src, P), at: src.at || 0 };
+  }
+  // the copy as Bungie reports it, for the shared states (itemmodel.js copyState): no reusable plugs at all = not known
+  function copyOf(src){
+    const cur = {}, reuse = {};
+    (src.sockets || []).forEach((x, ix) => { if (x.plugHash) cur[ix] = x.plugHash; });
+    for (const k in (src.reuse || {})) reuse[k] = src.reuse[k].map(o => ({ h: o.plugItemHash, can: !src.vendor && o.canInsert !== false && o.enabled !== false }));
+    return { cur, reuse: Object.keys(reuse).length ? reuse : null };
+  }
+  function namesOf(src, P){
+    const out = {};
+    (src.sockets || []).forEach((x, ix) => { for (const h of [x.plugHash].concat(((src.reuse || {})[ix] || []).map(o => o.plugItemHash))) if (h && !(h in out)) out[h] = (P(h) || {}).n || ''; });
+    return out;
   }
   async function fullRoll(id, hash, src, hashes){
     const [plugs, item] = await Promise.all([
@@ -983,11 +995,11 @@
       else if (!state.acct || !auth.valid()) throw new Error('Sign in to see the roll.');
       const c = !src && profIC && profIC.sockets[id];
       if (src){}
-      else if (c && profIC.stats[id]) src = { sockets: c.sockets || [], reuse: (profIC.reuse[id] || {}).plugs || {}, stats: (profIC.stats[id] || {}).stats || {}, ins: profIC.inst[id] || {}, charId: profChar[id] || null };
+      else if (c && profIC.stats[id]) src = { sockets: c.sockets || [], reuse: (profIC.reuse[id] || {}).plugs || {}, stats: (profIC.stats[id] || {}).stats || {}, ins: profIC.inst[id] || {}, charId: profChar[id] || null, at: profIC.at };
       else {
         // 300 instance, 304 stats, 305 sockets, 310 reusable plugs (the other perks you can switch to, like DIM's columns)
         const r = await bungie('/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/Item/' + id + '/?components=300,304,305,310');
-        src = { sockets: ((r.sockets || {}).data || {}).sockets || [], reuse: ((r.reusablePlugs || {}).data || {}).plugs || {}, stats: ((r.stats || {}).data || {}).stats || {}, ins: (r.instance || {}).data || {}, charId: r.characterId || null };
+        src = { sockets: ((r.sockets || {}).data || {}).sockets || [], reuse: ((r.reusablePlugs || {}).data || {}).plugs || {}, stats: ((r.stats || {}).data || {}).stats || {}, ins: (r.instance || {}).data || {}, charId: r.characterId || null, at: Date.now() };
       }
       if (!/^v:/.test(id)) srcs.set(id, src);
       const hashes = new Set();
@@ -1076,6 +1088,11 @@
     return (perksOn() ? part('perks', 'Selected perks', 'Apply selected perks in game', 'Reset to current perks') : '') +
       (modChangesOn() ? part('mods', 'Selected mod' + (Object.keys(p.mods).length > 1 ? 's' : ''), 'Apply selected mod' + (Object.keys(p.mods).length > 1 ? 's' : ''), 'Reset to current mods', energyLine(x, p.mods).text, energyLine(x, p.mods).over) : '');
   }
+  // where this copy is, as the page that holds it says
+  function locOf(x){
+    const g = (state.gear && state.gear.get && state.gear.get(x.id)) || (typeof byId === 'function' ? byId(x.id) : null);
+    return g && g.loc ? g.loc : '';
+  }
   function rollHtml(x){
     const frame = x.rows.filter(r => r.kind === 'frame'), perks = x.rows.filter(r => r.kind === 'perk'), mods = x.rows.filter(r => r.kind === 'mod');
     const swap = (r, o) => esc(x.id + '|' + r.ix + '|' + o.h + '|' + x.hash);
@@ -1089,14 +1106,25 @@
     const modWhy = ro ? 'Read only here: change mods in game or from Vault, Characters or Armor Triage' : window.gameWritesBlocked ? window.gameWritesBlocked : !auth.valid() ? 'Sign in to change mods' : 'In-game changes are off for this account: Settings, General, Allow In-Game Changes';
     const sel = prunePend(x);
     const picked = (r, o) => !!(sel && sel.perks[r.ix] && sel.perks[r.ix].h === o.h);
-    const alt = (r, o) => isArmor
+    // Milestone 06: the shared states and recommendation marks (itemeditor.js), for weapons only
+    const weapon = !isArmor && !!window.ItemEditor && (!!x.vendor || !!(state.defs && state.defs[x.hash] && state.defs[x.hash].it === 3));
+    const nameOf = h => (x.names || {})[h] || ((state.defs || {})[h] || {}).n || '';
+    const marks = weapon ? ItemEditor.marksNow(x.hash, v => ItemEditor.paintMarks(x.hash, v)) : null;
+    const opt = (r, o) => {
+      if (!weapon) return null;
+      const st = x.vendor ? { installed: o.h === r.act.h, onCopy: 'none' } : ItemEditor.cardState(r.ix, o.h, x.copy, nameOf, o.h !== r.act.h && picked(r, o));
+      const key = ItemModel.normName(o.n), mark = marks && marks.map.get(key);
+      return { st, key, mark, cls: ItemEditor.stateClass(st) + ' ie-o', words: ItemEditor.describe(st, mark), tags: ItemEditor.tags(st, mark), badge: ItemEditor.badge(st), chips: ItemEditor.chips(mark) };
+    };
+    const alt = (r, o, v = opt(r, o)) => isArmor
       ? '<span class="rp-alt ro" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + '\nChange it in game: the app does not change armor ' + ((r.act.t || 'tuning').toLowerCase())) + '">' + pic(o) + '</span>'
-      : '<button type="button" class="rp-alt' + (o.enh ? ' enh' : '') + (picked(r, o) ? ' pend' : '') + '"' + (o.can && perkEdit ? ' data-swap="' + swap(r, o) + '" aria-pressed="' + picked(r, o) + '"' : ' disabled') + ' aria-label="' + esc(o.n) + '" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (o.can ? (perkEdit ? '\nClick to select it (nothing changes until Apply)' : perkWhy) : '\nNot selectable on this copy')) + '">' + pic(o) + '</button>';
+      : '<button type="button" class="rp-alt' + (o.enh ? ' enh' : '') + (picked(r, o) ? ' pend' : '') + (v ? v.cls : '') + '"' + (v ? ' data-iek="' + esc(v.key) + '"' : '') + (o.can && perkEdit ? ' data-swap="' + swap(r, o) + '" aria-pressed="' + picked(r, o) + '"' : ' disabled') + ' aria-label="' + esc(o.n + (v ? '. ' + v.words : '')) + '" title="' + esc(o.n + (o.desc ? ': ' + o.desc : '') + (v ? '\n' + v.words : '') + (o.can ? (perkEdit ? '\nClick to select it (nothing changes until Apply)' : perkWhy) : '\nNot selectable on this copy')) + '">' + pic(o) + (v ? v.tags : '') + '</button>';
     const anyPerk = !isArmor && perks.some(r => r.opts.length > 1), anyMod = mods.some(r => r.set);
     const hint = ro ? CARDS_RO_NOTE + ' '
       : (anyPerk ? (perkEdit ? 'Click a perk on the right to select it, then Apply. ' : 'Perk changes are off for this account. ') : '') +
         (anyMod ? (modEdit ? 'Click a mod to choose another, then Apply. ' : 'Mod changes are off for this account. ') : '') + ((anyPerk && perkEdit) || (anyMod && modEdit) ? 'Works in orbit, a social space, or offline.' : '');
     return '<div class="rp" data-rollbox="' + esc(x.id) + '" data-rh="' + esc(x.hash) + '"><div class="rp-head">' + (x.icon ? (typeof tierIcon === 'function' ? tierIcon('<img decoding="async" src="' + img(x.icon) + '" alt="">', x.tier) : '<img decoding="async" src="' + img(x.icon) + '" alt="">') : '') + '<div><b>' + esc(x.name) + '</b><span>' + esc([x.type, x.tier ? 'Tier ' + x.tier : '', x.power ? 'Power ' + x.power : ''].filter(Boolean).join(' · ')) + '</span></div></div>' +
+      (weapon ? ItemEditor.copyLine(x.vendor ? { vendor: true } : { id: x.id, tier: x.tier, power: x.power, loc: locOf(x), at: x.at }) : '') +
       // the saved note in words, for a touch screen and the keyboard, where the mark's tooltip can't be read
       (!x.vendor && noteForShared(x.id) ? '<div class="rp-note">' + noteMark(x.id) + '<span>' + esc(noteForShared(x.id)) + '</span></div>' : '') +
       moveBar(x.id) +
@@ -1107,8 +1135,10 @@
         ? '<div class="rp-stats-sv">' + StatView.html(Object.fromEntries(x.stats.map(s => [s.h, s.v])), { defs: statDefsS, src: img, label: 'Armor stats' }) + '</div>'
         : x.stats.length ? '<div class="rp-stats">' + x.stats.map(s => '<div class="rp-stat"><span>' + esc(s.n) + '</span>' + (NOBAR.has(s.h) || s.v > 100 ? '<i class="nobar"></i>' : '<i><em style="width:' + Math.max(0, Math.min(100, s.v)) + '%"></em></i>') + '<b>' + s.v + '</b></div>').join('') + '</div>' : '') +
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +
-      (perks.length ? '<div class="rp-cols">' + perks.map(r => '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + '" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>' +
-          '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => alt(r, o)).join('') + (isArmor ? '<small class="rp-ro">Change in game</small>' : '') + '</div></div>').join('') + '</div>' : '') +
+      (perks.length ? '<div class="rp-cols"' + (weapon ? ' data-iehash="' + esc(x.hash) + '"' : '') + '>' + perks.map(r => { const v = opt(r, r.act); return '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + (v ? v.cls : '') + '"' + (v ? ' data-iek="' + esc(v.key) + '"' : '') + ' title="' + esc(r.act.desc + (v ? '\n' + v.words : '')) + '">' + (v ? '<span class="ie-ic">' + pic(r.act) + v.badge + '</span>' : pic(r.act)) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + (v ? '<span class="ie-tagslot">' + v.chips + '</span>' : '') + '</small>' + (v ? '<span class="ie-sr">. ' + esc(v.words) + '</span>' : '') + '</span></div>' +
+          '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => alt(r, o)).join('') + (isArmor ? '<small class="rp-ro">Change in game</small>' : '') + '</div></div>'; }).join('') + '</div>' : '') +
+      (weapon && perks.length ? '<div data-iehash="' + esc(x.hash) + '">' + ItemEditor.legend({ copy: !x.vendor, why: marks ? marks.why : '' }) + '</div>' : '') +
+      (weapon ? ItemEditor.sectionHtml(x.id, x.hash, x.copy, x.vendor) : '') +
       (mods.length ? '<div class="rp-mods">' + mods.map(r => r.set && modEdit
           ? '<button class="rp-mod edit' + (r.empty ? ' empty' : '') + '" data-modpick="' + esc(x.id + '|' + r.ix + '|' + r.set + '|' + x.hash) + '" title="' + esc((r.empty ? 'Empty mod slot' : r.act.n + (r.act.desc ? ': ' + r.act.desc : '')) + '\nClick to choose') + '">' + (r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</button>'
           : '<span class="rp-mod' + (r.set ? ' ro' : '') + '" title="' + esc((r.set && r.empty ? 'Empty mod slot' : r.act.n + (r.act.t ? ' (' + r.act.t + ')' : '') + (r.act.desc ? ': ' + r.act.desc : '')) + (r.set ? '\n' + modWhy : '')) + '">' + (r.set && r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</span>').join('') + '</div>' + (anyMod && modEdit ? '<div class="rp-modlist hidden"></div>' : '') : '') +
@@ -1132,7 +1162,8 @@
     const x = await readRoll(id, +hash).catch(() => null); if (!x) return;
     const html = pendHtml(x), p = pendOf(id);
     for (const box of cardsOf(id)){
-      box.querySelectorAll('[data-swap]').forEach(o => { const [, ix, plug] = o.dataset.swap.split('|'), on = !!(p && p.perks[ix] && p.perks[ix].h === +plug); o.classList.toggle('pend', on); o.setAttribute('aria-pressed', String(on)); });
+      box.querySelectorAll('[data-swap]').forEach(o => { const [, ix, plug] = o.dataset.swap.split('|'), on = !!(p && p.perks[ix] && p.perks[ix].h === +plug); o.classList.toggle('pend', on); o.setAttribute('aria-pressed', String(on));
+        if (o.dataset.iek != null){ const w = '. ' + ItemEditor.WORDS.selected, l = (o.getAttribute('aria-label') || '').split(w).join(''); o.classList.toggle('ie-selected', on); o.setAttribute('aria-label', on ? l + w : l); } });
       box.querySelectorAll('[data-modset]').forEach(o => { const [, ix, plug] = o.dataset.modset.split('|'), on = !!(p && p.mods[ix] && p.mods[ix].h === +plug); o.classList.toggle('pend', on); o.setAttribute('aria-pressed', String(on)); });
       const bar = box.querySelector('.rp-pend'); if (bar) bar.innerHTML = html;
     }

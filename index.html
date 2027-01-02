@@ -205,6 +205,7 @@
 <script src="gameloadouts.js?v=__BUILD__"></script>
 <script src="gamedata.js?v=__BUILD__"></script>
 <script src="itemmodel.js?v=__BUILD__"></script>
+<script src="itemeditor.js?v=__BUILD__"></script>
 <script src="inventory.js?v=__BUILD__"></script>
 <script src="core.js?v=__BUILD__"></script>
 <script src="shell.js?v=__BUILD__"></script>
@@ -846,7 +847,7 @@ async function loadWishlist(opts = {}){
   if (!opts.full && !state.wl){
     const slim = await cacheGet('wlSlim');
     if (slim && slim.sig === wlSig(lists) && Date.now() - slim.at < 24 * 3600e3){
-      state.wl = slim.wl; state.wlSlim = true; state.wlCovered = new Set(slim.covered); state.wlInfo = slim.info; updateFooter();
+      state.wl = slim.wl; if (window.ItemEditor) ItemEditor.forgetMarks(); state.wlSlim = true; state.wlCovered = new Set(slim.covered); state.wlInfo = slim.info; updateFooter();
       return state.wl;
     }
   }
@@ -881,7 +882,7 @@ async function loadWishlist(opts = {}){
   acc.sources = lists.map(l => l.name);
   state.wlInfo = lists;
   updateFooter();
-  state.wl = acc; state.wlSlim = false; state.wlCovered = null;
+  state.wl = acc; if (window.ItemEditor) ItemEditor.forgetMarks(); state.wlSlim = false; state.wlCovered = null;
   return state.wl;
 }
 // keep only the rolls for the weapons you own (notes re-indexed), for the next page load
@@ -972,6 +973,7 @@ async function scan(opts = {}){
     state.bungieTime = p.responseMintedTimestamp ? new Date(p.responseMintedTimestamp).getTime() : 0;
     await defsP; await wlP;
     if (t && !ticketLive(t)) throw staleAccount();   // signed out or another account while this was loading: drop it
+    state.readAt = Date.now();
     buildItems(invView(p));
     // whose items these are: the signed-in account's own (only those can get Apply god perks), or a read only name lookup
     state.itemsOwner = t ? (ls.get('acctOwner') || '') : '';
@@ -1069,7 +1071,7 @@ function buildItems(p){
       const st0 = ((statsC[it.itemInstanceId] || {}).stats) || {}, stats = {};
       for (const k in st0) stats[k] = st0[k].value;
       out.push({ element: window.WeaponView ? (WeaponView.ELEMENTS[inst.damageTypeHash] || '') : '', enh, loadout: WeaponEval.inLoadout(lo, it.itemInstanceId), build: lo.builds ? lo.builds.has(String(it.itemInstanceId)) : false, game: lo.gameKnown ? lo.game.has(String(it.itemInstanceId)) : null, stats: Object.keys(stats).length ? stats : null, hash: it.itemHash, id: it.itemInstanceId, name: d.n, icon: d.i, ornament: it.overrideStyleItemHash || 0, type: d.t, tier: d.tier, bucket: d.b, loc: pm ? 'Postmaster (' + loc + ')' : loc, postmaster: pm, active, have, sel, gearTier, power,
-        charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), lockable: it.lockable !== false, crafted: !!(it.state & 8), plugAt, cur, owned, rp });
+        charId: charId || null, equipped: !!equipped, locked: !!(it.state & 1), lockable: it.lockable !== false, crafted: !!(it.state & 8), plugAt, cur, owned, rp, readAt: state.readAt || 0 });
     }
   };
   const privacyHidden = !p.profileInventory || !p.profileInventory.data;
@@ -1716,22 +1718,33 @@ function renderDetail(){
     return '<div class="srow"><div class="shead"><span>' + esc(s.name) + '</span>' + val + '</div><div class="sbar"><i style="width:' + pct(lo) + '%"></i>' +
       (d ? '<i class="' + (d > 0 ? 'up' : 'down') + '" style="left:' + pct(lo) + '%;width:' + (pct(hi) - pct(lo)) + '%"></i>' : '') + '</div></div>';
   }).join('');
+  // Milestone 06: the shared states and recommendation marks (itemeditor.js), the same as on the roll card
+  const copy = item ? { cur: item.cur, reuse: item.rp && Object.keys(item.rp).length ? Object.fromEntries(Object.entries(item.rp).map(([k, l]) => [k, l.map(p => ({ h: p.plugItemHash, can: p.canInsert !== false && p.enabled !== false }))])) : null } : null;
+  const marks = ItemEditor.marksNow(def.hash, v => ItemEditor.paintMarks(def.hash, v));
   const colHtml = columns.map(c => {
     const opts = D.enh ? c.optsEnh : c.opts;
     const maxPick = Math.max(0, ...opts.map(h => picks.get(normName(plugName(h))) || 0));
-    return '<div class="pcol"><div class="phead">' + esc(c.label) + '</div>' + opts.map(h => {
-      const p = plugs[h]; if (!p) return '';
+    const drawn = opts.map(h => {
+      const p = plugs[h]; if (!p) return null;
       const k = normName(p.displayProperties.name);
       const { owned, selected } = ItemModel.optionState(c.socketIndex, k, item, sel[c.socketIndex], plugName);
       const pc = picks.get(k) || 0;
       const isPick = pc && maxPick && pc >= maxPick * 0.25;
       const enh = /enhanced/i.test(p.itemTypeDisplayName || '');
       const v2c = v2best.has(k) ? ' v2best' : v2alt.has(k) ? ' v2alt' : '';
-      return '<button class="perk-o' + (selected ? ' sel' : '') + (owned ? ' own' : '') + (item && !owned ? ' notown' : '') + (enh ? ' enh' : '') + v2c + '" data-col="' + c.socketIndex + '" data-plug="' + h + '"' + (v2c ? ' title="' + (v2c === ' v2best' ? 'Best recommended perk' : 'Alternative viable perk') + '"' : '') + '>' +
+      const cs = ItemModel.copyState(c.socketIndex, k, copy, plugName);
+      const isDef = !item && normName(plugName(D.base[c.socketIndex])) === k;
+      const st = { installed: cs.installed, onCopy: cs.state, selected: selected && !cs.installed && !isDef, def: isDef };
+      const mark = marks && marks.map.get(k), words = ItemEditor.describe(st, mark);
+      // a copy's own perks first; a perk it does not have is a possible roll (planning preview only), one nothing is known about stays apart too
+      const group = !item ? 0 : cs.state === 'no' ? 2 : cs.state === 'unknown' ? 1 : 0;
+      return { group, html: '<button class="perk-o' + (selected ? ' sel' : '') + (owned ? ' own' : '') + (item && cs.state === 'no' ? ' notown' : '') + (enh ? ' enh' : '') + v2c + ItemEditor.stateClass(st) + ' ie-o" data-col="' + c.socketIndex + '" data-plug="' + h + '" data-iek="' + esc(k) + '" aria-pressed="' + selected + '" aria-label="' + esc(p.displayProperties.name + '. ' + words) + '"' + (v2c ? ' title="' + (v2c === ' v2best' ? 'Best recommended perk' : 'Alternative viable perk') + '"' : '') + '>' +
         '<img decoding="async" src="https://www.bungie.net' + esc(p.displayProperties.icon) + '" alt="">' +
         (selected ? '<b class="chk">✓</b>' : '') + (mineNames.has(k) ? '<b class="star" title="In MY god roll">★</b>' : isPick ? '<b class="thumb" title="Recommended in the god roll lists">👍</b>' : '') +
-        '</button>';
-    }).join('') + '</div>';
+        ItemEditor.tags(st, mark) + '</button>' };
+    }).filter(Boolean);
+    const part = (g, head) => { const l = drawn.filter(d => d.group === g).map(d => d.html); return l.length ? (head ? '<div class="ie-sep">' + head + '</div>' : '') + l.join('') : ''; };
+    return '<div class="pcol"><div class="phead">' + esc(c.label) + '</div>' + part(0) + part(1, 'Not known') + part(2, 'Possible') + '</div>';
   }).join('');
   // weapon mods (stats preview only)
   const curMod = modIdx >= 0 ? (modIdx in D.extra ? D.extra[modIdx] : D.base[modIdx]) : 0;
@@ -1786,7 +1799,9 @@ function renderDetail(){
     '<div class="dgrid"><div class="dstats"><h4>Stats' + (changed.length || extraChanged ? ' <small>(preview)</small>' : '') + '</h4>' + statHtml + '</div>' +
       '<div class="dperks"><h4>Perks <small>click to preview · ✓ selected' + (item ? ' · bright = on this copy' : '') + (v2best.size ? ' · <span class="lg2 best">gold ring</span> best · <span class="lg2 alt">blue ring</span> alternative' : ' · 👍 list pick') + ' · ★ my god roll</small>' +
         (enhAvail ? '<button class="enhtog' + (D.enh ? ' on' : '') + '" id="dEnh" title="Show the enhanced version of each perk where the weapon has one">Enhanced</button>' : '') + '</h4>' +
-        '<div class="pcols">' + colHtml + '</div>' +
+        ItemEditor.copyLine(item ? { id: item.id, tier: item.gearTier, power: item.power, loc: item.loc, at: item.readAt } : null) +
+        '<div class="pcols" data-iehash="' + esc(def.hash) + '">' + colHtml + '</div>' +
+        '<div data-iehash="' + esc(def.hash) + '">' + ItemEditor.legend({ copy: !!item, why: marks ? marks.why : '' }) + '</div>' +
       (changed.length && notOwned.length ? '<div class="swapnote">This copy does not have: ' + notOwned.map(k => esc(plugName(D.preview[k]))).join(', ') + '. Those can only be saved as your god roll, not applied.</div>' : '') +
       modHtml + (whyHtml ? '<div class="dsub why2wrap">' + whyHtml + '</div>' : '') +
       '</div>' +
@@ -1829,7 +1844,8 @@ function renderDetail(){
     const p = plugs[h]; if (!p) return;
     const st = (p.investmentStats || []).filter(s => !s.isConditionallyActive && s.value && D.data.statDefs[s.statTypeHash]).map(s =>
       '<div class="' + (s.value > 0 ? 'up' : 'down') + '">' + (s.value > 0 ? '+' : '') + s.value + ' ' + esc(D.data.statDefs[s.statTypeHash].displayProperties.name) + '</div>').join('');
-    tip.innerHTML = '<b>' + esc(p.displayProperties.name) + '</b><div class="meta">' + esc(p.itemTypeDisplayName || '') + '</div><p>' + esc(p.displayProperties.description || '') + '</p>' + (st ? '<div class="tstats">' + st + '</div>' : '');
+    const label = b.getAttribute('aria-label') || '', words = label.startsWith(p.displayProperties.name + '. ') ? label.slice(p.displayProperties.name.length + 2) : '';
+    tip.innerHTML = '<b>' + esc(p.displayProperties.name) + '</b><div class="meta">' + esc(p.itemTypeDisplayName || '') + '</div><p>' + esc(p.displayProperties.description || '') + '</p>' + (words ? '<p class="ie-tipwords">' + esc(words) + '</p>' : '') + (st ? '<div class="tstats">' + st + '</div>' : '');
     const rc = b.getBoundingClientRect(), host = $('dbody').getBoundingClientRect();
     tip.style.left = Math.max(0, Math.min(rc.right - host.left + 8, host.width - 300)) + 'px'; tip.style.top = (rc.top - host.top) + 'px';
     tip.classList.remove('hidden');
@@ -1965,7 +1981,7 @@ function apMount(columns){
     after: () => {
       item.owned = {}; for (const k in (item.rp || {})) item.owned[k] = item.rp[k].map(p => p.plugItemHash);
       item.swap = (item.ev && item.ev.changes && item.ev.changesAdvised !== false) ? item.ev.changes.map(c => c.perk) : [];
-      if (D.item === item){ D.base = Object.assign({}, item.cur); D.preview = {}; D.roll = null; renderDetail(); }
+      if (D.item === item){ item.readAt = Date.now(); D.base = Object.assign({}, item.cur); D.preview = {}; D.roll = null; renderDetail(); }
     }
   });
 }

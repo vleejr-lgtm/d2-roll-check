@@ -2010,3 +2010,57 @@ html.acct-open body > header{z-index:1001}
 /* issue 230: the question before the one game data download (core.js askPlugData) */
 .plug-ask{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; margin:8px 0; border:1px solid var(--line2); border-radius:var(--radius); background:var(--panel)}
 .plug-ask > span{flex:1 1 220px; min-width:0}
+
+/* ===== Milestone 06: the shared equipment view (itemeditor.js), the same marks on the detail view and the roll card.
+   Every state is a shape or a word as well as a colour. ===== */
+.ie-copy{display:flex; flex-wrap:wrap; gap:2px 8px; align-items:baseline; margin:0 0 10px; font-size:var(--fs-xs); color:var(--dim); line-height:1.4}
+.ie-copy b{color:var(--text); font-weight:650} .ie-id{color:var(--dim); overflow-wrap:anywhere; user-select:all}
+.ie-sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.ie-o, .ie-ic{position:relative}
+.ie-ic{display:inline-block; flex:none; line-height:0}
+.rp-alt.ie-o{overflow:visible}
+.rp-alts:has(.ie-o){gap:12px 16px; padding-block:2px 6px; padding-right:8px}
+.rp-col:has(.ie-o){padding-block:8px 11px}
+.ie-b{position:absolute; right:-3px; top:-3px; width:11px; height:11px; border-radius:50%; font-size:9px; font-weight:700; line-height:11px; font-style:normal; text-align:center; box-shadow:0 0 0 1px var(--bg); pointer-events:none}
+.ie-b-in{background:var(--text)}
+.ie-b-unk{background:var(--panel3); color:var(--text)}
+.ie-b-lock{background:var(--panel3)} .ie-b-lock::after{content:""; position:absolute; left:2px; right:2px; top:4.5px; height:2px; background:var(--dim)}
+.ie-tags{position:absolute; left:50%; bottom:-8px; transform:translateX(-50%); display:flex; gap:2px; line-height:12px; pointer-events:none; white-space:nowrap}
+.ie-t{font-size:9px; font-weight:700; line-height:11px; font-style:normal; padding:0 2px; border-radius:3px; border:1px solid var(--line3); background:var(--bg); color:var(--text)}
+.ie-t-pve{border-color:var(--accent)} .ie-t-pvp{border-color:#5BA8E6}
+.ie-t.alt{border-style:dashed}
+.perk-o.ie-no, .ie-o.ie-none.rp-alt{border-style:dashed; border-color:var(--line3)}
+.perk-o.ie-selected{border-style:dashed}
+.rp-col .ie-selected{outline:2px dashed var(--accent); outline-offset:2px}
+.perk-o:has(.ie-tags){margin-bottom:4px}
+.ie-sep{align-self:stretch; margin-top:4px; padding-top:6px; border-top:1px dashed var(--line3); text-align:center; font-size:var(--fs-xs); color:var(--dim)}
+.ie-tipwords{color:var(--text)}
+.ie-legend{display:flex; flex-wrap:wrap; gap:4px 12px; margin:12px 0 0; padding:0; list-style:none; font-size:var(--fs-xs); color:var(--dim)}
+.ie-legend li{display:flex; align-items:center; gap:5px}
+.ie-k{display:inline-block; width:11px; height:11px; border-radius:50%; border:1px solid var(--line3); flex:none}
+.ie-k-in{background:var(--text); border-color:var(--text)}
+.ie-k-sel{border:2px dashed var(--accent)}
+.ie-k-have{border:2px solid var(--line3)}
+.ie-k-no{border:1px dashed var(--dim); opacity:.7}
+.ie-k-unk{font-size:9px; font-weight:700; line-height:9px; text-align:center; color:var(--text)}
+.ie-k-tag{width:auto; height:auto; border-radius:3px; padding:0 2px; font-size:9px; font-weight:700; line-height:11px; color:var(--text)}
+.ie-possible{margin-top:10px; border-top:1px solid var(--line); padding-top:4px}
+.ie-possible > summary{cursor:pointer; min-height:32px; display:flex; align-items:center; gap:6px; font-weight:600; color:var(--text)}
+.ie-possible > summary::before{content:""; width:6px; height:6px; border:solid var(--dim); border-width:2px 2px 0 0; transform:rotate(45deg); flex:none}
+.ie-possible[open] > summary::before{transform:rotate(135deg)}
+.ie-note{margin:4px 0 8px; font-size:var(--fs-xs); color:var(--dim); line-height:1.45}
+.ie-note.err{color:var(--v-trash)}
+.ie-cols{display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px 12px}
+.ie-col{min-width:0}
+.ie-h{font-size:var(--fs-xs); font-weight:700; color:var(--dim); margin-bottom:4px}
+.ie-col ul{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px}
+.ie-col li{display:grid; grid-template-columns:24px minmax(0,1fr); align-items:center; gap:8px; font-size:var(--fs-xs); line-height:1.3}
+.ie-col li img, .ie-col li .ie-noimg{width:24px; height:24px; border-radius:50%; background:#1d2430; border:1px solid var(--line2)}
+.ie-col li.ie-no img{border-style:dashed; border-color:var(--dim)}
+.ie-col li .ie-n{overflow-wrap:anywhere} .ie-col li.ie-no .ie-n{color:var(--dim)}
+.ie-col li .ie-b{left:16px; right:auto; top:0}
+.ie-tagslot .ie-tags{position:static; transform:none; display:inline-flex; margin-left:6px; vertical-align:1px}
+.ie-col li .ie-tags{position:static; transform:none; grid-column:2; justify-content:flex-start}
+.ie-col li .ie-sr{left:0; top:0}
+/* a button that cannot be chosen dims its picture only: the marks on it stay readable */
+.rp-alt.ie-o[disabled]{opacity:1} .rp-alt.ie-o[disabled] img, .rp-alt.ie-o[disabled] .rp-noimg{opacity:.4}

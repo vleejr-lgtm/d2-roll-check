@@ -40,7 +40,7 @@ const EXPECTED_ROOT = [
   'applyloadout.js', 'applyplan.js', 'armoroptimizer.js', 'armoroptimizer.worker.js', 'armorview.js',
   'buildopt.js', 'capacity.js', 'core.js', 'gamedata.js', 'gamedata.worker.js', 'gameloadouts.js', 'inventory.js',
   'loadoutio.js', 'loadouts.js', 'migration.js', 'migration.worker.js', 'modrules.js', 'optimizerview.js',
-  'itemmodel.js', 'perkpanel.js', 'picker.js', 'rating.js', 'rollengine.js', 'shell.js', 'slimrules.js', 'statview.js',
+  'itemmodel.js', 'itemeditor.js', 'perkpanel.js', 'picker.js', 'rating.js', 'rollengine.js', 'shell.js', 'slimrules.js', 'statview.js',
   'stream.js', 'studio.js', 'studioview.js', 'sw.js', 'theme.css', 'towerintel.js', 'weaponeval.js',
   'weaponview.js',
 ];
