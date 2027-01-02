@@ -4,6 +4,7 @@ preview / on this copy / possible / not known, PvE marks, the copy line, the car
 no per perk reads, no table download), no item action, keyboard, 390 and 320 px. Chromium and WebKit. Fixtures only.
 Screenshots: tests/out/item_editor_*.png. ITEMEDITOR_SHOTS=<dir> also writes them there."""
 import json, asyncio, os
+from urllib.parse import urlsplit
 from playwright.async_api import async_playwright
 import _paths, localserver
 
@@ -49,7 +50,8 @@ async def run(p, engine, base, errs, counts):
   ctx=await b.new_context(viewport={'width':1400,'height':1000}, service_workers='block')
   async def route(rt):
     u=rt.request.url
-    if u.startswith(base) and 'bungie.net' not in u: return await rt.continue_()
+    bungie=urlsplit(u).hostname in ('www.bungie.net','bungie.net')
+    if u.startswith(base): return await rt.continue_()
     if rt.request.method=='OPTIONS': return await rt.fulfill(status=204, headers=HDR)
     if u.endswith(('.png','.jpg','.webp')): return await rt.fulfill(body=b'')
     log.append(u)
@@ -62,7 +64,7 @@ async def run(p, engine, base, errs, counts):
     elif '/Item/' in u: body=ok({"characterId":"c1","item":{"data":{"itemHash":H,"itemInstanceId":"b","bucketHash":KIN}},"instance":{"data":{"primaryStat":{"value":550},"gearTier":3}},"sockets":{"data":socks()},"reusablePlugs":{"data":reus()},"stats":{"data":{"stats":{}}}})
     elif '/Profile/' in u: body=ok(profile())
     elif 'voltron' in u: return await rt.fulfill(body=WL, headers={"access-control-allow-origin":"*"})
-    elif 'bungie.net' in u: body=ok({})
+    elif bungie: body=ok({})
     else: return await rt.fulfill(body='', headers={"access-control-allow-origin":"*"})
     await rt.fulfill(body=json.dumps(body), headers=HDR)
   await ctx.route('**/*', route)
