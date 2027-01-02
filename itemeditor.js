@@ -50,16 +50,17 @@ const tags = (st, mark) => badge(st) + chips(mark);
 const marksBy = new Map();   // weapon hash -> { map: perk name -> {pve, pvp}, why }
 const marksJobs = new Map();
 let marksGen = 0;
-// a page that holds its own lists (Vendors, Tower) rates from them: the copy saved for other pages covers owned weapons only
-function pageCtx(){
+// the Vendors page's own list, but only for a weapon it covers (state.wlKey: what vendors are selling). The copy saved for
+// other pages covers the weapons you own, so every other weapon is asked of it (PerkPanel.ctxFor).
+function pageCtx(hash){
   const s = typeof state === 'object' && state;
-  if (!s || !s.wl || !s.wl.good || s.wlSlim || typeof v2ctx === 'function') return null;
+  if (!s || !s.wl || !s.wl.good || !String(s.wlKey || '').split(',').includes(String(hash))) return null;
   const defs = s.defs || {};
   return { ctx: { wl: s.wl, nameOf: h => (defs[h] || {}).n || '', typeOf: h => (defs[h] || {}).t || '' } };
 }
 async function loadMarks(hash){
   if (((typeof state === 'object' && state && state.defs && state.defs[hash]) || {}).tier === 6) return { map: new Map(), why: 'Exotic: no recommended perks are marked.' };
-  const got = pageCtx() || (window.PerkPanel ? await PerkPanel.ctxFor(hash) : { why: 'Recommendations are not available on this page.' });
+  const got = pageCtx(hash) || (window.PerkPanel ? await PerkPanel.ctxFor(hash) : { why: 'Recommendations are not available on this page.' });
   const map = new Map(), ctx = got && got.ctx;
   if (!ctx || !ctx.wl || !window.RollEngine || !RollEngine.enabled()) return { map, why: (got && got.why) || 'No recommendations are loaded.' };
   const prep = RollEngine.prepare(+hash, ctx.wl, ctx.nameOf, ctx.typeOf);
