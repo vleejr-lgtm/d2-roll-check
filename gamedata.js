@@ -56,6 +56,7 @@ const mergeByHash = (...maps) => byHash([].concat(...maps.map(m => Object.entrie
 
 const MAX_HASHES = 50000;
 const LEAN_V = 1, LEAN_MIN_ROOM = 60 * 1024 * 1024, LEAN_RETRY = 3600 * 1000;
+const LEAN_PIECE = 64 * 1024, LEAN_PAUSE = 4 * 1024 * 1024;   // bytes of the item table decoded at once; pause spacing and the size of an oversized piece
 /* What the worker accepts. -> the request with only the expected fields, or null. */
 function readRequest(q){
   if (!plain(q) || !Number.isSafeInteger(q.id) || !['answer', 'peek', 'lean', 'leanBuild'].includes(q.op)) return null;
@@ -294,12 +295,13 @@ function create(io){
     tables.set('local', r);
     return r;
   }
-  async function stream(path){
+  async function tableResponse(path){
     let r = await io.fetch(HOST + path, 'game data', timeout(180000)).catch(() => null);
     if (!r || r.ok === false) r = await io.fetch(HOST + path + '?d2rc', 'game data', timeout(180000));
     if (r.ok === false) throw new Error('HTTP ' + r.status);
-    return r.body.pipeThrough(new TextDecoderStream()).getReader();
+    return r;
   }
+  async function stream(path){ return (await tableResponse(path)).body.pipeThrough(new TextDecoderStream()).getReader(); }
   // the chunks first, the record that names them last: a worker stopped half way leaves nothing that looks complete
   async function buildLocal(path){
     const t0 = Date.now();
@@ -416,7 +418,7 @@ function create(io){
       const recent = plain(bad) && bad.path === path && Date.now() - bad.at < LEAN_RETRY;
       if (!force && recent && (bad.why || bad.starts >= 3)) return bad.why === 'storage' ? 'storage' : 'failed';
       await io.put('plugLeanFail', { path, at: Date.now(), starts: (recent && bad.starts || 0) + 1 });
-      let why = 'failed';
+      let why = 'failed', reader = null;
       try {
         if (io.room){ const room = await io.room(); if (room !== null && room < LEAN_MIN_ROOM){ why = 'storage'; throw new Error('Not enough storage'); } }
         const S = io.rules.slim, table = {}, max = Object.assign({}, LOCAL_MAX, io.limits);
@@ -431,12 +433,25 @@ function create(io){
           if (count >= max.plugs || held > max.text) throw new Error('The item table holds more than this browser will keep');
           table[h] = row; count++;
         });
-        const reader = await stream(path);
-        for (;;){
-          const { done, value } = await reader.read(); if (done) break;
-          split.push(value); read += value.length;
+        // The table is about 200 MB. When it arrives faster than it is read, WebKit hands it over in pieces of 100 MB and
+        // more, and decoding and splitting those whole copied them again and again (over 1 GB of memory). So the bytes are
+        // taken LEAN_PIECE at a time. While working through such an oversized piece there is a pause every LEAN_PAUSE bytes
+        // for the browser to free what is done with; pieces of ordinary size get none, as a pause only lets more pile up.
+        const take = text => {
+          split.push(text); read += text.length;
           if (read - said >= 4e6){ said = read; for (const say of leanSay) say(read); }
+        };
+        reader = (await tableResponse(path)).body.getReader();
+        const decoder = new TextDecoder();
+        for (let since = 0;;){
+          const { done, value } = await reader.read(); if (done) break;
+          for (let i = 0; i < value.length; i += LEAN_PIECE){
+            const piece = value.subarray(i, i + LEAN_PIECE);
+            take(decoder.decode(piece, { stream: true }));
+            if ((since += piece.length) >= LEAN_PAUSE && value.length > LEAN_PAUSE){ since = 0; await new Promise(res => setTimeout(res, 0)); }
+          }
         }
+        take(decoder.decode());
         split.end();
         if (!count) throw new Error('No plug definitions in the item table');
         const prev = await io.get('plugLean');
@@ -448,6 +463,7 @@ function create(io){
         note('lean', { count });
         return 'ready';
       } catch (e){
+        if (reader) reader.cancel().catch(() => {});                   // stop the download, drop what is queued
         await io.put('plugLeanFail', { path, at: Date.now(), why });   // the record before it stays where it is
         warn('Plug table could not be built', e);
         return why;

@@ -6,7 +6,8 @@ origin, the real game data worker, no item action.
   B. phone: asked first, names shown meanwhile, nothing fetched until the answer; Not now and Never read one by one.
   C. a download cut off half way leaves no table, reads one by one, and keeps the table there was.
   D. two tabs download it once.
-  E. stat mods that cannot be read keep Optimize off, with Try again."""
+  E. stat mods that cannot be read keep Optimize off, with Try again.
+  F. a table larger than one pause with text that the 64 KB pieces cut inside a character: every kept row exact."""
 import json, asyncio, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localserver
@@ -26,6 +27,10 @@ def item_table():
         out[str(h)] = d
     return out
 TABLE = item_table()
+# about 7 MB of three and four byte characters, so that pieces end inside a character and the build has to pause
+FILLER = {str(h): {'hash': h, 'plug': {'plugCategoryIdentifier': 'fixture.wide', 'energyCost': {'energyCost': 1}}, 'itemTypeDisplayName': '模组',
+                   'displayProperties': {'name': 'Ünï €\U0001F680 %d' % h, 'icon': '/i.png', 'description': 'x' * (h % 7) + '模\U0001F680"\\{[' * 300}, 'dropped': '模' * 40}
+          for h in range(3000000000, 3000001500)}
 IN_TABLE = lambda hs: sorted(h for h in set(hs) if h in TABLE)
 
 async def context(b, seen, phone=False, off=False):
@@ -40,7 +45,7 @@ async def context(b, seen, phone=False, off=False):
         if '-' in u and '/DestinyInventoryItemDefinition-' in u:
             seen['table'] += 1
             if seen.get('slow'): await asyncio.sleep(seen['slow'])
-            text = json.dumps(TABLE)
+            text = json.dumps(dict(TABLE, **FILLER), ensure_ascii=False) if seen.get('wide') else json.dumps(TABLE)
             return await rt.fulfill(body=text[:len(text) // 2] if seen.get('cut') else text, headers=H)
         if u.rstrip('/').endswith('/Platform/Destiny2/Manifest'):
             return await rt.fulfill(headers=H, body=json.dumps(ok({"version": "v9-" + seen['path'], "jsonWorldComponentContentPaths": {"en": {
@@ -64,6 +69,9 @@ DONE = "state.snap && !plugsShort()"
 EQ = "document.getElementById('loEquipped').innerText"
 KEYS = """() => new Promise(res => { const q = indexedDB.open('d2rollcheck'); q.onsuccess = () => { const db = q.result, st = db.transaction('kv').objectStore('kv'), out = {};
   const a = st.getAllKeys(); a.onsuccess = () => { out.keys = a.result.map(String); const b = st.get('plugLean'); b.onsuccess = () => { const r = b.result; out.lean = r && { path: r.path, count: r.count }; db.close(); res(out); }; }; }; })"""
+SAME = """all => new Promise(res => { const q = indexedDB.open('d2rollcheck'); q.onsuccess = () => { const db = q.result, g = db.transaction('kv').objectStore('kv').get('plugLean');
+  g.onsuccess = () => { const t = (g.result || {}).table || {}; db.close();
+    res({ rows: Object.keys(t).length, wrong: Object.keys(all).filter(h => JSON.stringify(t[h]) !== JSON.stringify(SlimRules.lean(Object.assign({}, all[h], { hash: +h })))).slice(0, 5) }); }; }; })"""
 async def optimize(pg, BASE):
     await pg.goto(BASE + 'loadouts.html#optimizer'); await pg.reload()
     await pg.wait_for_function("document.getElementById('opGo') && OptView.opt().items && OptView.opt().modsReady && !state.scanning && !OptView.opt().loading", timeout=40000)
@@ -153,6 +161,14 @@ async def main():
         seen['refuse'] = False; await pg.click('#opRetry')
         await pg.wait_for_function("OptView.opt().modsReady && document.getElementById('opGo') && !document.getElementById('opGo').disabled", timeout=40000)
         check(await pg.locator('#opRetry').count() == 0, 'after Try again it is on')
+        await ctx.close()
+
+        print('F. pieces that cut characters', flush=True)
+        seen = fresh(wide=True); ctx = await context(b, seen); pg = await open_page(ctx, BASE, perr=perr)
+        await pg.wait_for_function(DONE, timeout=40000)
+        await pg.add_script_tag(url=BASE + 'slimrules.js')
+        diff = await pg.evaluate(SAME, dict(TABLE, **FILLER))
+        check(seen['table'] == 1 and diff == {'rows': len(TABLE) + len(FILLER), 'wrong': []}, 'every kept row is exact %s' % diff)
         await ctx.close()
 
         check(not perr, 'no page errors %s' % perr[:3])
