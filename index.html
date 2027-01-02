@@ -702,7 +702,7 @@ if (window.WeaponEval && window.RollEngine){
   $('evActivity').value = (WeaponEval.prefs().activities || [])[0] || '';
   $('evActivity').onchange = () => { WeaponEval.setPref('activities', null, $('evActivity').value ? [$('evActivity').value] : []); if (state.items.length) rerate(); };
 }
-$('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); if (state.items.length) rerate(); if (D.data && !$('detail').classList.contains('hidden')) renderDetail(); toast('Rating method changed'); };
+$('rollEngine').onchange = () => { ls.set('rollEngine', $('rollEngine').value); ItemEditor.forgetMarks(); if (state.items.length) rerate(); if (D.data && !$('detail').classList.contains('hidden')) renderDetail(); toast('Rating method changed'); };
 /* ---- roll intelligence: data published by .github/workflows/roll-intelligence-sync.yml (tools/intel/sync.js) ----
    Status files come from the intel-data branch on GitHub first (fresh every six hours), then this site's own copy.
    Snapshots are immutable, so this site's copy is tried first for those. Nothing about the user is sent anywhere. */
@@ -719,7 +719,7 @@ async function renderRecFresh(force){
 }
 
 /* 05J: this browser's request diagnostics are in the Command Operations console (Browser Diagnostics); nothing technical is drawn on player pages */
-loadIntel(false).then(() => { if (typeof D !== 'undefined' && D && $('detail') && !$('detail').classList.contains('hidden') && typeof renderDetail === 'function') try { renderDetail(); } catch {} }).catch(() => {});
+loadIntel(false).then(() => { if (window.ItemEditor) ItemEditor.forgetMarks(); if (typeof D !== 'undefined' && D && $('detail') && !$('detail').classList.contains('hidden') && typeof renderDetail === 'function') try { renderDetail(); } catch {} }).catch(() => {});
 
 $('btnSettings').onclick = () => { location.hash = '#settings'; };
 if (window.D2RC_CLOUD && window.D2RC_CLOUD.onChange) window.D2RC_CLOUD.onChange(() => { try { if (!$('settings').classList.contains('hidden')) renderSettings(); } catch {} });

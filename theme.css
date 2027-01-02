@@ -2029,7 +2029,8 @@ html.acct-open body > header{z-index:1001}
 .ie-t{font-size:9px; font-weight:700; line-height:11px; font-style:normal; padding:0 2px; border-radius:3px; border:1px solid var(--line3); background:var(--bg); color:var(--text)}
 .ie-t-pve{border-color:var(--accent)} .ie-t-pvp{border-color:#5BA8E6}
 .ie-t.alt{border-style:dashed}
-.perk-o.ie-no, .ie-o.ie-none.rp-alt{border-style:dashed; border-color:var(--line3)}
+.perk-o.ie-no:not(.sel), .ie-o.ie-none.rp-alt, .ie-o.ie-no.rp-alt{border-style:dashed; border-color:var(--line3)}
+.perk-o.ie-o.notown{opacity:1} .perk-o.ie-o.notown > img{opacity:.38}
 .perk-o.ie-selected{border-style:dashed}
 .rp-col .ie-selected{outline:2px dashed var(--accent); outline-offset:2px}
 .perk-o:has(.ie-tags){margin-bottom:4px}

@@ -930,6 +930,7 @@
       const reuse = {}; for (const k in live.reusable) reuse[k] = live.reusable[k].map(p => ({ plugItemHash: p.h, canInsert: p.canInsert, enabled: p.enabled }));
       if (profIC){ profIC.sockets[id] = { sockets }; profIC.reuse[id] = { plugs: reuse }; }
       const s0 = srcs.get(id); if (s0){ s0.sockets = sockets; s0.reuse = reuse; if (live.charId) s0.charId = live.charId; s0.at = Date.now(); }
+      if (profIC) (profIC.atBy || (profIC.atBy = {}))[id] = Date.now();
     } else if (profIC) delete profIC.sockets[id];
     const boxes = [...document.querySelectorAll('[data-rollbox="' + CSS.escape(id) + '"]')];
     const hash = (state.gear && state.gear.get(id) || {}).hash || (boxes[0] && boxes[0].dataset.rh);
@@ -995,7 +996,7 @@
       else if (!state.acct || !auth.valid()) throw new Error('Sign in to see the roll.');
       const c = !src && profIC && profIC.sockets[id];
       if (src){}
-      else if (c && profIC.stats[id]) src = { sockets: c.sockets || [], reuse: (profIC.reuse[id] || {}).plugs || {}, stats: (profIC.stats[id] || {}).stats || {}, ins: profIC.inst[id] || {}, charId: profChar[id] || null, at: profIC.at };
+      else if (c && profIC.stats[id]) src = { sockets: c.sockets || [], reuse: (profIC.reuse[id] || {}).plugs || {}, stats: (profIC.stats[id] || {}).stats || {}, ins: profIC.inst[id] || {}, charId: profChar[id] || null, at: (profIC.atBy || {})[id] || profIC.at };
       else {
         // 300 instance, 304 stats, 305 sockets, 310 reusable plugs (the other perks you can switch to, like DIM's columns)
         const r = await bungie('/Destiny2/' + state.acct.membershipType + '/Profile/' + state.acct.membershipId + '/Item/' + id + '/?components=300,304,305,310');
@@ -1112,7 +1113,7 @@
     const marks = weapon ? ItemEditor.marksNow(x.hash, v => ItemEditor.paintMarks(x.hash, v)) : null;
     const opt = (r, o) => {
       if (!weapon) return null;
-      const st = x.vendor ? { installed: o.h === r.act.h, onCopy: 'none' } : ItemEditor.cardState(r.ix, o.h, x.copy, nameOf, o.h !== r.act.h && picked(r, o));
+      const st = x.vendor ? ItemEditor.vendorState(r.ix, o.h, x.copy, nameOf) : ItemEditor.cardState(r.ix, o.h, x.copy, nameOf, o.h !== r.act.h && picked(r, o));
       const key = ItemModel.normName(o.n), mark = marks && marks.map.get(key);
       return { st, key, mark, cls: ItemEditor.stateClass(st) + ' ie-o', words: ItemEditor.describe(st, mark), tags: ItemEditor.tags(st, mark), badge: ItemEditor.badge(st), chips: ItemEditor.chips(mark) };
     };
@@ -1137,7 +1138,8 @@
       frame.map(r => '<div class="rp-frame" title="' + esc(r.act.desc) + '">' + pic(r.act) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + '</small></span></div>').join('') +
       (perks.length ? '<div class="rp-cols"' + (weapon ? ' data-iehash="' + esc(x.hash) + '"' : '') + '>' + perks.map(r => { const v = opt(r, r.act); return '<div class="rp-col"><div class="rp-cur' + (r.act.enh ? ' enh' : '') + (v ? v.cls : '') + '"' + (v ? ' data-iek="' + esc(v.key) + '"' : '') + ' title="' + esc(r.act.desc + (v ? '\n' + v.words : '')) + '">' + (v ? '<span class="ie-ic">' + pic(r.act) + v.badge + '</span>' : pic(r.act)) + '<span><b>' + esc(r.act.n) + '</b><small>' + esc(r.act.t) + (v ? '<span class="ie-tagslot">' + v.chips + '</span>' : '') + '</small>' + (v ? '<span class="ie-sr">. ' + esc(v.words) + '</span>' : '') + '</span></div>' +
           '<div class="rp-alts">' + r.opts.filter(o => o.h !== r.act.h).map(o => alt(r, o)).join('') + (isArmor ? '<small class="rp-ro">Change in game</small>' : '') + '</div></div>'; }).join('') + '</div>' : '') +
-      (weapon && perks.length ? '<div data-iehash="' + esc(x.hash) + '">' + ItemEditor.legend({ copy: !x.vendor, why: marks ? marks.why : '' }) + '</div>' : '') +
+      (weapon && !(x.copy || {}).reuse ? '<p class="ie-note">Bungie sent no other perks for this ' + (x.vendor ? 'roll' : 'copy') + ': what else it has is not known.</p>' : '') +
+      (weapon ? '<div data-iehash="' + esc(x.hash) + '">' + ItemEditor.legend({ copy: !x.vendor, vendor: x.vendor, why: marks ? marks.why : '' }) + '</div>' : '') +
       (weapon ? ItemEditor.sectionHtml(x.id, x.hash, x.copy, x.vendor) : '') +
       (mods.length ? '<div class="rp-mods">' + mods.map(r => r.set && modEdit
           ? '<button class="rp-mod edit' + (r.empty ? ' empty' : '') + '" data-modpick="' + esc(x.id + '|' + r.ix + '|' + r.set + '|' + x.hash) + '" title="' + esc((r.empty ? 'Empty mod slot' : r.act.n + (r.act.desc ? ': ' + r.act.desc : '')) + '\nClick to choose') + '">' + (r.empty ? '<span class="rp-plus">+</span>' : pic(r.act)) + '</button>'

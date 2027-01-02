@@ -139,6 +139,13 @@ async def run(p, engine, base, errs, counts):
   check(not reads(n0), 'card: closing and opening again reads nothing')
   check(not [u for u in log if '/Actions/' in u], 'no item action was sent')
 
+  # ---- a vendor's roll: its own words, never "installed on this copy" ----
+  vendor=await pg.evaluate("""async([H,cur,rp])=>{ window.vendorRoll=()=>({vendor:true, stats:{}, ins:{}, sockets:cur.map(h=>({plugHash:h,isVisible:true})), reuse:Object.fromEntries(Object.entries(rp).map(([k,l])=>[k,l.map(h=>({plugItemHash:h,canInsert:true,enabled:true}))]))});
+    const d=document.createElement('div'); d.id='vt'; d.innerHTML=await rollHtmlFor('v:1:0:'+H, H); document.body.appendChild(d);
+    const out={text:d.textContent, labels:[...d.querySelectorAll('.rp-alt')].map(e=>e.getAttribute('aria-label'))}; d.remove(); return out; }""", [H,CUR,RP])
+  check('Active on this vendor roll' in vendor['text'] and 'Installed on this copy' not in vendor['text'], 'vendor roll: the active perk is not called installed on your copy')
+  check(any('Also on this vendor roll' in l for l in vendor['labels']) and not [l for l in vendor['labels'] if 'Possible roll' in l or 'not selectable now' in l], 'vendor roll: its other perks are on the roll (%s)' % vendor['labels'][:2])
+
   # ---- phones ----
   for w in (390, 320):
     await pg.set_viewport_size({'width':w,'height':800}); await pg.wait_for_timeout(500)
@@ -162,6 +169,11 @@ async def run(p, engine, base, errs, counts):
   all_labels=await pg.eval_on_selector_all('#dbody .perk-o', "e=>e.map(x=>x.getAttribute('aria-label'))")
   check(not [l for l in all_labels if 'Not on this copy' in l] and any('Not known whether this copy has it' in l for l in all_labels), 'no reusable plug data: not known, never "not on this copy"')
   check('Installed on this copy' in await label(REC), 'no reusable plug data: the installed perk is still known')
+  await pg.click('#dClose')
+  await goto(base+'vault.html'); await pg.wait_for_selector('[data-roll="b"]', timeout=60000); await pg.wait_for_timeout(1000)
+  await pg.click('[data-roll="b"]'); await pg.wait_for_selector('#rollPop [data-rollbox="b"] .ie-legend', timeout=20000)
+  nodata=await pg.inner_text('#rollPop')
+  check('sent no other perks for this copy' in nodata and 'Not known' in nodata, 'card with no reusable plug data: says so and has the legend')
   await b.close()
 
 async def main():

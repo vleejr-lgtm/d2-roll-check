@@ -23,12 +23,15 @@ const WORDS = {
 const MODE = { pve: 'PvE', pvp: 'PvP' };
 const RANK = { best: 'Recommended for ', alt: 'Alternative for ' };
 
-// st: { installed, selected, onCopy: available|listed|no|unknown|none, def }; mark: { pve, pvp: 'best'|'alt' } or undefined
+// a vendor's roll is not a copy you own: the same facts in its own words
+const VENDOR = { installed: 'Active on this vendor roll', available: 'Also on this vendor roll', no: 'Not on this roll', unknown: 'Not known whether this roll has it', none: 'Possible roll of this weapon' };
+// st: { installed, selected, vendor, onCopy: available|listed|no|unknown|none, def }; mark: { pve, pvp: 'best'|'alt' } or undefined
 function describe(st, mark){
   const out = [];
-  if (st.installed) out.push(WORDS.installed);
+  if (st.vendor){ out.push(st.installed ? VENDOR.installed : VENDOR[st.onCopy] || VENDOR.unknown); }
+  else if (st.installed) out.push(WORDS.installed);
   if (st.selected) out.push(WORDS.selected);
-  if (!st.installed) out.push(WORDS[st.onCopy] || WORDS.unknown);
+  if (!st.vendor && !st.installed) out.push(WORDS[st.onCopy] || WORDS.unknown);
   if (st.def) out.push(WORDS.def);
   for (const m in MODE) if (mark && mark[m]) out.push(RANK[mark[m]] + MODE[m]);
   return out.join('. ');
@@ -47,8 +50,16 @@ const tags = (st, mark) => badge(st) + chips(mark);
 const marksBy = new Map();   // weapon hash -> { map: perk name -> {pve, pvp}, why }
 const marksJobs = new Map();
 let marksGen = 0;
+// a page that holds its own lists (Vendors, Tower) rates from them: the copy saved for other pages covers owned weapons only
+function pageCtx(){
+  const s = typeof state === 'object' && state;
+  if (!s || !s.wl || !s.wl.good || s.wlSlim || typeof v2ctx === 'function') return null;
+  const defs = s.defs || {};
+  return { ctx: { wl: s.wl, nameOf: h => (defs[h] || {}).n || '', typeOf: h => (defs[h] || {}).t || '' } };
+}
 async function loadMarks(hash){
-  const got = window.PerkPanel ? await PerkPanel.ctxFor(hash) : { why: 'Recommendations are not available on this page.' };
+  if (((typeof state === 'object' && state && state.defs && state.defs[hash]) || {}).tier === 6) return { map: new Map(), why: 'Exotic: no recommended perks are marked.' };
+  const got = pageCtx() || (window.PerkPanel ? await PerkPanel.ctxFor(hash) : { why: 'Recommendations are not available on this page.' });
   const map = new Map(), ctx = got && got.ctx;
   if (!ctx || !ctx.wl || !window.RollEngine || !RollEngine.enabled()) return { map, why: (got && got.why) || 'No recommendations are loaded.' };
   const prep = RollEngine.prepare(+hash, ctx.wl, ctx.nameOf, ctx.typeOf);
@@ -70,11 +81,14 @@ function marksNow(hash, then){
   if (have) return have;
   let job = marksJobs.get(hash);
   if (!job){
-    const gen = marksGen;
-    job = loadMarks(hash).catch(() => ({ map: new Map(), why: 'The recommendations could not be read.' })).then(v => {
-      if (gen !== marksGen) return null;
-      marksBy.set(hash, v); marksJobs.delete(hash); return v;
-    });
+    const run = () => {
+      const gen = marksGen;
+      return loadMarks(hash).catch(() => ({ map: new Map(), why: 'The recommendations could not be read.' })).then(v => {
+        if (gen !== marksGen) return run();
+        marksBy.set(hash, v); marksJobs.delete(hash); return v;
+      });
+    };
+    job = run();
     marksJobs.set(hash, job);
   }
   if (then) job.then(v => { if (v && (v.map.size || v.why)) then(v); });
@@ -92,11 +106,12 @@ function copyLine(info){
   const bits = [info.loc, info.tier ? 'Tier ' + info.tier : '', info.power ? 'Power ' + info.power : '', info.at ? 'Read ' + clock(info.at) : 'Read time not known'].filter(Boolean);
   return '<div class="ie-copy"><b>This copy</b> <span>' + bits.map(E).join(' · ') + '</span> <span class="ie-id">ID ' + E(info.id) + '</span></div>';
 }
-// opts: { copy (a copy of yours), why (no recommendations: the reason) }
+// opts: { copy (a copy of yours), vendor, why (no recommendations: the reason) }
 function legend(opts){
   const key = (cls, mark, text) => '<li><span class="ie-k ' + cls + '" aria-hidden="true">' + mark + '</span>' + text + '</li>';
   return '<ul class="ie-legend" aria-label="What the marks mean">' +
-    (opts.copy ? key('ie-k-in', '', 'Installed') + key('ie-k-sel', '', 'Preview only') + key('ie-k-have', '', 'On this copy') +
+    (opts.vendor ? key('ie-k-in', '', 'Active on this roll') + key('ie-k-have', '', 'On this roll') + key('ie-k-no', '', 'Not on this roll') + key('ie-k-unk', '?', 'Not known') :
+    opts.copy ? key('ie-k-in', '', 'Installed') + key('ie-k-sel', '', 'Preview only') + key('ie-k-have', '', 'On this copy') +
       key('ie-k-no', '', 'Possible roll') + key('ie-k-unk', '?', 'Not known') : key('ie-k-sel', '', 'Preview only') + key('ie-k-no', '', 'Possible roll')) +
     (opts.why ? '<li class="ie-why">' + E(opts.why) + '</li>' : key('ie-k-tag', 'PvE', 'PvE pick') + key('ie-k-tag', 'PvP', 'PvP pick') + '<li class="ie-why">Dashed tag: alternative.</li>') + '</ul>';
 }
@@ -106,6 +121,11 @@ function legend(opts){
 function cardState(ix, plugHash, copy, nameOf, selected){
   const c = ItemModel.copyState(ix, nrm(nameOf(plugHash)), copy, nameOf);
   return { installed: c.installed, onCopy: c.state, selected: !!selected };
+}
+// one perk of a vendor's roll: you get every perk the roll has, so none of them is "not selectable"
+function vendorState(ix, plugHash, copy, nameOf){
+  const c = ItemModel.copyState(ix, nrm(nameOf(plugHash)), copy, nameOf);
+  return { installed: c.installed, onCopy: c.state === 'listed' ? 'available' : c.state, vendor: true };
 }
 // adds the recommendation tags to every drawn card of this weapon once they are known (or on redraw, at once)
 function paintMarks(hash, v){
@@ -134,8 +154,10 @@ async function possibleColumns(hash){
   const miss = entFailed(sets); if (miss) throw miss.first;
   const raw = idx.map(k => ({ socketIndex: k, pool: ItemModel.pool(entries[k], sets, true, null, k) }));
   const L = (typeof state === 'object' && state && state.defs) || {}, plugs = {};
-  for (const h of new Set(raw.flatMap(c => c.pool))){
-    const l = L[h]; if (!l || !l.n) continue;
+  const hashes = new Set(raw.flatMap(c => c.pool));
+  if (hashes.size && ![...hashes].some(h => (L[h] || {}).n)) throw new Error('the item names are not loaded yet');
+  for (const h of hashes){
+    const l = L[h]; if (!l || !l.n || /\btracker$/i.test(l.n)) continue;
     plugs[h] = { displayProperties: { name: l.n, icon: l.i || '' }, itemTypeDisplayName: l.t || '', plug: { plugCategoryIdentifier: ItemModel.liteCat(l.t || '') } };
   }
   return { columns: ItemModel.columns(raw, plugs, null, -1, -1).columns, plugs };
@@ -147,7 +169,7 @@ function bodyHtml(id, data){
   if (!data.columns.length) return '<p class="ie-note">This weapon has no perk columns to show.</p>';
   return '<p class="ie-note">Every perk this weapon can roll. For planning only: nothing here can be selected or applied.</p><div class="ie-cols">' +
     data.columns.map(col => '<div class="ie-col"><div class="ie-h">' + E(col.label) + '</div><ul>' + col.opts.map(h => {
-      const st = c.vendor ? { installed: false, onCopy: 'none' } : cardState(col.socketIndex, h, c.copy, nameOf);
+      const st = c.vendor ? vendorState(col.socketIndex, h, c.copy, nameOf) : cardState(col.socketIndex, h, c.copy, nameOf);
       const mark = m && m.map.get(nrm(nameOf(h))), p = plugs[h].displayProperties;
       return '<li class="ie-o' + stateClass(st) + '" title="' + E(p.name + ': ' + describe(st, mark)) + '">' +
         (p.icon ? '<img decoding="async" src="https://www.bungie.net' + E(p.icon) + '" alt="">' : '<span class="ie-noimg"></span>') +
@@ -158,8 +180,8 @@ const filled = new Map();    // item id -> data, for a redraw without a wait
 function sectionHtml(id, hash, copy, vendor){
   copies.set(id, { hash: +hash, copy, vendor: !!vendor });
   const on = open.has(id), data = filled.get(id);
-  return '<details class="ie-possible" data-iepossible="' + E(id) + '"' + (on ? ' open' : '') + '><summary>Possible rolls</summary><div class="ie-body" aria-live="polite">' +
-    (on && data && data.hash === +hash ? bodyHtml(id, data) : on ? '<p class="ie-note">Reading the possible rolls…</p>' : '') + '</div></details>';
+  return '<details class="ie-possible" data-iepossible="' + E(id) + '"' + (on ? ' open' : '') + '><summary>Possible rolls</summary><div class="ie-body">' +
+    (on && data && data.hash === +hash ? bodyHtml(id, data) : on ? '<p class="ie-note" role="status">Reading the possible rolls…</p>' : '') + '</div></details>';
 }
 const bodies = id => [...document.querySelectorAll('[data-iepossible="' + CSS.escape(id) + '"] .ie-body')];
 async function fill(id){
@@ -174,7 +196,7 @@ async function fill(id){
     marksNow(c.hash, draw);
     draw();
   } catch (e){
-    bodies(id).forEach(b => { b.innerHTML = '<p class="ie-note err">The possible rolls could not be read: ' + E((e && e.message) || 'unknown error') + '</p><button type="button" class="ghost" data-ieretry="' + E(id) + '">Try again</button>'; });
+    bodies(id).forEach(b => { b.innerHTML = '<p class="ie-note err" role="status">The possible rolls could not be read: ' + E((e && e.message) || 'unknown error') + '</p><button type="button" class="ghost" data-ieretry="' + E(id) + '">Try again</button>'; });
   }
 }
 document.addEventListener('toggle', e => {
@@ -187,9 +209,10 @@ document.addEventListener('toggle', e => {
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-ieretry]'); if (!b) return;
   e.preventDefault(); e.stopPropagation();
-  b.parentElement.innerHTML = '<p class="ie-note">Reading the possible rolls…</p>'; fill(b.dataset.ieretry);
+  const sum = b.closest('details').querySelector('summary');
+  b.parentElement.innerHTML = '<p class="ie-note" role="status">Reading the possible rolls…</p>'; sum.focus(); fill(b.dataset.ieretry);
 }, true);
 window.addEventListener('d2rc:account', () => { forgetMarks(); open.clear(); filled.clear(); copies.clear(); });
 
-window.ItemEditor = { WORDS, describe, stateClass, tags, badge, chips, marksNow, forgetMarks, paintMarks, copyLine, legend, cardState, sectionHtml };
+window.ItemEditor = { WORDS, describe, stateClass, tags, badge, chips, vendorState, marksNow, forgetMarks, paintMarks, copyLine, legend, cardState, sectionHtml };
 })();
